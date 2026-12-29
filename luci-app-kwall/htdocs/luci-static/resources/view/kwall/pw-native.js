@@ -701,17 +701,61 @@
 		}
 	};
 
+	function pwEscapeRegexLiteral(str) {
+		return String(str == null ? '' : str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	}
+
+	function pwHasNestedQuantifierRisk(pat) {
+		return /\([^()]*[+*][^()]*\)[+*{]/.test(pat);
+	}
+
 	window.pwCompileSafeRegex = function (pattern) {
 		var raw = String(pattern == null ? '' : pattern).trim();
 		if (!raw) return { ok: true, re: null, error: '' };
 		if (raw.length > 256) {
 			return { ok: false, re: null, error: 'Regex pattern too long (>256 chars)' };
 		}
+		if (pwHasNestedQuantifierRisk(raw)) {
+			return { ok: false, re: null, error: 'Unsafe nested quantifier blocked' };
+		}
 		try {
 			return { ok: true, re: new RegExp(raw, 'i'), error: '' };
 		} catch (e) {
 			return { ok: false, re: null, error: (e && e.message) ? String(e.message) : 'Invalid regular expression' };
 		}
+	};
+
+	window.pwBuildSmartRegExp = function (pattern, explicitRegexMode) {
+		var raw = String(pattern == null ? '' : pattern).trim();
+		if (!raw) return { ok: true, re: null, isRegex: false, fallbackLiteral: false, hint: '' };
+		var slashMatch = (!explicitRegexMode && raw.length >= 3) ? raw.match(/^\/(.+)\/([igmsu]*)$/) : null;
+		if (!explicitRegexMode && !slashMatch) {
+			return { ok: true, re: null, isRegex: false, fallbackLiteral: false, hint: '' };
+		}
+		var body = slashMatch ? slashMatch[1] : raw;
+		var flags = slashMatch ? (slashMatch[2].indexOf('i') >= 0 ? slashMatch[2] : (slashMatch[2] + 'i')) : 'i';
+		flags = flags.replace(/g/g, '');
+		if (body.length <= 256 && !pwHasNestedQuantifierRisk(body)) {
+			try {
+				return { ok: true, re: new RegExp(body, flags), isRegex: true, fallbackLiteral: false, hint: '' };
+			} catch (e) {
+				var fbRe = new RegExp(pwEscapeRegexLiteral(raw), 'i');
+				return {
+					ok: true,
+					re: fbRe,
+					isRegex: true,
+					fallbackLiteral: true,
+					hint: (e && e.message) ? String(e.message) : 'Literal fallback'
+				};
+			}
+		}
+		return {
+			ok: true,
+			re: new RegExp(pwEscapeRegexLiteral(raw.slice(0, 128)), 'i'),
+			isRegex: true,
+			fallbackLiteral: true,
+			hint: 'Literal fallback'
+		};
 	};
 
 	window.pwTestSafeRegex = function (re, text) {
@@ -732,7 +776,9 @@
 
 	var KWALL_SETTINGS_CATALOG = [
 		{ cat: '概览与基础', title: '主开关与运行场景 (出国代理 / 回国模式)', desc: '总开关、运行模式预设与全局主节点切换', kw: 'main switch enabled outbound returnhome 主开关 出国 回国 运行场景 全局节点', path: '/settings', hl: 'enabled' },
-		{ cat: '概览与基础', title: '零重载实时切换台、路由模式快切与时钟偏移自检', desc: '毫秒级热切主节点、一键快切全局/分流/直连模式、30秒速率微曲线与时间同步校准', kw: 'live switchboard hot switch degraded self heal sparkline route mode quick switch clock skew ntp time sync 实时切换 热切换 秒切 零重载 亚健康 一键自愈 路由模式快切 速率曲线 时钟偏移 时间校准', path: '/settings', hl: 'pw_ls_toggle_btn' },
+		{ cat: '概览与基础', title: '零重载实时切换台、定向清流与隐藏超时节点', desc: '毫秒级热切主节点、按调用链定向排空旧连接、隐藏超时节点、一键快切全局/分流/直连模式', kw: 'live switchboard hot switch drain old connections hide timeout degraded self heal sparkline route mode quick switch 实时切换 热切换 秒切 定向清流 重连旧连接 隐藏超时 零重载 亚健康', path: '/settings', hl: 'pw_ls_toggle_btn' },
+		{ cat: '节点与订阅', title: '单订阅协议过滤白名单与节点名称幂等前缀', desc: '按 VLESS / Hysteria2 / TUIC / AnyTLS 协议类型筛选订阅节点并自动冠以机场专属前缀', kw: 'subscription protocol filter whitelist blacklist remark prefix 订阅 协议过滤 白名单 黑名单 节点前缀 幂等前缀', path: '/node_list?tab=subscribe', hl: '' },
+		{ cat: '连接与诊断', title: '定时更新结构化执行台账与事件日志簿 (Logbook)', desc: '查看订阅与分流规则集定时更新起止耗时、304 状态、节点变更数及系统自愈台账', kw: 'cron ledger scheduled task execution history logbook 定时任务 执行台账 历史 耗时 304 订阅日志 规则更新台账', path: '/log?type=logbook', hl: '' },
 		{ cat: '概览与基础', title: '端口与基础 DNS / 一键智能测速调优', desc: 'TCP/UDP 转发端口、直连 DNS、远程 DoH/DoH3 与自动测速择优', kw: 'ports base dns auto tune doh doh3 端口 基础dns 智能测速 自动调优 223.5.5.5 8.8.8.8 1.1.1.1', path: '/settings?expand=underlay', expand: 'underlay', hl: 'v2ray_dns_mode' },
 		{ cat: '概览与基础', title: 'FakeDNS 极速秒开', desc: '为代理域名返回虚拟 FakeIP 消除二次远程 DNS 往返延迟', kw: 'fakedns fakeip 虚拟ip 秒开 远程dns', path: '/settings?expand=underlay', expand: 'underlay', hl: 'remote_fakedns' },
 		{ cat: '概览与基础', title: '屏蔽代理 QUIC (UDP 443 回退 TCP)', desc: '规避晚高峰运营商对海外 UDP 443 的 QoS 限速丢包，无感回退 TCP', kw: 'quic udp 443 http3 youtube 卡顿 限速 丢包 disable proxy quic', path: '/settings?expand=underlay', expand: 'underlay', hl: '_basic_disable_proxy_quic' },
@@ -751,6 +797,7 @@
 		{ cat: '透明转发', title: '透明代理引擎 (标准 nftables / TUN 混合 / 全量 TUN)', desc: '切换 Redirect+TProxy 标准模式与 Sing-Box TUN 虚拟网卡引擎', kw: 'transparent proxy engine tun hybrid tproxy redirect 透明代理引擎 虚拟网卡 混合模式', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'proxy_engine' },
 		{ cat: '透明转发', title: '双栈海外 IPv6 防漏护盾 & IPv6 TProxy', desc: '保留国内 IPv6 满速直连，自动阻断海外直连 IPv6 泄漏或启用 IPv6 代理', kw: 'dual-stack ipv6 leak guard ipv6 tproxy 双栈 ipv6防漏 ipv6代理 泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'ipv6_leak_guard' },
 		{ cat: '透明转发', title: 'WebRTC 真实公网 IP 防漏保护', desc: '阻断浏览器 STUN 旁路探测真实宽带公网 IP', kw: 'webrtc stun leak protection 防漏 真实ip 浏览器泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'webrtc_leak_guard' },
+		{ cat: '透明转发', title: '重载零泄漏护盾 (Reload Zero-Leak Shield)', desc: '完整重载窗口期通过独立内核护盾表原子拦截代理流量外泄，国内直连零中断并防止 TUN 路由回落泄漏', kw: 'reload zero leak shield guard blackhole quic fallback tun table 106 重载 零泄漏 防漏 护盾 黑洞 重启泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'reload_leak_guard' },
 		{ cat: '透明转发', title: '路由器本机代理与本机直连豁免服务 (DDNS / Tailscale / Samba)', desc: '控制路由器自身流量是否走代理，并豁免本机 BT/PT、DDNS、ZeroTier 等进程', kw: 'localhost proxy local bypass daemons ddns tailscale zerotier aria2 qbittorrent 本机代理 本机豁免', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'localhost_proxy' },
 		{ cat: '透明转发', title: '不转发端口豁免 / DSCP 与 FWMark 报文标记免代理', desc: '跳过 PT 下载端口或按 DSCP / 防火墙 fwmark 豁免特定流量', kw: 'no redir ports bypass dscp fwmark mwan3 不转发端口 端口豁免 标记', path: '/other?tab=forwarding&expand=fwd_mark', tab: 'forwarding', expand: 'fwd_mark', hl: 'tcp_no_redir_ports' },
 		{ cat: '核心与抗封锁', title: '本地 Socks5 / HTTP 混合代理监听', desc: '开启局域网显式代理端口 (Socks5 / HTTP Mixed Port)', kw: 'socks5 http mixed port 本地代理 混合端口 显式代理', path: '/other?tab=Socks', tab: 'Socks', hl: 'socks_enabled' },

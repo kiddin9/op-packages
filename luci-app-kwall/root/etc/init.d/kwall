@@ -156,10 +156,17 @@ restart() {
 		unset_lock
 		return 0
 	fi
-	# KWALL_RESTART 标记本次停服属于重启流程，符合条件时由 start_dns() 重启 dnsmasq。
+	# KWALL_RESTART 标记本次停服属于重启流程，原子挂载重载防漏护盾并在新核心+防火墙就绪后无缝撤防。
+	trap '[ -x "${APP_PATH}/nftables.sh" ] && "${APP_PATH}/nftables.sh" reload_guard_off >/dev/null 2>&1 || true' INT TERM
 	KWALL_RESTART=1 "$APP_FILE" stop "$action" 9>&-
 	"$APP_FILE" start "$action" 9>&-
+	local _start_rc=$?
+	if [ -f "/var/run/${CONFIG}_reload_guard.state" ] && [ -x "${APP_PATH}/nftables.sh" ]; then
+		"${APP_PATH}/nftables.sh" reload_guard_off >/dev/null 2>&1 || true
+	fi
+	trap - INT TERM
 	unset_lock
+	return "$_start_rc"
 }
 
 reload() {

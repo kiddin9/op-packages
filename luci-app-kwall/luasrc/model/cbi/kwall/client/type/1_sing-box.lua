@@ -141,6 +141,56 @@ o_cjson.validate = function(self, value, section)
 	return value
 end
 
+local o_cjson_chk = s:option(DummyValue, "_custom_outbound_validate_btn", " ")
+o_cjson_chk:depends({ protocol = "custom_json" })
+o_cjson_chk.rawhtml = true
+o_cjson_chk.cfgvalue = function()
+	local xml = require "luci.xml"
+	return string.format([=[
+		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+			<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwValidateCustomOutboundJson(this)">✓ %s</button>
+			<span id="pw_sb_ob_chk_res" style="font-size:12px;"></span>
+		</div>
+		<script type="text/javascript">//<![CDATA[
+		window.pwValidateCustomOutboundJson = function(btn) {
+			var ta = document.querySelector('textarea[name$=".custom_outbound_json"]');
+			var resEl = document.getElementById("pw_sb_ob_chk_res");
+			if (!ta || !resEl) return;
+			var raw = ta.value.trim();
+			if (!raw) {
+				resEl.innerHTML = '<span class="pw-pill pw-pill-amber">⚠ %s</span>';
+				return;
+			}
+			if (btn) btn.disabled = true;
+			resEl.innerHTML = '<span style="opacity:0.75;">⏳ %s</span>';
+			var fd = new FormData();
+			fd.append("kind", "outbound");
+			fd.append("content", raw);
+			fetch(%q, { method: "POST", body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(d) {
+					if (d && d.ok) {
+						var epTxt = d.endpoint ? (' · <code>' + String(d.endpoint).replace(/[&<>]/g, "") + '</code>') : '';
+						resEl.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + (d.message || "OK") + '</span>' + epTxt;
+					} else {
+						var em = (d && d.message) ? String(d.message).replace(/[&<>]/g, function(c){return ({"&":"&amp;","<":"&lt;",">":"&gt;"})[c];}) : "Error";
+						resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ ' + em + '</span>';
+					}
+				})
+				.catch(function() {
+					resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ %s</span>';
+				})
+				.finally(function() { if (btn) btn.disabled = false; });
+		};
+		//]]></script>
+	]=],
+	xml.pcdata(translate("Validate with Sing-Box Core")),
+	xml.pcdata(translate("Paste a JSON object first.")),
+	xml.pcdata(translate("Checking with Sing-Box core...")),
+	api.url("validate_singbox_json"),
+	xml.pcdata(translate("Network Error")))
+end
+
 local netdev_list = api.get_network_devices()
 local node_list = api.get_node_list()
 

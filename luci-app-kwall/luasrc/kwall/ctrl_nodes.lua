@@ -1051,17 +1051,22 @@ local function quick_setup()
 	local raw = fs.readfile(tmp_file) or ""
 	api.remove(tmp_file)
 	raw = raw:gsub("\r\n", "\n"):gsub("\r", "\n")
-	if api.extract_importable_links_from_messy_text then
-		local extracted = api.extract_importable_links_from_messy_text(raw)
-		if extracted and #extracted > 0 then
-			raw = table.concat(extracted, "\n")
-		end
-	end
 	local csc_env = setmetatable({}, { __index = _G })
 	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
 	if fn_csc then
 		setfenv(fn_csc, csc_env)
 		pcall(fn_csc)
+	end
+	if csc_env.detect_wg_quick_format and csc_env.detect_wg_quick_format(raw) then
+		local wg_links = csc_env.parse_wg_quick_to_links(raw, group)
+		if wg_links and #wg_links > 0 then
+			raw = table.concat(wg_links, "\n")
+		end
+	elseif api.extract_importable_links_from_messy_text then
+		local extracted = api.extract_importable_links_from_messy_text(raw)
+		if extracted and #extracted > 0 then
+			raw = table.concat(extracted, "\n")
+		end
 	end
 
 	local lines, sub_urls, sub_names, all_sub = {}, {}, {}, true
@@ -1321,7 +1326,9 @@ local function node_overview_data()
 			filter_discard_list = type(s.filter_discard_list) == "table" and s.filter_discard_list or (s.filter_discard_list and { s.filter_discard_list } or {}),
 			filter_keep_list = type(s.filter_keep_list) == "table" and s.filter_keep_list or (s.filter_keep_list and { s.filter_keep_list } or {}),
 			access_mode = s.access_mode or "",
-			web_page_url = (type(s.web_page_url) == "string" and s.web_page_url:lower():match("^https?://")) and s.web_page_url or "",
+			homepage_url = (type(s.homepage_url) == "string" and s.homepage_url:lower():match("^https?://")) and s.homepage_url or "",
+			web_page_url = (type(s.homepage_url) == "string" and s.homepage_url:lower():match("^https?://")) and s.homepage_url
+				or ((type(s.web_page_url) == "string" and s.web_page_url:lower():match("^https?://")) and s.web_page_url or ""),
 			support_url = (type(s.support_url) == "string" and s.support_url:lower():match("^https?://")) and s.support_url or "",
 			suggest_interval = s.suggest_interval or "",
 			panel_text = s.panel_text or "",
@@ -1768,8 +1775,24 @@ local function smart_import()
 		return
 	end
 
+	-- Load clash_subconverter helpers in an isolated environment
+	local csc_env = setmetatable({}, { __index = _G })
+	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
+	if fn_csc then
+		setfenv(fn_csc, csc_env)
+		pcall(fn_csc)
+	end
+
+	if csc_env.unwrap_subscription_payload then
+		local unwrapped_body = csc_env.unwrap_subscription_payload(text)
+		if unwrapped_body and unwrapped_body ~= "" then
+			text = unwrapped_body
+		end
+	end
+
+	local is_wg_conf = (csc_env.detect_wg_quick_format and csc_env.detect_wg_quick_format(text)) and true or false
 	local extracted_from_messy = false
-	if api.extract_importable_links_from_messy_text then
+	if (not is_wg_conf) and api.extract_importable_links_from_messy_text and not (text:sub(1, 1) == "{" or text:sub(1, 1) == "[") then
 		local extracted = api.extract_importable_links_from_messy_text(text)
 		if extracted and #extracted > 0 then
 			if #extracted > 1 or extracted[1] ~= text then
@@ -1777,14 +1800,6 @@ local function smart_import()
 			end
 			text = table.concat(extracted, "\n")
 		end
-	end
-
-	-- Load clash_subconverter helpers in an isolated environment
-	local csc_env = setmetatable({}, { __index = _G })
-	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
-	if fn_csc then
-		setfenv(fn_csc, csc_env)
-		pcall(fn_csc)
 	end
 
 	-- 1. Single-line Subscription URL or One-Click Protocol URL (clash://, sing-box://, mihomo://, hiddify://, sub://)
@@ -1868,11 +1883,22 @@ local function smart_import()
 		end
 	elseif text:find("proxies:%s*[\r\n]") or text:find("^proxies:") or text:find("proxy%-providers:") then
 		format_label = "Clash YAML"
+	elseif is_wg_conf then
+		format_label = "WireGuard .conf"
 	elseif csc_env.detect_surge_surfboard_format and csc_env.detect_surge_surfboard_format(text) then
 		format_label = "Surge / Surfboard"
 	end
 
-	if csc_env.parseClashNode and (format_label ~= "URI") then
+	if is_wg_conf and csc_env.parse_wg_quick_to_links then
+		local wg_skip = {}
+		local wg_links = csc_env.parse_wg_quick_to_links(text, (custom_name ~= "" and custom_name or nil), function(nm, why)
+			wg_skip[#wg_skip + 1] = { name = tostring(nm or ""), reason = tostring(why or "") }
+		end)
+		if wg_links and #wg_links > 0 then
+			converted_links = table.concat(wg_links, "\n")
+		end
+		skipped = wg_skip
+	elseif csc_env.parseClashNode and (format_label ~= "URI") then
 		local function preview_fetch_prov(p_url)
 			if mode == "preview" then return nil, "preview_deferred" end
 			local clean_pu = api.trim(tostring(p_url or ""))
@@ -2597,6 +2623,8 @@ local function save_subscribe_quick()
 	local id = api.trim(http.formvalue("id") or "")
 	local remark = api.trim(http.formvalue("remark") or "")
 	local raw_url = api.trim(http.formvalue("url") or "")
+	local raw_homepage = http.formvalue("homepage_url")
+	local homepage_url = raw_homepage and api.trim(raw_homepage):gsub("[\r\n%z]+", "") or nil
 	local raw_ua_param = http.formvalue("user_agent")
 	local user_agent = raw_ua_param and api.trim(raw_ua_param) or nil
 	local week_mode = api.trim(http.formvalue("update_week_mode") or "")
@@ -2630,6 +2658,10 @@ local function save_subscribe_quick()
 	end
 
 	if not raw_url:lower():find("^https?://") and not fs.access(raw_url) then
+		http_write_json({ ok = false, message = i18n.translate("Must be a valid HTTP(S) URL.") })
+		return
+	end
+	if homepage_url and homepage_url ~= "" and not homepage_url:lower():find("^https?://%S+$") then
 		http_write_json({ ok = false, message = i18n.translate("Must be a valid HTTP(S) URL.") })
 		return
 	end
@@ -2676,11 +2708,27 @@ local function save_subscribe_quick()
 
 	uci_set(sid, "remark", remark)
 	uci_set(sid, "url", raw_url)
+	if homepage_url ~= nil then
+		if homepage_url == "" then
+			pcall(function() uci:delete(c_config, sid, "homepage_url") end)
+		else
+			uci_set(sid, "homepage_url", homepage_url)
+		end
+	end
 	if user_agent ~= nil then
 		if user_agent == "" then
 			uci:delete(c_config, sid, "user_agent")
 		else
 			uci_set(sid, "user_agent", user_agent)
+		end
+	end
+	local raw_amode = http.formvalue("access_mode")
+	if raw_amode ~= nil then
+		local am = api.trim(raw_amode)
+		if am == "direct" or am == "proxy" then
+			uci_set(sid, "access_mode", am)
+		else
+			pcall(function() uci:delete(c_config, sid, "access_mode") end)
 		end
 	end
 	uci_set(sid, "sub_auto_dns", sub_auto_dns)
@@ -3557,6 +3605,375 @@ local function lan_socks_share_info()
 	})
 end
 
+local function is_ssrf_local_or_private_host(raw_url)
+	local host = extract_url_host(raw_url)
+	if host == "" or host == "localhost" or host:match("%.lan$") or host:match("%.local$") then
+		return true
+	end
+	if host == "::1" or host == "::" or host:lower():find("^fe80:") or host:lower():find("^fc00:") or host:lower():find("^fd") then
+		return true
+	end
+	local a, b = host:match("^(%d+)%.(%d+)%.%d+%.%d+$")
+	a, b = tonumber(a), tonumber(b)
+	if a and b then
+		if a == 0 or a == 10 or a == 127 then return true end
+		if a == 169 and b == 254 then return true end
+		if a == 172 and b >= 16 and b <= 31 then return true end
+		if a == 192 and b == 168 then return true end
+		if a == 198 and (b == 18 or b == 19) then return true end
+	end
+	return false
+end
+
+local PROTO_PRETTY_MAP = {
+	vless = "VLESS", vmess = "VMess", trojan = "Trojan",
+	ss = "Shadowsocks", ssr = "SSR",
+	hysteria2 = "Hysteria2", hy2 = "Hysteria2", hysteria = "Hysteria",
+	tuic = "TUIC", anytls = "AnyTLS", wireguard = "WireGuard",
+	warp = "WARP", masque = "MASQUE", socks = "SOCKS5", socks5 = "SOCKS5",
+	http = "HTTP", https = "HTTPS", snell = "Snell", naive = "NaiveProxy",
+	mieru = "Mieru", shadowtls = "ShadowTLS",
+}
+
+local function preview_subscribe_url()
+	local raw_url = api.trim(http.formvalue("url") or "")
+	local access_mode = api.trim(http.formvalue("access_mode") or "")
+	local ua = api.trim(http.formvalue("user_agent") or "")
+	if ua == "" then
+		ua = uci_get("@global_subscribe[0]", "user_agent") or "v2rayN/9.99"
+	end
+	if raw_url == "" then
+		http_write_json({ ok = false, message = i18n.translate("Subscribe URL cannot be empty.") })
+		return
+	end
+
+	local csc_env = setmetatable({}, { __index = _G })
+	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
+	if fn_csc then
+		setfenv(fn_csc, csc_env)
+		pcall(fn_csc)
+	end
+
+	local unwrapped_name = ""
+	if csc_env.unwrap_import_url then
+		local uw = csc_env.unwrap_import_url(raw_url)
+		if uw and uw.url and uw.url ~= "" then
+			raw_url = uw.url
+			unwrapped_name = uw.name or ""
+		end
+	end
+	if csc_env.normalize_malformed_sub_url then
+		raw_url = csc_env.normalize_malformed_sub_url(raw_url)
+	end
+	if not raw_url:lower():find("^https?://") or raw_url:find("[\r\n%z%s]") then
+		http_write_json({ ok = false, message = i18n.translate("Must be a valid HTTP(S) URL.") })
+		return
+	end
+	if is_ssrf_local_or_private_host(raw_url) then
+		http_write_json({ ok = false, message = i18n.translate("Local or private LAN addresses are not permitted for subscription preview.") })
+		return
+	end
+
+	local socks_server = api.get_cache_var("GLOBAL_SOCKS_server")
+	local proxy_avail = (socks_server and socks_server ~= "") and true or false
+	local tmp_base = "/tmp/kwl_subprev_" .. api.gen_random_char(8)
+	local tmp_body = tmp_base .. ".body"
+	local tmp_hdr = tmp_base .. ".hdr"
+
+	local HTTP2_RETRY_CODES = { [16] = true, [35] = true, [52] = true, [56] = true, [92] = true }
+	local function run_bounded_fetch(mode_try, force_h1)
+		local args = {
+			"-skL",
+			"--connect-timeout 3",
+			"--max-time 5",
+			"--max-filesize 2097152",
+			"-D " .. util.shellquote(tmp_hdr),
+			"-A " .. util.shellquote(ua),
+			"-w '%{http_code}'",
+		}
+		if force_h1 then args[#args + 1] = "--http1.1" end
+		local rc, out
+		if mode_try == "proxy" then
+			rc, out = api.curl_proxy(raw_url, tmp_body, args)
+		elseif mode_try == "direct" then
+			rc, out = api.curl_direct(raw_url, tmp_body, args)
+		else
+			rc, out = api.curl_logic(raw_url, tmp_body, args)
+		end
+		local hc = tonumber(tostring(out or ""):match("(%d%d%d)%s*$")) or 0
+		if rc ~= 0 and hc == 0 and (not force_h1) and HTTP2_RETRY_CODES[tonumber(rc) or -1] then
+			return run_bounded_fetch(mode_try, true)
+		end
+		return tonumber(rc) or 1, hc
+	end
+
+	local eff_mode = (access_mode == "direct" or access_mode == "proxy") and access_mode or "auto"
+	local rc, hc = 1, 0
+	local body_raw, hdr_raw = "", ""
+	local ok_exec, exec_err = pcall(function()
+		rc, hc = run_bounded_fetch(eff_mode, false)
+		body_raw = fs.access(tmp_body) and (fs.readfile(tmp_body) or "") or ""
+		hdr_raw = fs.access(tmp_hdr) and (fs.readfile(tmp_hdr) or "") or ""
+	end)
+	api.remove(tmp_body)
+	api.remove(tmp_hdr)
+
+	if not ok_exec then
+		http_write_json({ ok = false, message = tostring(exec_err or "Preview error") })
+		return
+	end
+
+	if rc ~= 0 or hc ~= 200 or api.trim(body_raw) == "" then
+		local diag = csc_env.classify_sub_download_failure
+			and csc_env.classify_sub_download_failure(rc, hc, body_raw:sub(1, 512), eff_mode == "proxy" and "proxy" or "direct")
+			or { title = "HTTP " .. tostring(hc) .. " (curl " .. tostring(rc) .. ")" }
+		http_write_json({
+			ok = false,
+			http_code = hc,
+			curl_rc = rc,
+			error_code = diag.code or "",
+			message = diag.title or i18n.translate("Subscription fetch failed."),
+			advice = diag.tip or "",
+			suggest_proxy = (eff_mode ~= "proxy" and proxy_avail) and true or false,
+		})
+		return
+	end
+
+	local text = body_raw
+	if csc_env.unwrap_subscription_payload then
+		text = csc_env.unwrap_subscription_payload(text)
+	end
+	local format_label = "Base64 / URI"
+	local converted_links = ""
+	local skipped = {}
+
+	local det_lbl = csc_env.detect_structured_sub_format and csc_env.detect_structured_sub_format(text) or nil
+	if det_lbl then
+		format_label = det_lbl
+	elseif text:find("proxies:%s*[\r\n]") or text:find("^proxies:") or text:find("proxy%-providers:") then
+		format_label = "Clash YAML"
+	end
+
+	if format_label ~= "Base64 / URI" and csc_env.parseClashNode then
+		local c_out, _, c_skip = csc_env.parseClashNode(text, "preview", false, function() return nil, "preview_deferred" end)
+		if c_out and c_out ~= "" then converted_links = c_out end
+		skipped = c_skip or {}
+	else
+		local cand = api.trim(text)
+		if not cand:find("://") then
+			local ok_b, dec = pcall(api.base64Decode, cand)
+			if ok_b and dec and dec:find("://") then
+				cand = dec
+				format_label = "Base64 URI"
+			end
+		end
+		local ulines = {}
+		for ln in cand:gmatch("[^\r\n]+") do
+			local cl = api.trim(ln)
+			if cl:match("^[%w%+%-]+://.+") then ulines[#ulines + 1] = cl end
+		end
+		converted_links = table.concat(ulines, "\n")
+	end
+
+	local total_nodes = 0
+	local proto_counts, proto_order = {}, {}
+	local samples = {}
+	for ln in tostring(converted_links):gmatch("[^\r\n]+") do
+		local cl = api.trim(ln)
+		if cl ~= "" then
+			local raw_p = (cl:match("^([%w%+%-]+)://") or "other"):lower()
+			local p_mode = api.trim(http.formvalue("filter_protocol_mode") or "0")
+			local p_list = http.formvalue("filter_protocol_list") or ""
+			local r_pfx = http.formvalue("remark_prefix") or ""
+			if not api.passes_sub_protocol_filter or api.passes_sub_protocol_filter(raw_p, p_mode, p_list) then
+				total_nodes = total_nodes + 1
+				local plbl = PROTO_PRETTY_MAP[raw_p] or raw_p:upper()
+				if not proto_counts[plbl] then
+					proto_counts[plbl] = 0
+					proto_order[#proto_order + 1] = plbl
+				end
+				proto_counts[plbl] = proto_counts[plbl] + 1
+				if #samples < 5 then
+					local nm = api.UrlDecode(cl:match("#(.*)$") or "")
+					if nm == "" and raw_p == "vmess" then
+						local ok_v, vj = pcall(jsonParse, api.base64Decode(cl:sub(9)) or "")
+						if ok_v and type(vj) == "table" and vj.ps then nm = tostring(vj.ps) end
+					end
+					local base_nm = (nm ~= "") and nm or (plbl .. "-" .. tostring(total_nodes))
+					if r_pfx ~= "" and api.apply_sub_remark_prefix then
+						base_nm = api.apply_sub_remark_prefix(base_nm, r_pfx)
+					end
+					samples[#samples + 1] = base_nm
+				end
+			else
+				skipped[#skipped + 1] = raw_p
+			end
+		end
+	end
+
+	if total_nodes == 0 then
+		local pmsg = csc_env.extract_sub_provider_error_msg and csc_env.extract_sub_provider_error_msg(body_raw:sub(1, 512)) or nil
+		http_write_json({
+			ok = false,
+			error_code = pmsg and "PROVIDER_MSG" or "EMPTY_NODES",
+			message = pmsg and (i18n.translate("Provider returned message:") .. " " .. pmsg) or i18n.translate("Fetched HTTP 200, but 0 recognizable proxy nodes were found."),
+			suggest_proxy = (eff_mode ~= "proxy" and proxy_avail) and true or false,
+		})
+		return
+	end
+
+	local protos_list = {}
+	for _, pk in ipairs(proto_order) do
+		protos_list[#protos_list + 1] = pk .. " ×" .. tostring(proto_counts[pk])
+	end
+
+	local quota_summary = ""
+	if csc_env.parse_clash_sub_info and hdr_raw ~= "" then
+		local qi = csc_env.parse_clash_sub_info(hdr_raw)
+		if type(qi) == "table" then
+			local parts = {}
+			if qi.used_traffic and qi.total_traffic then
+				parts[#parts + 1] = tostring(qi.used_traffic) .. " / " .. tostring(qi.total_traffic)
+			end
+			if qi.expired_date and qi.expired_date ~= "" then
+				parts[#parts + 1] = tostring(qi.expired_date)
+			end
+			quota_summary = table.concat(parts, " · ")
+		end
+	end
+	if unwrapped_name == "" and csc_env.parse_hiddify_sub_metadata then
+		local hmeta = csc_env.parse_hiddify_sub_metadata(hdr_raw, body_raw:sub(1, 1024), api.base64Decode)
+		if type(hmeta) == "table" and hmeta.title and hmeta.title ~= "" then
+			unwrapped_name = hmeta.title
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		normalized_url = raw_url,
+		suggested_name = unwrapped_name,
+		format = format_label,
+		count = total_nodes,
+		skipped_count = #skipped,
+		protocols = protos_list,
+		samples = samples,
+		quota_summary = quota_summary,
+		used_mode = eff_mode,
+	})
+end
+
+local function validate_singbox_json()
+	local kind = api.trim(http.formvalue("kind") or "outbound")
+	local raw = api.trim(http.formvalue("content") or "")
+	if raw == "" then
+		http_write_json({ ok = false, message = i18n.translate("Paste a JSON object first.") })
+		return
+	end
+
+	local probe_cfg = nil
+	local endpoint_txt = nil
+	if kind == "override" then
+		local parsed = jsonParse(raw)
+		if type(parsed) ~= "table" or (#parsed > 0) or raw:sub(1, 1) ~= "{" then
+			http_write_json({ ok = false, message = i18n.translate("Custom Override JSON must be a valid JSON object ({ ... }).") })
+			return
+		end
+		local skeleton = {
+			log = { level = "error" },
+			dns = {
+				servers = { { tag = "direct", type = "udp", server = "223.5.5.5" } },
+				rules = {},
+				final = "direct",
+			},
+			inbounds = {},
+			outbounds = {
+				{ type = "direct", tag = "direct" },
+			},
+			route = {
+				rules = {},
+				final = "direct",
+			},
+		}
+		local ov_mode = api.trim(http.formvalue("override_mode") or "override")
+		local ok_sb, sb_util = pcall(require, "luci.kwall.util_sing-box")
+		if ok_sb and sb_util and sb_util.apply_singbox_override_for_probe then
+			probe_cfg = sb_util.apply_singbox_override_for_probe(skeleton, raw, ov_mode)
+		else
+			probe_cfg = skeleton
+		end
+	else
+		local ob, eps, err = api.parse_custom_outbound_json(raw, "kwl-probe-out", "", "")
+		if not ob then
+			local msg = i18n.translate("Invalid JSON syntax in Custom Sing-Box Outbound JSON.")
+			if err == "missing_type" then
+				msg = i18n.translate("Custom outbound JSON must include a valid outbound \"type\" field.")
+			elseif err == "invalid_server_port" then
+				msg = i18n.translate("Invalid \"server_port\": must be an integer between 1 and 65535 (not a string).")
+			elseif err == "missing_server" or err == "missing_server_port" then
+				msg = i18n.translate("Standard proxy outbound requires non-empty \"server\" and integer \"server_port\".")
+			elseif tostring(err):find("^reserved_tag:") then
+				msg = i18n.translate("Outbound \"tag\" conflicts with a reserved system tag; use {{tag}} or another name.")
+			elseif tostring(err):find("^invalid_object_field:") then
+				msg = i18n.translate("Outbound sub-field (tls / transport / multiplex / uot) must be a JSON object.")
+			end
+			http_write_json({ ok = false, message = msg })
+			return
+		end
+		if eps and eps[1] and eps[1].server then
+			endpoint_txt = tostring(eps[1].server) .. ":" .. tostring(eps[1].port or 443)
+		end
+		local ob_list = { { type = "direct", tag = "direct" } }
+		local ep_list = nil
+		if tostring(ob.type) == "wireguard" then
+			ep_list = { ob }
+		else
+			table.insert(ob_list, 1, ob)
+		end
+		probe_cfg = {
+			log = { level = "error" },
+			inbounds = {},
+			outbounds = ob_list,
+			endpoints = ep_list,
+			route = { final = "direct" },
+		}
+	end
+
+	local sb_bin = api.finded_com("sing-box")
+	if not sb_bin or sb_bin == "" then
+		http_write_json({
+			ok = true,
+			core_checked = false,
+			endpoint = endpoint_txt,
+			message = i18n.translate("JSON schema check passed (Sing-Box binary not installed on host)."),
+		})
+		return
+	end
+
+	local tmp_cfg = "/tmp/kwl_sbchk_" .. api.gen_random_char(8) .. ".json"
+	fs.writefile(tmp_cfg, api.json_stringify(probe_cfg, 1))
+	local out = luci.sys.exec(util.shellquote(sb_bin) .. " check -c " .. util.shellquote(tmp_cfg) .. " 2>&1; printf '\\n__RC=%d' $?") or ""
+	api.remove(tmp_cfg)
+
+	local rc = tonumber(out:match("__RC=(%d+)%s*$")) or 1
+	local clean_msg = api.trim(out:gsub("__RC=%d+%s*$", ""):gsub("[\r\n]+", " "))
+	-- Strip internal temporary path from user-facing error output
+	clean_msg = clean_msg:gsub("/tmp/kwl_sbchk_[%w]+%.json:?", "")
+	if rc == 0 then
+		http_write_json({
+			ok = true,
+			core_checked = true,
+			endpoint = endpoint_txt,
+			message = i18n.translate("Sing-Box core check passed (0 syntax/schema errors)."),
+		})
+	else
+		http_write_json({
+			ok = false,
+			core_checked = true,
+			message = (clean_msg ~= "" and clean_msg or i18n.translate("Sing-Box rejected this JSON configuration.")),
+		})
+	end
+end
+
 M.sub_retry_via_proxy = sub_retry_via_proxy
 M.sub_retry_once_direct = sub_retry_once_direct
 M.batch_assign_urltest_group = batch_assign_urltest_group
@@ -3564,5 +3981,7 @@ M.lan_socks_share_info = lan_socks_share_info
 M.dangling_refs_action = dangling_refs_action
 M.probe_warp_endpoints = probe_warp_endpoints
 M.switch_group_to_fallback = switch_group_to_fallback
+M.preview_subscribe_url = preview_subscribe_url
+M.validate_singbox_json = validate_singbox_json
 
 return M

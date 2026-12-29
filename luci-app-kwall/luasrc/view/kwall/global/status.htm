@@ -1110,6 +1110,93 @@ end
 		border-color: rgba(96, 165, 250, 0.45);
 		background: rgba(37, 99, 235, 0.22);
 	}
+
+	.pw-chain-trigger-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		padding: 3px 9px;
+		border-radius: 999px;
+		font-size: 11.5px;
+		font-weight: 600;
+		cursor: pointer;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.25));
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.07));
+		color: inherit;
+		transition: background 0.15s ease, border-color 0.15s ease;
+	}
+	.pw-chain-trigger-btn:hover {
+		background: var(--pw-sub-surface-hover, rgba(127, 127, 127, 0.15));
+		border-color: color-mix(in srgb, var(--pw-accent, #2563eb) 45%, transparent);
+	}
+	.pw-chain-modal-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 10080;
+		background: rgba(15, 23, 42, 0.48);
+		backdrop-filter: blur(2px);
+		display: none;
+		align-items: center;
+		justify-content: center;
+		padding: 16px;
+	}
+	.pw-chain-modal-card {
+		width: 100%;
+		max-width: 680px;
+		max-height: 88vh;
+		overflow-y: auto;
+		border-radius: 12px;
+		padding: 16px 18px;
+		background: var(--background-color-high, #ffffff);
+		color: var(--text-color-high, #1e293b);
+		border: 1px solid rgba(127, 127, 127, 0.25);
+		box-shadow: 0 18px 42px rgba(0, 0, 0, 0.26);
+	}
+	html[data-darkmode="true"] .pw-chain-modal-card,
+	html[data-pw-dark="1"] .pw-chain-modal-card {
+		background: var(--background-color-high, #1e2430);
+		color: var(--text-color-high, #e2e8f0);
+		border-color: rgba(255, 255, 255, 0.14);
+	}
+	.pw-chain-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+		gap: 12px;
+		margin-top: 12px;
+	}
+	.pw-chain-hop-box {
+		border-radius: 10px;
+		padding: 12px 14px;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24));
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.05));
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
+	}
+	.pw-chain-kv {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+		font-size: 12px;
+		line-height: 1.45;
+	}
+	.pw-chain-kv-lbl {
+		opacity: 0.68;
+		flex-shrink: 0;
+	}
+	.pw-chain-kv-val {
+		text-align: right;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		word-break: break-all;
+	}
+	.pw-ul-pill-btn {
+		cursor: pointer;
+		transition: transform 0.12s ease, opacity 0.15s ease;
+	}
+	.pw-ul-pill-btn:hover {
+		transform: translateY(-1px);
+	}
 </style>
 
 <<%=section_tag%> id="_kwall_status_fieldset" class="cbi-section">
@@ -1167,6 +1254,8 @@ end
 					<span>⚡ <%:Zero-Reload Live Switchboard%></span>
 					<span id="pw_ls_engine_badge" class="pw-pill pw-pill-slate" style="font-size:11px;font-weight:600;">...</span>
 					<button type="button" id="pw_ls_warp_btn" class="pw-bare-btn pw-pill pw-pill-slate" style="display:none;font-size:11px;font-weight:600;cursor:pointer;" onclick="window.pwToggleLiveSwitchWarp(this)" title="<%:Wrap outbound proxy traffic with a zero-config Cloudflare WARP clean exit to cure Google region redirects & IP captchas%>">☁ WARP <%:Off%></button>
+					<button type="button" id="pw_ls_drain_btn" class="pw-bare-btn pw-pill pw-pill-blue" style="font-size:11px;font-weight:600;cursor:pointer;" onclick="window.pwToggleLsDrainPref()" title="<%:When enabled, hot-switching a channel drains only old connections routed through that channel so HTTP/2, QUIC, and WebSocket pools switch immediately without affecting other channels%>">⚡ <%:Drain Old Conns%></button>
+					<button type="button" id="pw_ls_hidetmo_btn" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:11px;font-weight:600;cursor:pointer;" onclick="window.pwToggleLsHideTmoPref()" title="<%:Hide nodes whose recent probe timed out (untested and currently active nodes remain visible)%>">👁 <%:Hide Timeout%></button>
 					<span id="pw_ls_toast" class="pw-ls-toast" style="display:none;"></span>
 				</div>
 				<div class="pw-ls-toolbar">
@@ -1201,7 +1290,7 @@ end
 				</span>
 			</div>
 			<div class="pw-quickstart-desc">
-				<%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, v2rayng://, xray://, sub://), share links, Base64, Clash YAML, Sing-Box JSON, or Xray JSON, and benchmarks nodes to connect to an optimal low-latency line automatically.%>
+				<%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, v2rayng://, xray://, sub://), share links, Base64, WireGuard / WARP .conf, Clash YAML, Sing-Box JSON, or Xray JSON, and benchmarks nodes to connect to an optimal low-latency line automatically.%>
 			</div>
 			<textarea id="pw_qs_input" class="cbi-input-textarea" oninput="if(window.pwScheduleQsPreview)window.pwScheduleQsPreview()" placeholder="https://example.com/api/v1/client/subscribe?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?security=reality...#HK-01 (<%:or drag & drop YAML / JSON%>)"></textarea>
 			<div id="pw_qs_preview_bar" style="display:none;margin-top:6px;padding:6px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12px;"></div>
@@ -1233,6 +1322,7 @@ end
 						<span id="pw_ip_geo" class="pw-ip-geo"></span>
 						<span class="pw-ip-refresh" aria-hidden="true">↻</span>
 					</div>
+					<button type="button" id="pw_ip_chain_btn" class="pw-bare-btn pw-chain-trigger-btn" onclick="pwOpenIpChainModal(event)" title="<%:Inspect first-hop physical entry IP vs final public exit IP & multi-hop chain%>">🔗 <span><%:Chain Inspector%></span></button>
 					<span id="pw_browser_view_pill" class="pw-pill pw-pill-slate" style="display:none;cursor:help;"></span>
 					<button type="button" id="pw_ip_purity_mini" class="pw-bare-btn pw-pill pw-pill-slate" style="display:none;cursor:pointer;" onclick="pwTogglePurityStrip()" title="<%:Click to view outbound IP purity & risk breakdown%>"></button>
 				</div>
@@ -1282,6 +1372,18 @@ end
 				</div>
 			</div>
 		</div>
+		<div id="pw_ip_chain_modal" class="pw-chain-modal-mask" onclick="if(event.target===this)pwCloseIpChainModal()">
+			<div class="pw-chain-modal-card" role="dialog" aria-modal="true">
+				<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+					<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+						<span style="font-size:15px;font-weight:700;">🔗 <%:Entry ↔ Exit Dual-Hop Chain Inspector%></span>
+						<span id="pw_chain_arch_pill" class="pw-pill pw-pill-blue" style="font-size:11.5px;display:none;"></span>
+					</div>
+					<button type="button" class="pw-bare-btn" style="font-size:18px;line-height:1;padding:2px 6px;cursor:pointer;opacity:0.72;" onclick="pwCloseIpChainModal()" title="<%:Close%>">×</button>
+				</div>
+				<div id="pw_chain_modal_body" style="font-size:12.5px;"></div>
+			</div>
+		</div>
 		<div id="pw_purity_strip" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;">
 			<div id="pw_purity_items" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;"></div>
 			<div style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
@@ -1313,6 +1415,15 @@ end
 					<button type="button" id="pw_clock_sync_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwSyncRouterClockNow(this)">⏱ <%:Sync Router Time Now%></button>
 					<button type="button" class="pw-bare-btn" style="padding:2px 6px;font-size:15px;line-height:1;opacity:0.68;cursor:pointer;" title="<%:Hide%>" onclick="document.getElementById('pw_clock_skew_strip').style.display='none';window._pwClockSkewDismissed=true;">×</button>
 				</div>
+			</div>
+		</div>
+		<div id="pw_sub_quota_capsules" style="display:none;margin-top:10px;padding:7px 11px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.045));align-items:center;flex-wrap:wrap;gap:7px 10px;font-size:12px;"></div>
+		<div id="pw_override_bypass_strip" class="alert-message warning pw-inline-alert" style="display:none;margin-top:10px;margin-bottom:0;">
+			<div class="pw-alert-body" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">
+				<div style="min-width:0;flex:1 1 280px;font-size:12.5px;line-height:1.45;">
+					<b>🛡 <%:Custom JSON Override Auto-Bypassed%>:</b> <%:Your Sing-Box JSON Merge-Patch failed schema validation and was safely bypassed so proxy service stayed online.%>
+				</div>
+				<a class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('other')%>"><%:Inspect Override%> →</a>
 			</div>
 		</div>
 		<div id="pw_sub_quota_strip" class="alert-message warning pw-inline-alert" style="display:none;margin-top:10px;margin-bottom:0;">
@@ -1424,7 +1535,7 @@ end
 				var fd = new FormData();
 				fd.append("mode", modeKey);
 				if (persistFlag) fd.append("persist", "1");
-				fetch(QUICK_MODE_URL, { method: "POST", body: fd }).then(function(r) { return r.json(); }).then(function(res) {
+				if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); fetch(QUICK_MODE_URL, { method: "POST", body: fd }).then(function(r) { return r.json(); }).then(function(res) {
 					modeSwitchBusy = false;
 					if (!res || !res.ok) {
 						var msg = (res && res.message) || "<%:Error%>";
@@ -1570,7 +1681,7 @@ end
 				btn.disabled = true;
 				var fd = new FormData();
 				fd.append("target_id", targetId);
-				fetch(SELF_HEAL_URL, { method: "POST", body: fd })
+				if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); fetch(SELF_HEAL_URL, { method: "POST", body: fd })
 					.then(function(r) { return r.json(); })
 					.then(function(res) {
 						if (res && res.ok) {
@@ -1648,6 +1759,45 @@ end
 				degradedHoldTimer = setTimeout(function() {
 					applyPathHealthDom(lastPathHealth);
 				}, 1500);
+			}
+
+			function renderSubQuotaCapsules(list) {
+				var wrap = document.getElementById("pw_sub_quota_capsules");
+				if (!wrap) return;
+				if (!Array.isArray(list) || !list.length) {
+					wrap.style.display = "none";
+					return;
+				}
+				var html = '<span style="font-weight:700;opacity:0.78;font-size:11.5px;">📡 <%:Subscriptions%>:</span>';
+				list.slice(0, 6).forEach(function(s) {
+					var hasPct = (typeof s.used_pct === "number" && isFinite(s.used_pct));
+					var pct = hasPct ? Math.max(0, Math.min(100, Math.round(s.used_pct))) : null;
+					var barCol = (pct !== null && pct >= 92) ? "#dc2626" : ((pct !== null && pct >= 80) ? "#d97706" : "#16a34a");
+					var barHtml = (pct !== null)
+						? ('<span style="display:inline-block;width:44px;height:5px;border-radius:999px;background:rgba(127,127,127,0.22);overflow:hidden;vertical-align:middle;"><span style="display:block;height:100%;width:' + pct + '%;background:' + barCol + ';border-radius:999px;"></span></span>')
+						: '';
+					var quotaTxt = s.rem_traffic
+						? (escSubHtml(s.rem_traffic) + (s.total_traffic ? (" / " + escSubHtml(s.total_traffic)) : ""))
+						: (pct !== null ? ((100 - pct) + "%") : "");
+					var dayTxt = "";
+					if (typeof s.days_left === "number") {
+						var dCol = s.days_left < 0 ? "pw-pill-red" : (s.days_left <= 7 ? "pw-pill-amber" : "pw-pill-slate");
+						dayTxt = ' <span class="pw-pill ' + dCol + '" style="font-size:10.5px;padding:0 5px;">'
+							+ (s.days_left < 0 ? "<%:Expired%>" : (s.days_left + "d")) + '</span>';
+					}
+					var portalLink = s.portal_url
+						? (' <a href="' + escSubHtml(s.portal_url) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;font-size:11px;opacity:0.88;" title="<%:Provider Portal / Official Website%>">🌐↗</a>')
+						: '';
+					html += '<span style="display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.06);font-size:11.5px;">'
+						+ '<a href="<%=api.url("node_list")%>?tab=overview" style="color:inherit;text-decoration:none;font-weight:700;">' + escSubHtml(s.remark) + '</a>'
+						+ barHtml
+						+ (quotaTxt ? ('<span style="opacity:0.86;">' + quotaTxt + '</span>') : '')
+						+ dayTxt
+						+ portalLink
+						+ '</span>';
+				});
+				wrap.innerHTML = html;
+				wrap.style.display = "flex";
 			}
 
 			function renderSubQuotaAlerts(list) {
@@ -1861,11 +2011,54 @@ end
 				window.pwRunUnlockProbe(false);
 			};
 
-			window.pwRunUnlockProbe = function(force) {
+			var _purityRevalTimer = null;
+			var _unlockRevalTimer = null;
+
+			function pwInvalidateExitDependentStrips(delayMs) {
+				var waitMs = (typeof delayMs === "number" && delayMs >= 800) ? delayMs : 1200;
+				if (_purityRevalTimer) { clearTimeout(_purityRevalTimer); _purityRevalTimer = null; }
+				if (_unlockRevalTimer) { clearTimeout(_unlockRevalTimer); _unlockRevalTimer = null; }
+				syncPurityMiniBadge(null);
+
+				var purStrip = document.getElementById("pw_purity_strip");
+				var purItems = document.getElementById("pw_purity_items");
+				if (purStrip && purStrip.style.display !== "none") {
+					if (purItems) {
+						purItems.style.opacity = "0.62";
+						purItems.innerHTML = '<span>↻ <%:Outbound node switched · re-verifying IP purity...%></span>';
+					}
+					_purityRevalTimer = setTimeout(function() {
+						_purityRevalTimer = null;
+						if (purItems) purItems.style.opacity = "1";
+						window.pwRunPurityProbe(true);
+					}, waitMs);
+				} else if (purItems) {
+					purItems.innerHTML = "";
+				}
+
+				var ulStrip = document.getElementById("pw_unlock_strip");
+				var ulItems = document.getElementById("pw_unlock_items");
+				if (ulStrip && ulStrip.style.display !== "none") {
+					if (ulItems) {
+						ulItems.style.opacity = "0.62";
+						ulItems.innerHTML = '<span>↻ <%:Outbound node switched · re-probing media & AI unlock...%></span>';
+					}
+					_unlockRevalTimer = setTimeout(function() {
+						_unlockRevalTimer = null;
+						if (ulItems) ulItems.style.opacity = "1";
+						window.pwRunUnlockProbe(true);
+					}, waitMs);
+				} else if (ulItems) {
+					ulItems.innerHTML = "";
+				}
+			}
+
+			window.pwRunUnlockProbe = function(force, onlyServiceId) {
 				if (unlockBusy) return;
 				var box = document.getElementById("pw_unlock_items");
 				var rbtn = document.getElementById("pw_unlock_refresh_btn");
 				if (!box) return;
+				box.style.opacity = "1";
 				if (!window._pwGlobalEnabled) {
 					var offMsg = "<%:Turn on KWall main switch first to check streaming & AI unlock status.%>";
 					box.innerHTML = '<span style="opacity:0.78;">⚠ ' + escHtml(offMsg) + '</span>';
@@ -1874,8 +2067,23 @@ end
 				}
 				unlockBusy = true;
 				if (rbtn) rbtn.disabled = true;
-				box.innerHTML = '<span style="opacity:0.78;">🎬 <%:Probing streaming & AI regional unlock status...%></span>';
-				XHR.get(UNLOCK_PROBE_URL, force ? { force: "1" } : null, function(x, res) {
+				var singleId = (typeof onlyServiceId === "string" && onlyServiceId) ? onlyServiceId : "";
+				if (singleId) {
+					var targetBtn = box.querySelector('[data-ul-id="' + singleId + '"]');
+					if (targetBtn) {
+						targetBtn.style.opacity = "0.55";
+						targetBtn.innerHTML = "<b>" + escHtml(targetBtn.getAttribute("data-ul-name") || singleId) + "</b> · ↻ <%:Retesting...%>";
+					}
+				} else {
+					box.innerHTML = '<span style="opacity:0.78;">🎬 <%:Probing streaming & AI regional unlock status...%></span>';
+				}
+				var params = null;
+				if (singleId) {
+					params = { force: "1", only: singleId };
+				} else if (force) {
+					params = { force: "1" };
+				}
+				XHR.get(UNLOCK_PROBE_URL, params, function(x, res) {
 					unlockBusy = false;
 					if (rbtn) rbtn.disabled = false;
 					if (!x || x.status !== 200 || !res || !res.ok || !Array.isArray(res.items)) {
@@ -1889,12 +2097,149 @@ end
 						var tipParts = [];
 						if (it.tip) tipParts.push(it.tip);
 						if (msNum > 0) tipParts.push("<%:HTTP request latency, for reference only%>: " + msNum + " ms");
+						tipParts.push("<%:Click to retest this single service%>");
 						var tipStr = tipParts.join("\n");
-						var tipAttr = tipStr ? (' title="' + escHtml(tipStr) + '" style="font-size:11.5px;' + (it.tip ? 'cursor:help;' : '') + '"') : ' style="font-size:11.5px;"';
 						var msHtml = msNum > 0 ? (' <span style="opacity:0.76;font-weight:500;font-variant-numeric:tabular-nums;">· ' + msNum + 'ms</span>') : '';
-						chips.push('<span class="pw-pill ' + cls + '"' + tipAttr + '><b>' + escHtml(it.name) + '</b> · ' + escHtml(it.label) + msHtml + '</span>');
+						var sid = String(it.id || "");
+						chips.push('<button type="button" class="pw-bare-btn pw-pill pw-ul-pill-btn ' + cls + '" data-ul-id="' + escHtml(sid) + '" data-ul-name="' + escHtml(it.name || sid) + '" onclick="pwRunUnlockProbe(true, this.getAttribute(\'data-ul-id\'))" title="' + escHtml(tipStr) + '" style="font-size:11.5px;"><b>' + escHtml(it.name) + '</b> · ' + escHtml(it.label) + msHtml + '</button>');
 					});
 					box.innerHTML = chips.join(" ");
+				});
+			};
+
+			var CHAIN_INFO_URL = '<%=api.url("entry_exit_chain_info")%>';
+			var LOG_DIAG_TRACE_URL = '<%=api.url("log")%>?tab=diag&autorun=entry_trace';
+			var _lastChainSnapshotText = "";
+
+			window.pwCopyChainText = function(val, label) {
+				var txt = String(val || "").trim();
+				if (!txt) return;
+				var done = function() {
+					if (window.pwToast) window.pwToast("📋 <%:Copied%>: " + (label || txt), "ok");
+				};
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(txt).then(done).catch(function() {
+						var ta = document.createElement("textarea");
+						ta.value = txt;
+						document.body.appendChild(ta);
+						ta.select();
+						try { document.execCommand("copy"); done(); } catch (e) {}
+						ta.remove();
+					});
+				} else {
+					var ta = document.createElement("textarea");
+					ta.value = txt;
+					document.body.appendChild(ta);
+					ta.select();
+					try { document.execCommand("copy"); done(); } catch (e) {}
+					ta.remove();
+				}
+			};
+
+			window.pwCloseIpChainModal = function() {
+				var m = document.getElementById("pw_ip_chain_modal");
+				if (m) m.style.display = "none";
+			};
+
+			document.addEventListener("keydown", function(ev) {
+				if (ev.key === "Escape") {
+					var m = document.getElementById("pw_ip_chain_modal");
+					if (m && m.style.display === "flex") pwCloseIpChainModal();
+				}
+			});
+
+			window.pwOpenIpChainModal = function(ev, forceRefresh) {
+				if (ev && ev.stopPropagation) ev.stopPropagation();
+				var modal = document.getElementById("pw_ip_chain_modal");
+				var body = document.getElementById("pw_chain_modal_body");
+				var archPill = document.getElementById("pw_chain_arch_pill");
+				if (!modal || !body) return;
+				modal.style.display = "flex";
+				if (archPill) archPill.style.display = "none";
+				body.innerHTML = '<div style="padding:14px 4px;opacity:0.78;">⏳ <%:Resolving first-hop physical entry IP (via direct domestic DNS) and live outbound exit IP...%></div>';
+				XHR.get(CHAIN_INFO_URL, forceRefresh ? { t: String(Date.now()) } : null, function(x, res) {
+					if (!x || x.status !== 200 || !res || !res.ok) {
+						body.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">⚠ <%:Failed to inspect entry/exit chain.%></div></div>';
+						return;
+					}
+					if (archPill) {
+						var aCls = res.arch_mode === "chain" ? "pw-pill-purple" : (res.arch_mode === "relay" ? "pw-pill-green" : (res.arch_mode === "single" ? "pw-pill-blue" : "pw-pill-slate"));
+						archPill.className = "pw-pill " + aCls;
+						archPill.textContent = res.arch_label || "";
+						archPill.style.display = res.arch_label ? "inline-flex" : "none";
+					}
+					var hops = Array.isArray(res.hops) ? res.hops : [];
+					var entry = res.entry || {};
+					var eGeo = entry.geo || {};
+					var xGeo = res.exit || {};
+
+					// Visual Hop Flow Pipeline
+					var pipeParts = ['<span class="pw-pill pw-pill-slate" style="font-size:11.5px;">🏠 <%:Router WAN%></span>'];
+					if (Array.isArray(res.via_groups) && res.via_groups.length > 0) {
+						pipeParts.push('<span style="opacity:0.5;">→</span><span class="pw-pill pw-pill-slate" style="font-size:11px;">' + escHtml(res.via_groups.join(" › ")) + '</span>');
+					}
+					hops.forEach(function(h, idx) {
+						var hCls = (idx === 0) ? "pw-pill-blue" : "pw-pill-purple";
+						pipeParts.push('<span style="opacity:0.5;">→</span><span class="pw-pill ' + hCls + '" style="font-size:11.5px;"><b>' + escHtml(h.remarks || h.id) + '</b> · ' + escHtml(h.protocol || "") + '</span>');
+					});
+					if (xGeo && xGeo.ip) {
+						pipeParts.push('<span style="opacity:0.5;">→</span><span class="pw-pill pw-pill-green" style="font-size:11.5px;">🌐 <%:Target Websites%></span>');
+					}
+					var html = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 11px;border-radius:8px;background:var(--pw-sub-surface,rgba(127,127,127,0.06));border:1px dashed var(--pw-sub-border,rgba(127,127,127,0.24));">' + pipeParts.join("") + '</div>';
+
+					var eLoc = [eGeo.country, eGeo.region || eGeo.city].filter(function(v) { return v && v !== "Unknown"; }).join(" · ") || "--";
+					var eIsp = [eGeo.asn, eGeo.isp].filter(Boolean).join(" · ") || "--";
+					var eHostPort = entry.host ? (entry.host + (entry.port ? (":" + entry.port) : "")) : "--";
+					var eFlagHtml = (eGeo.has_flag && eGeo.flag) ? ('<img src="' + _ASSETS + 'flags/' + escHtml(eGeo.flag) + '.svg" style="width:16px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:5px;" alt="" />') : '';
+
+					var xLoc = (xGeo && xGeo.country && xGeo.country !== "Unknown") ? xGeo.country : "--";
+					var xIsp = (xGeo && xGeo.isp) ? xGeo.isp : "--";
+					var xIp = (xGeo && xGeo.ip) ? xGeo.ip : "";
+					var xFlagHtml = (xGeo && xGeo.has_flag && xGeo.flag) ? ('<img src="' + _ASSETS + 'flags/' + escHtml(xGeo.flag) + '.svg" style="width:16px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:5px;" alt="" />') : '';
+
+					html += '<div class="pw-chain-grid">';
+					// Card 1: Physical First-Hop Entry
+					html += '<div class="pw-chain-hop-box">'
+						+ '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'
+						+ '<span style="font-weight:700;font-size:13px;">📡 <%:First-Hop Entry Server%></span>'
+						+ '<span class="pw-pill pw-pill-blue" style="font-size:10.5px;">' + escHtml(entry.dns_mode === "direct_dns" ? "<%:Direct DNS Resolved%>" : "<%:Direct IP%>") + '</span>'
+						+ '</div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry Node%></span><span class="pw-chain-kv-val" style="font-family:inherit;font-weight:600;">' + escHtml(entry.remarks || "--") + (entry.protocol ? (' <span style="opacity:0.68;">(' + escHtml(entry.protocol) + ')</span>') : '') + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Server Host%></span><span class="pw-chain-kv-val"><span class="pw-priv-blur">' + escHtml(eHostPort) + '</span>' + (entry.host ? (' <button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(eHostPort) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Entry Host\')" title="<%:Copy%>">📋</button>') : '') + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry IP%></span><span class="pw-chain-kv-val" style="font-weight:700;">' + (entry.ip ? ('<span class="pw-priv-blur">' + escHtml(entry.ip) + '</span> <button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(entry.ip) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Entry IP\')" title="<%:Copy%>">📋</button>') : '--') + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry Region%></span><span class="pw-chain-kv-val" style="font-family:inherit;">' + eFlagHtml + escHtml(eLoc) + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry ASN / ISP%></span><span class="pw-chain-kv-val" style="font-family:inherit;"><span class="pw-priv-blur">' + escHtml(eIsp) + '</span></span></div>'
+						+ (entry.iface ? ('<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Bound Interface%></span><span class="pw-chain-kv-val">' + escHtml(entry.iface) + '</span></div>') : '')
+						+ '</div>';
+
+					// Card 2: Final Public Exit
+					html += '<div class="pw-chain-hop-box">'
+						+ '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'
+						+ '<span style="font-weight:700;font-size:13px;">🌍 <%:Final Public Exit%></span>'
+						+ '<span class="pw-pill ' + (xIp ? 'pw-pill-green' : 'pw-pill-slate') + '" style="font-size:10.5px;">' + escHtml(xIp ? "<%:Live Tunnel Verified%>" : "<%:Service Stopped%>") + '</span>'
+						+ '</div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Landing Hop%></span><span class="pw-chain-kv-val" style="font-family:inherit;font-weight:600;">' + escHtml(hops.length ? (hops[hops.length - 1].remarks || "--") : "--") + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Public Exit IP%></span><span class="pw-chain-kv-val" style="font-weight:700;">' + (xIp ? ('<span class="pw-priv-blur">' + escHtml(xIp) + '</span> <button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(xIp) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Exit IP\')" title="<%:Copy%>">📋</button>') : '--') + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Exit Country%></span><span class="pw-chain-kv-val" style="font-family:inherit;">' + xFlagHtml + escHtml(xLoc) + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Exit ISP%></span><span class="pw-chain-kv-val" style="font-family:inherit;"><span class="pw-priv-blur">' + escHtml(xIsp) + '</span></span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Topology%></span><span class="pw-chain-kv-val" style="font-family:inherit;">' + escHtml(res.arch_label || "--") + '</span></div>'
+						+ '</div>';
+					html += '</div>';
+
+					_lastChainSnapshotText = [
+						"Topology: " + (res.arch_label || "--"),
+						"Entry: " + (entry.remarks || "--") + " (" + (entry.ip || "--") + " · " + eLoc + " · " + eIsp + ")",
+						"Exit: " + (hops.length ? hops[hops.length - 1].remarks : "--") + " (" + (xIp || "--") + " · " + xLoc + " · " + xIsp + ")"
+					].join(" | ");
+
+					html += '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;padding-top:10px;border-top:1px dashed var(--pw-sub-border,rgba(127,127,127,0.22));">'
+						+ '<div style="display:inline-flex;flex-wrap:wrap;gap:6px;">'
+						+ '<a class="btn cbi-button cbi-button-action" style="margin:0 !important;text-decoration:none;font-size:12px;padding:3px 11px;" href="' + LOG_DIAG_TRACE_URL + '">🛣 <%:Trace Entry Route (MTR Snapshot)%> →</a>'
+						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:3px 10px;" onclick="pwCopyChainText(_lastChainSnapshotText, \'Chain Summary\')">📋 <%:Copy Summary%></button>'
+						+ '</div>'
+						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:3px 10px;" onclick="pwOpenIpChainModal(event, true)">↻ <%:Refresh%></button>'
+						+ '</div>';
+					body.innerHTML = html;
 				});
 			};
 
@@ -2200,13 +2545,42 @@ end
 					}
 				}
 
+				var drainOn = (window.pwReadLsDrainPref ? window.pwReadLsDrainPref() : true);
+				var hideTmoOn = (window.pwReadLsHideTmoPref ? window.pwReadLsHideTmoPref() : false);
+				var drainBtn = document.getElementById("pw_ls_drain_btn");
+				if (drainBtn) {
+					drainBtn.className = "pw-bare-btn pw-pill " + (drainOn ? "pw-pill-blue" : "pw-pill-slate");
+					drainBtn.textContent = drainOn ? "⚡ <%:Drain Old Conns%>: <%:On%>" : "⚡ <%:Drain Old Conns%>: <%:Off%>";
+				}
 				var kw = (document.getElementById("pw_ls_filter")?.value || "").trim().toLowerCase();
-				var nodes = (lsData.nodes || []).slice().sort(function(a, b) {
+				var activeTargetPre = lsData.is_shunt ? (lsData.shunt_default_node || "") : (lsData.run_node || lsData.global_node || "");
+				var pinnedRuleTargets = {};
+				if (activeTargetPre) pinnedRuleTargets[activeTargetPre] = true;
+				(lsData.rules || []).forEach(function(r) { if (r && r.node) pinnedRuleTargets[r.node] = true; });
+				var hiddenTmoCnt = 0;
+				var nodes = (lsData.nodes || []).filter(function(n) {
+					var isKnownTmo = !!n.timed_out;
+					if (!isKnownTmo && window.pwLookupCachedNodeMeta) {
+						var cm = window.pwLookupCachedNodeMeta(n.id);
+						if (cm && cm.failed) isKnownTmo = true;
+					}
+					n._isKnownTmo = isKnownTmo;
+					if (hideTmoOn && isKnownTmo && !pinnedRuleTargets[n.id]) {
+						hiddenTmoCnt++;
+						return false;
+					}
+					return true;
+				}).sort(function(a, b) {
 					var ra = a.rtt > 0 ? a.rtt : 999999;
 					var rb = b.rtt > 0 ? b.rtt : 999999;
 					if (ra !== rb) return ra - rb;
 					return 0;
 				});
+				var tmoBtn = document.getElementById("pw_ls_hidetmo_btn");
+				if (tmoBtn) {
+					tmoBtn.className = "pw-bare-btn pw-pill " + (hideTmoOn ? "pw-pill-amber" : "pw-pill-slate");
+					tmoBtn.textContent = "👁 <%:Hide Timeout%>" + ((hideTmoOn && hiddenTmoCnt > 0) ? (" (" + hiddenTmoCnt + ")") : "");
+				}
 
 				if (!nodes.length) {
 					body.innerHTML = '<div style="opacity:0.8;padding:4px 0;"><%:No proxy nodes yet - click Quick Import above to paste a subscription URL or node link.%></div>';
@@ -2284,11 +2658,15 @@ end
 							+ '</div>';
 						html += '<div class="pw-ls-rule-grid">';
 						matchedRules.forEach(function(r) {
+							var curRVal = r.node || "_default";
+							var canResetDef = (curRVal !== "_default" && curRVal !== "_direct" && curRVal !== "_blackhole");
 							html += '<div class="pw-ls-rule-card">'
 								+ '<div class="pw-ls-rule-top">'
 								+ '<span class="pw-ls-rule-name" title="' + escHtml(r.remarks) + '">' + escHtml(r.remarks) + '</span>'
+								+ '<span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">'
+								+ (canResetDef ? ('<button type="button" class="pw-bare-btn pw-pill pw-pill-amber" style="font-size:10.5px;padding:0 6px;cursor:pointer;" title="<%:Reset to Follow Default Outbound%>" data-rule-id="' + escHtml(r.id) + '" onclick="pwApplyLiveSwitch(\'shunt_rule\', \'_default\', this.getAttribute(\'data-rule-id\'))">↺ <%:Default%></button>') : '')
 								+ (r.hot_ready ? '<span class="pw-pill pw-pill-green" style="font-size:10.5px;padding:0 6px;">⚡ <%:Instant%></span>' : '')
-								+ '</div>'
+								+ '</span></div>'
 								+ '<div class="pw-ls-rule-sum" title="' + escHtml(r.summary || "") + '">' + escHtml(r.summary || "") + '</div>'
 								+ '<select class="cbi-input-select" data-rule-id="' + escHtml(r.id) + '" onchange="pwApplyLiveSwitch(\'shunt_rule\', this.value, this.getAttribute(\'data-rule-id\'))">';
 
@@ -2438,12 +2816,30 @@ end
 					});
 			};
 
+			window.pwReadLsDrainPref = function() {
+				try { return (window.localStorage && localStorage.getItem("kwl_ls_drain_old")) !== "0"; } catch (e) { return true; }
+			};
+			window.pwToggleLsDrainPref = function() {
+				var next = !window.pwReadLsDrainPref();
+				try { if (window.localStorage) localStorage.setItem("kwl_ls_drain_old", next ? "1" : "0"); } catch (e) {}
+				window.pwRenderLiveSwitch();
+			};
+			window.pwReadLsHideTmoPref = function() {
+				try { return (window.localStorage && localStorage.getItem("kwl_ls_hide_tmo")) === "1"; } catch (e) { return false; }
+			};
+			window.pwToggleLsHideTmoPref = function() {
+				var next = !window.pwReadLsHideTmoPref();
+				try { if (window.localStorage) localStorage.setItem("kwl_ls_hide_tmo", next ? "1" : "0"); } catch (e) {}
+				window.pwRenderLiveSwitch();
+			};
+
 			window.pwApplyLiveSwitch = function(scope, target, ruleId) {
 				if (lsBusy || !target) return;
 				lsBusy = true;
 				var fd = new FormData();
 				fd.append("scope", scope);
 				fd.append("target", target);
+				fd.append("drain", window.pwReadLsDrainPref() ? "1" : "0");
 				if (ruleId) fd.append("rule_id", ruleId);
 				fetch(LIVE_SWITCH_OUT_URL, { method: "POST", body: fd })
 					.then(function(r) { return r.json(); })
@@ -2458,7 +2854,10 @@ end
 						syncLuciUnsavedIndicator(res);
 						var isInstant = (res.mode === "hot" || res.mode === "fast_core");
 						if (res.mode === "hot") {
-							showLsToast("⚡ <%:Zero-reload switched (<10ms)%>: " + (res.target_remark || target), false);
+							var drNote = (Number(res.drained_connections) > 0)
+								? (" · " + "<%:Drained %d old conns%>".replace("%d", String(res.drained_connections)))
+								: "";
+							showLsToast("⚡ <%:Zero-reload switched (<10ms)%>: " + (res.target_remark || target) + drNote, false);
 						} else if (res.mode === "fast_core") {
 							showLsToast("⚡ <%:Fast Hot-Reloaded%>: " + (res.target_remark || target), false);
 						} else if (res.mode === "reload") {
@@ -2483,22 +2882,14 @@ end
 						} else if (scope === "shunt_rule" && ruleId) {
 							window.pwSyncNodeListValue("cbid." + APPNAME + "." + ruleId + ".node", target, res.target_remark || "");
 						}
+						if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
 						window.pwLoadLiveSwitch(false);
 						var isPrimaryExitChange = (scope !== "shunt_rule");
 						if (isPrimaryExitChange) {
 							scheduleIpRefresh(isInstant ? 680 : 2200);
 							scheduleLazyProbes(isInstant ? 880 : 2500);
-							var purStrip = document.getElementById("pw_purity_strip");
-							if (purStrip && purStrip.style.display !== "none") {
-								setTimeout(function() { window.pwRunPurityProbe(true); }, isInstant ? 940 : 2650);
-							} else {
-								syncPurityMiniBadge(null);
-							}
 						}
-						var ulStrip = document.getElementById("pw_unlock_strip");
-						if (ulStrip && ulStrip.style.display !== "none") {
-							setTimeout(function() { window.pwRunUnlockProbe(true); }, isInstant ? 920 : 2600);
-						}
+						pwInvalidateExitDependentStrips(isInstant ? 1200 : 2600);
 					})
 					.catch(function() {
 						lsBusy = false;
@@ -2544,7 +2935,33 @@ end
 				}
 			}
 
-			function renderIpStatus(data) {
+			var PW_STATUS_SWR_KEY = "kwl_swr_status";
+			var PW_IP_SWR_KEY = "kwl_swr_ip";
+			var PW_SWR_TTL_MS = 45000;
+
+			function pwWriteSwrItem(key, payload) {
+				try {
+					if (!window.sessionStorage || !payload) return;
+					var rev = (typeof window.pwGetStateRev === "function") ? window.pwGetStateRev() : "1";
+					sessionStorage.setItem(key, JSON.stringify({ rev: rev, ts: Date.now(), data: payload }));
+				} catch (e) {}
+			}
+
+			function pwReadSwrItem(key) {
+				try {
+					if (!window.sessionStorage) return null;
+					var raw = sessionStorage.getItem(key);
+					if (!raw) return null;
+					var obj = JSON.parse(raw);
+					var rev = (typeof window.pwGetStateRev === "function") ? window.pwGetStateRev() : "1";
+					if (!obj || obj.rev !== rev || !obj.data || (Date.now() - (obj.ts || 0)) > PW_SWR_TTL_MS) return null;
+					return obj.data;
+				} catch (e) {
+					return null;
+				}
+			}
+
+			function renderIpStatus(data, fromSwrCache) {
 				var capsule = document.getElementById("pw_ip_capsule");
 				var flagImg = document.getElementById("pw_flag_img");
 				var flagTxt = document.getElementById("pw_flag_txt");
@@ -2597,8 +3014,11 @@ end
 				if (capsule) {
 					capsule.title = data.ip + (geoStr ? (" · " + geoStr) : "") + "\n<%:Click to refresh exit IP%>";
 				}
-				lastRouterExit = { ip: data.ip || "", cc: (data.cc || "").toUpperCase() };
-				probeBrowserPerspective(lastRouterExit);
+				if (!fromSwrCache) {
+					pwWriteSwrItem(PW_IP_SWR_KEY, data);
+					lastRouterExit = { ip: data.ip || "", cc: (data.cc || "").toUpperCase() };
+					probeBrowserPerspective(lastRouterExit);
+				}
 			}
 
 			function probeBrowserPerspective(routerInfo) {
@@ -2623,7 +3043,10 @@ end
 						var rCc = routerInfo.cc || "";
 						if (rCc && rCc !== "CN" && bCc === "CN") {
 							pill.className = "pw-pill pw-pill-amber";
-							pill.innerHTML = '⚠ <%:Browser Direct%> (<span class="pw-priv-blur">' + escHtml(bCc + " · " + bIp) + '</span>)';
+							var dohFixHtml = (!routerInfo.block_browser_doh)
+								? (' <button type="button" class="pw-bare-btn" style="margin-left:5px;padding:0 5px;border-radius:4px;border:1px solid currentColor;font-size:10.5px;font-weight:700;cursor:pointer;color:inherit;" onclick="pwQuickEnableBlockBrowserDoh(this, event)" title="<%:Reject LAN browser private DoH (443/853) with fast TCP RST so browsers immediately fall back to router FakeIP/shunted DNS%>">🛡 <%:Block Browser DoH%></button>')
+								: '';
+							pill.innerHTML = '⚠ <%:Browser Direct%> (<span class="pw-priv-blur">' + escHtml(bCc + " · " + bIp) + '</span>)' + dohFixHtml;
 							pill.title = "<%:Router proxy exit is overseas%> (" + rCc + "), <%:but your current browser exited directly from Mainland China%> (" + bIp + "). <%:Check if browser Secure DNS (DoH), local system proxy conflict, or device bypass rule skipped router transparent hijacking.%>";
 							pill.style.display = "inline-flex";
 						} else {
@@ -2638,6 +3061,30 @@ end
 						pill.style.display = "none";
 					});
 			}
+
+			window.pwQuickEnableBlockBrowserDoh = function(btn, ev) {
+				if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+				if (!btn || btn.disabled) return;
+				btn.disabled = true;
+				btn.textContent = "⏳ <%:Enabling...%>";
+				fetch('<%=api.url("quick_enable_block_browser_doh")%>', { method: "POST" })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (res && res.ok) {
+							if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+							if (window.pwToast) window.pwToast("🛡 <%:LAN Browser Private-DoH rejection enabled; router core hot-reloading...%>", "ok");
+							btn.textContent = "✓ <%:Enabled%>";
+							setTimeout(function() { window.pwRefreshIp(true); }, 1800);
+						} else {
+							btn.disabled = false;
+							btn.textContent = "🛡 <%:Block Browser DoH%>";
+						}
+					})
+					.catch(function() {
+						btn.disabled = false;
+						btn.textContent = "🛡 <%:Block Browser DoH%>";
+					});
+			};
 
 			window.pwRefreshIp = function(manual) {
 				if (manual) {
@@ -2782,6 +3229,17 @@ end
 			document.addEventListener("visibilitychange", function() {
 				if (!document.hidden) pwRunIndexStatusPoll();
 			});
+			(function hydrateOverviewSwrFirstPaint() {
+				syncPrivacyMaskUI();
+				var cachedSt = pwReadSwrItem(PW_STATUS_SWR_KEY);
+				if (cachedSt) {
+					pwHandleIndexStatus(null, cachedSt, true);
+				}
+				var cachedIp = pwReadSwrItem(PW_IP_SWR_KEY);
+				if (cachedIp && cachedIp.ip) {
+					renderIpStatus(cachedIp, true);
+				}
+			})();
 			setTimeout(pwRunIndexStatusPoll, 40);
 			var _pwIdxTimer = setInterval(pwRunIndexStatusPoll, 5000);
 			window.addEventListener("pagehide", function() {
@@ -2848,8 +3306,11 @@ end
 				pill.style.display = "inline-flex";
 			}
 
-			function pwHandleIndexStatus(x, data) {
+			function pwHandleIndexStatus(x, data, fromSwrCache) {
 				if (!data) return;
+				if (!fromSwrCache) {
+					pwWriteSwrItem(PW_STATUS_SWR_KEY, data);
+				}
 				var globalOn = !!data.global_enabled;
 				var tcpOn = !!data.tcp_status;
 				var udpOn = !!data.udp_status;
@@ -2905,7 +3366,10 @@ end
 				updateLiveMetricsPill(data);
 				latestConflictAlert = data.conflict_alert || null;
 				latestTunDegraded = data.tun_degraded || null;
+				renderSubQuotaCapsules(data.sub_quotas);
 				renderSubQuotaAlerts(data.sub_quota_alerts);
+				var ovStrip = document.getElementById("pw_override_bypass_strip");
+				if (ovStrip) ovStrip.style.display = data.override_bypassed ? "block" : "none";
 				renderPathHealthStrip(data.path_health, starting);
 				renderFaultAlert(data.fault_alert, starting);
 
@@ -2999,6 +3463,9 @@ end
 					lastSvcSig = sig;
 				} else if (sig !== lastSvcSig) {
 					lastSvcSig = sig;
+					if (!fromSwrCache) {
+						pwInvalidateExitDependentStrips(1400);
+					}
 					if (!starting && (Date.now() - lastAutoProbeTs > 5000)) {
 						scheduleIpRefresh(1200);
 						if (data.service_running) {

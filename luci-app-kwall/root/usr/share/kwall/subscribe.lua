@@ -2232,8 +2232,22 @@ local function curl(url, file, ua, mode, extra_headers)
 		"--dump-header -",
 		"-w '\\n%{http_code}'"
 	}
-	for _, hdr in ipairs(sanitize_custom_headers(extra_headers)) do
-		curl_args[#curl_args + 1] = "-H " .. api.util.shellquote(hdr)
+	local clean_hdrs = sanitize_custom_headers(extra_headers)
+	local hdr_cfg_file = nil
+	if #clean_hdrs > 0 then
+		local nix_fs = require "nixio.fs"
+		nix_fs.mkdirr("/tmp/etc/kwall_tmp")
+		hdr_cfg_file = "/tmp/etc/kwall_tmp/.sub_hdr_" .. api.gen_random_char(8) .. ".curl"
+		nix_fs.writefile(hdr_cfg_file, "")
+		pcall(nix_fs.chmod, hdr_cfg_file, 600)
+		local cfg_lines = {}
+		for _, hdr in ipairs(clean_hdrs) do
+			local esc_h = tostring(hdr):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("[\r\n%z]+", "")
+			cfg_lines[#cfg_lines + 1] = 'header = "' .. esc_h .. '"'
+		end
+		nix_fs.writefile(hdr_cfg_file, table.concat(cfg_lines, "\n") .. "\n")
+		pcall(nix_fs.chmod, hdr_cfg_file, 600)
+		curl_args[#curl_args + 1] = "-K " .. api.util.shellquote(hdr_cfg_file)
 	end
 
 	local pw_v2rayn_ua = "kwall/" .. ((api.get_version() or ""):match("^([^-]+)") or "unknown") .. " v2rayN/9.99"
@@ -2248,23 +2262,56 @@ local function curl(url, file, ua, mode, extra_headers)
 	local q_cookie = api.util.shellquote(cookie_file)
 	curl_args[#curl_args + 1] = "-c " .. q_cookie .. " -b " .. q_cookie
 
-	local return_code, result
-	if mode == "direct" then
-		return_code, result = api.curl_direct(url, file, curl_args)
-	elseif mode == "proxy" then
-		return_code, result = api.curl_proxy(url, file, curl_args)
-	else
-		return_code, result = api.curl_auto(url, file, curl_args)
+	local function invoke_curl_once(args_tbl)
+		return pcall(function()
+			if mode == "direct" then
+				return api.curl_direct(url, file, args_tbl)
+			elseif mode == "proxy" then
+				return api.curl_proxy(url, file, args_tbl)
+			else
+				return api.curl_auto(url, file, args_tbl)
+			end
+		end)
 	end
 
-	if result and result ~= "" then
-		local body, code = result:match("^(.-)%s*([0-9]+)$")
-		if code then
-			http_code = tonumber(code) or 0
-			header_str = body
-		else
-			http_code = tonumber(result:match("(%d+)%s*$")) or 0
+	local function extract_code_and_headers(res_str)
+		local hc, hs = 0, ""
+		if res_str and res_str ~= "" then
+			local body, code = res_str:match("^(.-)%s*([0-9]+)$")
+			if code then
+				hc = tonumber(code) or 0
+				hs = body
+			else
+				hc = tonumber(res_str:match("(%d+)%s*$")) or 0
+			end
 		end
+		return hc, hs
+	end
+
+	local ok_call, return_code, result = invoke_curl_once(curl_args)
+	if ok_call then
+		http_code, header_str = extract_code_and_headers(result)
+	end
+
+	-- Automatic HTTP/2 stream/TLS reset fallback to --http1.1 (exit codes 16, 35, 52, 56, 92 when no HTTP 4xx/5xx status was received)
+	local H2_RESET_CODES = { [16] = true, [35] = true, [52] = true, [56] = true, [92] = true }
+	if ok_call and H2_RESET_CODES[tonumber(return_code) or -1] and http_code == 0 then
+		pcall(api.remove, file)
+		local h1_args = api.clone(curl_args)
+		h1_args[#h1_args + 1] = "--http1.1"
+		local ok_h1, rc_h1, res_h1 = invoke_curl_once(h1_args)
+		if ok_h1 then
+			return_code, result = rc_h1, res_h1
+			http_code, header_str = extract_code_and_headers(result)
+		end
+	end
+
+	if hdr_cfg_file then
+		pcall(api.remove, hdr_cfg_file)
+	end
+	if not ok_call then
+		pcall(api.remove, cookie_file)
+		return 1, 0, ""
 	end
 	if header_str ~= "" then
 		header_str = header_str:gsub("\r", "")
@@ -3132,6 +3179,10 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 							log('丢弃节点：' .. res_rmk .. " ，找不到可使用二进制。")
 							if not is_info_card then add_skip(res_rmk, "未安装对应核心二进制") end
 							-- 过滤无效物理网络节点（回环、全零等非网络出站卡片）
+						elseif add_mode == "2" and sub_cfg and api.passes_sub_protocol_filter and not api.passes_sub_protocol_filter(result, sub_cfg.filter_protocol_mode, sub_cfg.filter_protocol_list) then
+							local p_key = api.normalize_node_proto_key and api.normalize_node_proto_key(result) or res_typ
+							log('丢弃协议过滤节点：' .. tostring(p_key) .. ' 节点，' .. res_rmk)
+							if not is_info_card then add_skip(res_rmk, "命中协议类型过滤规则") end
 						elseif add_mode == "2" and is_filter_keyword(keyword_filter, result.remarks) then
 							log('丢弃过滤节点：' .. res_typ .. ' 节点，' .. res_rmk)
 							if not is_info_card then add_skip(res_rmk, "命中关键词过滤规则") end
@@ -3140,6 +3191,9 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 							log('丢弃过滤节点：' .. res_typ .. ' 节点，' .. res_rmk)
 							if not is_info_card then add_skip(res_rmk, "服务器地址无效") end
 						else
+							if add_mode == "2" and sub_cfg and sub_cfg.remark_prefix and api.apply_sub_remark_prefix then
+								result.remarks = api.apply_sub_remark_prefix(result.remarks, sub_cfg.remark_prefix)
+							end
 							tinsert(node_list, result)
 						end
 					end
@@ -3171,6 +3225,10 @@ end
 
 local execute = function()
 	do
+		local exec_t0_ms = (api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)
+		local sub_unchanged_cnt = 0
+		local total_parsed_nodes = 0
+		if api.invalidate_sub_prefix_cache then api.invalidate_sub_prefix_cache() end
 		local subscribe_list = {}
 		local fail_list = {}
 		if arg[2] ~= "all" then
@@ -3250,7 +3308,7 @@ local execute = function()
 					is_auto_ua = false
 				end
 				if return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400 then
-					local bhead = fs.access(tmp_file) and (fs.readfile(tmp_file) or ""):sub(1, 512) or ""
+					local bhead = fs.access(tmp_file) and (fs.readfile(tmp_file) or ""):sub(1, 2048) or ""
 					value._fail_diag = classify_sub_download_failure(return_code, value.http_code, bhead, access_mode)
 					save_sub_diag_entry(cfgid, value._fail_diag)
 					fail_list[#fail_list + 1] = value
@@ -3272,7 +3330,7 @@ local execute = function()
 					if not f then return nil, nil end
 					local stdout = f:read("*all")
 					f:close()
-					local rdata = api.trim(stdout)
+					local rdata = (type(unwrap_subscription_payload) == 'function') and unwrap_subscription_payload(stdout) or api.trim(stdout)
 					local auto_dns_on = (value.sub_auto_dns ~= "0")
 					local resv, c_skip
 					local function fetch_provider_fn(p_url, p_name)
@@ -3378,6 +3436,7 @@ local execute = function()
 							end
 						end
 					end
+					total_parsed_nodes = total_parsed_nodes + #parsed_nodes
 					local old_md5 = value.md5 or ""
 					local md5_content = jsonStringify(parsed_nodes)
 					if resolver and resolver.domain_resolver then
@@ -3386,17 +3445,23 @@ local execute = function()
 						local doh = protocol == "https" and resolver.domain_resolver_dns_https or ""
 						md5_content = md5_content .. jsonStringify({protocol, dns or "", doh or ""})
 					end
+					md5_content = md5_content .. jsonStringify({
+						value.filter_protocol_mode or "0",
+						value.filter_protocol_list or "",
+						value.remark_prefix or "",
+					})
 					local new_md5 = #parsed_nodes > 0 and api.md5_string(md5_content) or ""
 					if #parsed_nodes > 0 then
 						save_sub_diag_entry(cfgid, nil)
 					else
-						local empty_bhead = fs.access(tmp_file) and (fs.readfile(tmp_file) or ""):sub(1, 512) or ""
+						local empty_bhead = fs.access(tmp_file) and (fs.readfile(tmp_file) or ""):sub(1, 2048) or ""
 						value._fail_diag = classify_sub_download_failure(0, value.http_code or 200, empty_bhead, access_mode)
 						save_sub_diag_entry(cfgid, value._fail_diag)
 					end
 					-- 节点集合和最终生效的 DNS 都未变化时，跳过节点重写与服务重启。
 					if not manual_sub and new_md5 ~= "" and old_md5 == new_md5 then
 						sub_ok_cnt = sub_ok_cnt + 1
+						sub_unchanged_cnt = sub_unchanged_cnt + 1
 						if cfgid and cfgid ~= "" then
 							subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "unchanged" }
 						end
@@ -3487,6 +3552,38 @@ local execute = function()
 		-- 节点、引用关系和 MD5 必须在同一次提交中保存。
 		for _, result in ipairs(nodeResult) do
 			uci_set(result.sub_cfg[".name"], "md5", result.md5)
+		end
+		if api.append_cron_ledger and #subscribe_list > 0 then
+			local dur_ms = math.max(1, ((api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)) - exec_t0_ms)
+			local tgt_lbl = (#subscribe_list == 1)
+				and tostring(subscribe_list[1].remark or subscribe_list[1][".name"] or "subscription")
+				or string.format("全部订阅 (%d)", #subscribe_list)
+			local led_st = "ok"
+			if sub_fail_cnt > 0 and sub_ok_cnt == 0 then
+				led_st = "error"
+			elseif sub_fail_cnt > 0 then
+				led_st = "warn"
+			elseif sub_unchanged_cnt > 0 and sub_unchanged_cnt == sub_ok_cnt then
+				led_st = "unchanged"
+			end
+			local sum_parts = {}
+			if #nodeResult > 0 then
+				sum_parts[#sum_parts + 1] = string.format("更新 %d 个订阅（有效节点 %d 个）", #nodeResult, total_parsed_nodes)
+			elseif sub_unchanged_cnt > 0 then
+				sum_parts[#sum_parts + 1] = string.format("%d 个订阅无变更跳过重载（节点 %d 个）", sub_unchanged_cnt, total_parsed_nodes)
+			end
+			if sub_fail_cnt > 0 then
+				sum_parts[#sum_parts + 1] = string.format("失败 %d 个", sub_fail_cnt)
+			end
+			pcall(api.append_cron_ledger, {
+				ts = os.time() or 0,
+				task = "sub",
+				trigger = quick_start and "quickstart" or (manual_sub and "manual" or "cron"),
+				target = tgt_lbl,
+				duration_ms = dur_ms,
+				status = led_st,
+				summary = (#sum_parts > 0) and table.concat(sum_parts, " · ") or "订阅同步完成",
+			})
 		end
 		local quick_start_ready = false
 		if quick_start then

@@ -507,10 +507,28 @@ local function connections_data(test_opts)
 end
 
 local function connections_close()
+	local batch_raw = api.trim(http.formvalue("ids") or "")
 	local cid = api.trim(http.formvalue("id") or "")
 	local api_port = api.get_cache_var("CLASH_API_PORT")
 	if not api_port or api_port == "" then
 		http_write_json({ ok = false })
+		return
+	end
+	if batch_raw ~= "" then
+		local batch_ids = {}
+		for tok in batch_raw:gmatch("[^,%s;|]+") do
+			if tok:match("^[%w%-_]+$") then
+				batch_ids[#batch_ids + 1] = tok
+				if #batch_ids >= 500 then break end
+			end
+		end
+		if #batch_ids == 0 then
+			http_write_json({ ok = false, closed = 0 })
+			return
+		end
+		local closed_cnt = (type(api.clash_api_batch_delete_connections) == "function")
+			and api.clash_api_batch_delete_connections(batch_ids) or 0
+		http_write_json({ ok = true, closed = closed_cnt })
 		return
 	end
 	if cid ~= "all" and not cid:match("^[%w%-_]+$") then
@@ -522,7 +540,7 @@ local function connections_close()
 	local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
 	local url = "http://127.0.0.1:" .. tostring(api_port) .. "/connections" .. ((cid ~= "all") and ("/" .. cid) or "")
 	luci.sys.call("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 -X DELETE " .. hdr .. util.shellquote(url) .. " >/dev/null 2>&1")
-	http_write_json({ ok = true })
+	http_write_json({ ok = true, closed = (cid == "all") and -1 or 1 })
 end
 
 local function fast_direct_tcp_probe_ms(host_or_ip, port_num, timeout_ms)
@@ -1149,6 +1167,8 @@ local function build_two_pass_redactor()
 		s = s:gsub("(%.webdav_user=)[^\r\n]+", "%1'<redacted>'")
 		s = s:gsub("(%.webdav_url=)[^\r\n]+", "%1'<redacted>'")
 		s = s:gsub("(%.custom_outbound_json=)[^\r\n]+", "%1'<redacted-custom-json>'")
+		s = s:gsub("(%.custom_override_json=)[^\r\n]+", "%1'<redacted-custom-json>'")
+		s = s:gsub("(%.custom_headers=)[^\r\n]+", "%1'<redacted-headers>'")
 		s = s:gsub("(%a[%w%+%-%.]*://)[^%s/@\"']+%@", "%1<credentials>@")
 		s = s:gsub("(https?://[^%s\"'%?#]+)%?[^%s\"']*", "%1?<query>")
 		s = s:gsub("%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x", "<uuid>")
@@ -1323,9 +1343,26 @@ local function build_compact_unlock_badges(items)
 	return badges, table.concat(parts, " | ")
 end
 
+local _VALID_UNLOCK_ONLY = {
+	netflix = "netflix",
+	disney = "disney",
+	youtube = "youtube",
+	chatgpt = "chatgpt",
+	claude = "claude",
+	gemini = "gemini",
+	tiktok = "tiktok",
+	google = "google_search",
+	google_search = "google_search",
+}
+
 local function unlock_probe()
 	local force = (http.formvalue("force") == "1")
+	local raw_only = api.trim(http.formvalue("only") or ""):lower()
+	local only_svc = _VALID_UNLOCK_ONLY[raw_only] or ""
 	local req_node = api.trim(http.formvalue("node_id") or "")
+	if req_node ~= "" then
+		only_svc = ""
+	end
 	local per_node_sec = nil
 	if req_node ~= "" then
 		if not req_node:match("^[%w_%-]+$") then
@@ -1381,15 +1418,23 @@ local function unlock_probe()
 		local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
 		local dial_socks = (not is_shunt and fo_port ~= "") and ("127.0.0.1:" .. fo_port) or g_socks
 		cache_sig = build_unlock_cache_sig(g_node, dial_socks)
-		if not force and fs.access(cache_path) then
+		local prev_cache_items = nil
+		if fs.access(cache_path) then
 			local c_tbl = jsonParse(fs.readfile(cache_path) or "")
 			if type(c_tbl) == "table" and c_tbl.node == cache_sig and type(c_tbl.items) == "table" then
-				local ttl = c_tbl.has_failed and 15 or 600
-				if (os.time() - (tonumber(c_tbl.ts) or 0)) < ttl then
-					http_write_json({ ok = true, cached = true, ts = c_tbl.ts, items = c_tbl.items })
-					return
+				prev_cache_items = c_tbl.items
+				if not force and only_svc == "" then
+					local ttl = c_tbl.has_failed and 15 or 600
+					if (os.time() - (tonumber(c_tbl.ts) or 0)) < ttl then
+						http_write_json({ ok = true, cached = true, ts = c_tbl.ts, items = c_tbl.items })
+						return
+					end
 				end
 			end
+		end
+		if only_svc ~= "" and (not prev_cache_items or #prev_cache_items == 0) then
+			-- Cache was invalidated or belongs to previous node; run full 8-service probe so all pills stay consistent
+			only_svc = ""
 		end
 	end
 
@@ -1422,18 +1467,35 @@ local function unlock_probe()
 		P=%s
 		U=%s
 		D=%s
+		ONLY=%s
 		curl -V 2>/dev/null | grep -qw libz && C="--compressed" || C=""
-		(curl -s -r 0-0 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 6 -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" "https://www.netflix.com/robots.txt" 2>/dev/null > "$D/nf_rtt"; curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.netflix.com/title/81280792" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_full") &
-		(curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.netflix.com/title/80018499" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_orig") &
-		(curl -s -r 0-0 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 6 -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" "https://www.disneyplus.com/robots.txt" 2>/dev/null > "$D/ds_rtt"; curl $C -sL -r 0-2047 -D "$D/disney_hdr" -o /dev/null $P -A "$U" -H "Accept: text/html,application/xhtml+xml,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.disneyplus.com/" 2>/dev/null > "$D/disney") &
-		(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.youtube.com/premium" 2>/dev/null | grep -oE '"countryCode":"[A-Z]{2}"|"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"|Premium is not available|www\.google\.cn|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/ytb") &
-		(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://chatgpt.com/cdn-cgi/trace" 2>/dev/null > "$D/gpt_tr"; curl -s -o /dev/null -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" $P -A "$U" --connect-timeout 4 --max-time 8 "https://ios.chat.openai.com/public-api/mobile/server_status/v1" 2>/dev/null > "$D/gpt_st") &
-		(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://claude.ai/cdn-cgi/trace" 2>/dev/null > "$D/cld_tr"; curl -s -o /dev/null -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" $P -A "$U" --connect-timeout 4 --max-time 8 "https://api.anthropic.com/v1/models" 2>/dev/null > "$D/cld_st") &
-		(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://gemini.google.com/app" 2>/dev/null | grep -oE ',2,1,200,"[A-Z]{3}"|WIZ_global_data|unsupported_country|not available in your country|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/gemini") &
-		(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -X POST -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://www.tiktok.com/passport/web/store_region/" 2>/dev/null > "$D/tk_api"; curl -sL -r 0-1023 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 8 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.tiktok.com/" 2>/dev/null > "$D/tk_web") &
-		(curl -s -o /dev/null -D "$D/gs_hdr" $P -A "$U" -H "Cookie: SOCS=CAI" --connect-timeout 4 --max-time 6 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://www.google.com/search?q=weather&hl=en" 2>/dev/null > "$D/gs_meta") &
+		if [ -z "$ONLY" ] || [ "$ONLY" = "netflix" ]; then
+			(curl -s -r 0-0 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 6 -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" "https://www.netflix.com/robots.txt" 2>/dev/null > "$D/nf_rtt"; curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.netflix.com/title/81280792" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_full") &
+			(curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.netflix.com/title/80018499" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_orig") &
+		fi
+		if [ -z "$ONLY" ] || [ "$ONLY" = "disney" ]; then
+			(curl -s -r 0-0 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 6 -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" "https://www.disneyplus.com/robots.txt" 2>/dev/null > "$D/ds_rtt"; curl $C -sL -r 0-2047 -D "$D/disney_hdr" -o /dev/null $P -A "$U" -H "Accept: text/html,application/xhtml+xml,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.disneyplus.com/" 2>/dev/null > "$D/disney") &
+		fi
+		if [ -z "$ONLY" ] || [ "$ONLY" = "youtube" ]; then
+			(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.youtube.com/premium" 2>/dev/null | grep -oE '"countryCode":"[A-Z]{2}"|"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"|Premium is not available|www\.google\.cn|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/ytb") &
+		fi
+		if [ -z "$ONLY" ] || [ "$ONLY" = "chatgpt" ]; then
+			(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://chatgpt.com/cdn-cgi/trace" 2>/dev/null > "$D/gpt_tr"; curl -s -o /dev/null -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" $P -A "$U" --connect-timeout 4 --max-time 8 "https://ios.chat.openai.com/public-api/mobile/server_status/v1" 2>/dev/null > "$D/gpt_st") &
+		fi
+		if [ -z "$ONLY" ] || [ "$ONLY" = "claude" ]; then
+			(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://claude.ai/cdn-cgi/trace" 2>/dev/null > "$D/cld_tr"; curl -s -o /dev/null -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" $P -A "$U" --connect-timeout 4 --max-time 8 "https://api.anthropic.com/v1/models" 2>/dev/null > "$D/cld_st") &
+		fi
+		if [ -z "$ONLY" ] || [ "$ONLY" = "gemini" ]; then
+			(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://gemini.google.com/app" 2>/dev/null | grep -oE ',2,1,200,"[A-Z]{3}"|WIZ_global_data|unsupported_country|not available in your country|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/gemini") &
+		fi
+		if [ -z "$ONLY" ] || [ "$ONLY" = "tiktok" ]; then
+			(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -X POST -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://www.tiktok.com/passport/web/store_region/" 2>/dev/null > "$D/tk_api"; curl -sL -r 0-1023 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 8 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.tiktok.com/" 2>/dev/null > "$D/tk_web") &
+		fi
+		if [ -z "$ONLY" ] || [ "$ONLY" = "google_search" ]; then
+			(curl -s -o /dev/null -D "$D/gs_hdr" $P -A "$U" -H "Cookie: SOCS=CAI" --connect-timeout 4 --max-time 6 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://www.google.com/search?q=weather&hl=en" 2>/dev/null > "$D/gs_meta") &
+		fi
 		wait
-	]==], proxy_flag, ua, util.shellquote(tmp_dir))
+	]==], proxy_flag, ua, util.shellquote(tmp_dir), util.shellquote(only_svc))
 		luci.sys.call(sh_cmd)
 	end
 
@@ -1727,9 +1789,36 @@ local function unlock_probe()
 		push_item({ id = "google_search", name = "Google Search", state = "yes", label = i18n.translate("No Captcha") }, gs_ms)
 	elseif gs_c > 0 then
 		push_item({ id = "google_search", name = "Google Search", state = "no", label = "HTTP " .. tostring(gs_c) }, gs_ms)
+	elseif only_svc == "google_search" then
+		push_item({ id = "google_search", name = "Google Search", state = "failed", label = i18n.translate("Timeout") }, nil)
 	end
 
 	luci.sys.call("rm -rf " .. util.shellquote(tmp_dir) .. " 2>/dev/null")
+	if only_svc ~= "" then
+		local fresh_item = nil
+		for _, it in ipairs(items) do
+			if it.id == only_svc then
+				fresh_item = it
+				break
+			end
+		end
+		local merged = {}
+		local prev_tbl = fs.access(cache_path) and jsonParse(fs.readfile(cache_path) or "") or nil
+		local base_items = (type(prev_tbl) == "table" and prev_tbl.node == cache_sig and type(prev_tbl.items) == "table") and prev_tbl.items or {}
+		local replaced = false
+		for _, old_it in ipairs(base_items) do
+			if type(old_it) == "table" and old_it.id == only_svc and fresh_item then
+				merged[#merged + 1] = fresh_item
+				replaced = true
+			else
+				merged[#merged + 1] = old_it
+			end
+		end
+		if not replaced and fresh_item then
+			merged[#merged + 1] = fresh_item
+		end
+		items = merged
+	end
 	local has_failed = false
 	for _, it in ipairs(items) do
 		if it.state == "failed" then has_failed = true; break end
@@ -1765,7 +1854,7 @@ local function unlock_probe()
 		return
 	end
 	fs.writefile(cache_path, jsonStringify({ node = cache_sig, ts = now_ts, has_failed = has_failed, items = items }))
-	http_write_json({ ok = true, cached = false, ts = now_ts, badges = badges, items = items })
+	http_write_json({ ok = true, cached = false, single_id = (only_svc ~= "" and only_svc or nil), ts = now_ts, badges = badges, items = items })
 end
 
 -- On-Demand 6-Dimension Parallel Fault Attribution Self-Check (NextBox internal/stall verdict tree adapted for OpenWrt)
@@ -4240,7 +4329,367 @@ end
 
 M.underlay_wan_check = underlay_wan_check
 M.quick_enable_block_quic = quick_enable_block_quic
+
+local function detect_physical_wan_default_route()
+	local raw = luci.sys.exec("ip -4 route show default table main 2>/dev/null") or ""
+	local best_dev, best_gw, best_metric = "", "", 999999
+	for line in raw:gmatch("[^\r\n]+") do
+		local dev = line:match("%sdev%s+(%S+)") or ""
+		if dev ~= "" and not dev:match("^tun") and not dev:match("^kwl") and not dev:match("^utun")
+			and not dev:match("^tap") and not dev:match("^wg") and not dev:match("^tailscale") and not dev:match("^zt") then
+			local gw = line:match("%svia%s+([%d%.]+)") or ""
+			local m = tonumber(line:match("%smetric%s+(%d+)")) or 0
+			if m < best_metric then
+				best_metric = m
+				best_dev = dev
+				best_gw = gw
+			end
+		end
+	end
+	return best_dev, best_gw
+end
+
+local function classify_trace_hop_ip(ip_str, target_ip, wan_gw)
+	if not ip_str or ip_str == "" or ip_str == "*" then
+		return "timeout", i18n.translate("ICMP Filtered / No Reply")
+	end
+	if ip_str == target_ip then
+		return "target", i18n.translate("Reached Target")
+	end
+	if wan_gw ~= "" and ip_str == wan_gw then
+		return "gateway", i18n.translate("WAN Gateway")
+	end
+	local a, b = ip_str:match("^(%d+)%.(%d+)%.%d+%.%d+$")
+	a, b = tonumber(a), tonumber(b)
+	if a == 10 or (a == 172 and b and b >= 16 and b <= 31) or (a == 192 and b == 168) then
+		return "lan", i18n.translate("Private / Modem Hop")
+	end
+	if a == 100 and b and b >= 64 and b <= 127 then
+		return "cgnat", "CGNAT (100.64/10)"
+	end
+	return "isp", i18n.translate("ISP / Backbone")
+end
+
+local function resolve_active_first_hop_server()
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local cfg_node = uci_get("@global[0]", "node") or ""
+	local cur = api.trim(default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node)
+	local visited = {}
+	for _ = 1, 32 do
+		if cur == "" or cur == "nil" or cur == "_direct" or cur == "_blackhole" or visited[cur] then
+			return nil
+		end
+		visited[cur] = true
+		if cur == "socks_failover" then
+			cur = api.trim(tostring((fo_active and (api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE"))) or select(1, api.resolve_failover_main_node()) or ""))
+		else
+			local sec = uci_get(cur)
+			if type(sec) ~= "table" then return nil end
+			if sec.protocol == "_shunt" then
+				if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == cur then
+					cur = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""))
+				else
+					local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
+					cur = api.trim(tostring((ok_su and su and su.get_effective_default_node and su.get_effective_default_node(sec)) or sec.default_node or ""))
+				end
+			elseif sec.protocol == "_urltest" then
+				local picked = ""
+				local ok_cp, cp_res = clash_api_request("GET", "/proxies")
+				if ok_cp and type(cp_res) == "table" and type(cp_res.proxies) == "table" then
+					local pobj = cp_res.proxies["urltest-" .. cur] or cp_res.proxies["fallback-" .. cur]
+					local now_t = type(pobj) == "table" and tostring(pobj.now or "") or ""
+					local cid = now_t:gsub("^ut%-", ""):match("^([%w_%-]+)")
+					if cid and uci_get(cid) then picked = cid end
+				end
+				if picked == "" then
+					local ut_l = (sec.node_add_mode == "batch" and api.get_batch_nodes) and api.get_batch_nodes(sec) or sec.urltest_node
+					if type(ut_l) == "table" then
+						for _, cid in ipairs(ut_l) do
+							if cid and not visited[cid] and uci_get(cid) then picked = cid; break end
+						end
+					end
+				end
+				cur = picked
+			else
+				-- Check preproxy_node (node-level or subscription group-level chain_proxy == "1")
+				local pre_id = ""
+				local cp = api.trim(tostring(sec.chain_proxy or ""))
+				if cp == "1" and sec.preproxy_node and sec.preproxy_node ~= "" and sec.preproxy_node ~= cur then
+					pre_id = api.trim(sec.preproxy_node)
+				elseif cp == "" then
+					local gkey = api.trim(tostring(sec.group or "")):lower()
+					if gkey ~= "" then
+						uci_foreach("subscribe_list", function(sc)
+							if api.trim(tostring(sc.remark or "")):lower() == gkey and tostring(sc.chain_proxy or "") == "1" then
+								local cand = api.trim(tostring(sc.preproxy_node or ""))
+								if cand ~= "" and cand ~= cur then pre_id = cand end
+							end
+						end)
+					end
+				end
+				if pre_id ~= "" and not visited[pre_id] and uci_get(pre_id) then
+					cur = pre_id
+				else
+					local host = api.trim(tostring(sec.address or ""))
+					local proto = api.trim(tostring(sec.protocol or sec.type or "")):lower()
+					if (host == "" or host == "auto") and (proto == "warp" or proto == "masque") then
+						host = "162.159.192.1"
+					end
+					return {
+						node_id = cur,
+						remarks = api.trim(tostring(sec.remarks or cur)),
+						host = host,
+						port = api.trim(tostring(sec.port or tostring(sec.hysteria2_hop or ""):match("^(%d+)") or "")),
+					}
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function read_mono_ms()
+	local up = fs.readfile("/proc/uptime") or ""
+	local s = tonumber(up:match("^([%d%.]+)"))
+	return s and math.floor(s * 1000 + 0.5) or (os.time() * 1000)
+end
+
+local function entry_route_trace()
+	local raw_target = api.trim(http.formvalue("target") or "entry")
+	local max_hops = tonumber(http.formvalue("max_hops")) or 16
+	if max_hops < 4 then max_hops = 4 elseif max_hops > 16 then max_hops = 16 end
+
+	local target_label = ""
+	local target_host = ""
+	local target_mode = "custom"
+
+	if raw_target == "" or raw_target == "entry" then
+		target_mode = "entry"
+		local entry_srv = resolve_active_first_hop_server()
+		if not entry_srv or entry_srv.host == "" then
+			http_write_json({
+				ok = false,
+				message = i18n.translate("No active proxy entry server is configured or selected."),
+			})
+			return
+		end
+		target_host = entry_srv.host
+		target_label = entry_srv.remarks .. (entry_srv.port ~= "" and (" (" .. entry_srv.host .. ":" .. entry_srv.port .. ")") or (" (" .. entry_srv.host .. ")"))
+	elseif raw_target == "wan_ref" then
+		target_mode = "wan_ref"
+		target_host = "223.5.5.5"
+		target_label = i18n.translate("Domestic ISP Reference") .. " (223.5.5.5)"
+	else
+		local stripped = raw_target:gsub("^https?://", ""):gsub("/.*$", ""):gsub("^%[([^%]]+)%].*$", "%1"):gsub(":(%d+)$", "")
+		stripped = api.trim(stripped)
+		if stripped == "" or #stripped > 253 or not stripped:match("^[A-Za-z0-9%.%-_]+$") then
+			http_write_json({
+				ok = false,
+				message = i18n.translate("Invalid trace target hostname or IPv4 address."),
+			})
+			return
+		end
+		target_host = stripped
+		target_label = stripped
+	end
+
+	local target_ip = ""
+	if api.datatypes.ip4addr(target_host) then
+		target_ip = target_host
+	elseif api.datatypes.ip6addr(target_host) then
+		http_write_json({
+			ok = false,
+			message = i18n.translate("Entry route snapshot currently supports IPv4 entry targets (resolved IPv6-only address)."),
+		})
+		return
+	else
+		local ips = api.resolve_domain(target_host)
+		if type(ips) == "table" then
+			for _, cand in ipairs(ips) do
+				if api.datatypes.ip4addr(cand) then
+					target_ip = cand
+					break
+				end
+			end
+		end
+		if target_ip == "" then
+			http_write_json({
+				ok = false,
+				message = i18n.translate("Direct DNS failed to resolve target entry hostname") .. ": " .. target_host,
+			})
+			return
+		end
+	end
+
+	local o1, o2 = target_ip:match("^(%d+)%.(%d+)%.%d+%.%d+$")
+	o1, o2 = tonumber(o1), tonumber(o2)
+	if o1 == 127 or (o1 == 198 and (o2 == 18 or o2 == 19)) then
+		http_write_json({
+			ok = false,
+			message = i18n.translate("Refusing to trace loopback or FakeIP synthetic address") .. " (" .. target_ip .. ").",
+		})
+		return
+	end
+
+	local wan_dev, wan_gw = detect_physical_wan_default_route()
+	local work_dir = "/tmp/kwl_rtrace_" .. api.gen_random_char(6)
+	fs.mkdirr(work_dir)
+	local t_begin = read_mono_ms()
+
+	local iface_arg = (wan_dev ~= "" and wan_dev:match("^[%w%.%-_]+$")) and ("-I " .. util.shellquote(wan_dev)) or ""
+	local q_ip = util.shellquote(target_ip)
+	local q_dir = util.shellquote(work_dir)
+
+	local function run_ttl_batch(t_from, t_to)
+		local sh = string.format([==[
+		D=%s
+		TIP=%s
+		for ttl in $(seq %d %d); do
+			(
+				read u0 _ < /proc/uptime
+				out=$(LC_ALL=C ping -n -c 1 -W 1 -t "$ttl" %s "$TIP" 2>&1)
+				if [ -z "$out" ] || printf '%%s' "$out" | grep -qiE 'invalid option|unrecognized option|illegal option'; then
+					out=$(LC_ALL=C ping -n -c 1 -W 1 -t "$ttl" "$TIP" 2>&1)
+				fi
+				read u1 _ < /proc/uptime
+				printf '%%s|%%s\n%%s\n' "$u0" "$u1" "$out" > "$D/h_$ttl"
+			) &
+		done
+		wait
+		]==], q_dir, q_ip, t_from, t_to, iface_arg)
+		api.exec_call_as_direct(sh)
+	end
+
+	local function parse_hop_file(ttl)
+		local raw = fs.readfile(work_dir .. "/h_" .. tostring(ttl)) or ""
+		local u0_s, u1_s, body = raw:match("^([%d%.]+)|([%d%.]+)\n(.*)$")
+		if not body then body = raw end
+		local wall_ms = nil
+		if u0_s and u1_s then
+			local dt = (tonumber(u1_s) or 0) - (tonumber(u0_s) or 0)
+			if dt >= 0 and dt < 5 then
+				wall_ms = math.max(1, math.floor(dt * 1000 + 0.5))
+			end
+		end
+		local resp_ip = nil
+		local explicit_ms = tonumber(body:match("time[=<]([%d%.]+)%s*ms"))
+		for line in body:gmatch("[^\r\n]+") do
+			local f_ip = line:match("[Ff]rom%s+([%d]+%.[%d]+%.[%d]+%.[%d]+)")
+			if f_ip and api.datatypes.ip4addr(f_ip) then
+				if line:lower():find("bytes from", 1, true) or line:lower():find("exceeded", 1, true) or line:lower():find("unreachable", 1, true) then
+					resp_ip = f_ip
+					break
+				end
+			end
+		end
+		if not resp_ip then
+			return {
+				ttl = ttl,
+				ip = "*",
+				rtt_ms = nil,
+				reached = false,
+				kind = "timeout",
+				kind_label = i18n.translate("ICMP Filtered / No Reply"),
+			}
+		end
+		local final_ms = explicit_ms and math.max(1, math.floor(explicit_ms * 10 + 0.5) / 10) or wall_ms
+		local reached = (resp_ip == target_ip) and (body:lower():find("bytes from", 1, true) ~= nil)
+		local kind, klbl = classify_trace_hop_ip(resp_ip, target_ip, wan_gw)
+		if resp_ip == target_ip and not reached then
+			reached = true
+			kind = "target"
+			klbl = i18n.translate("Reached Target")
+		end
+		return {
+			ttl = ttl,
+			ip = resp_ip,
+			rtt_ms = final_ms,
+			reached = reached,
+			kind = kind,
+			kind_label = klbl,
+		}
+	end
+
+	local hops = {}
+	local reached_at = nil
+	local b1_end = math.min(8, max_hops)
+	run_ttl_batch(1, b1_end)
+	for ttl = 1, b1_end do
+		local h = parse_hop_file(ttl)
+		hops[#hops + 1] = h
+		if h.reached then
+			reached_at = ttl
+			break
+		end
+	end
+
+	if not reached_at and max_hops > 8 then
+		run_ttl_batch(9, max_hops)
+		for ttl = 9, max_hops do
+			local h = parse_hop_file(ttl)
+			hops[#hops + 1] = h
+			if h.reached then
+				reached_at = ttl
+				break
+			end
+		end
+	end
+
+	luci.sys.call("rm -rf " .. q_dir .. " 2>/dev/null")
+	local elapsed_ms = math.max(1, read_mono_ms() - t_begin)
+
+	-- Trim trailing pure-timeout tail only if there are >3 trailing timeouts after last responder, keeping visual context concise
+	local last_resp_idx = 0
+	for idx, h in ipairs(hops) do
+		if h.ip ~= "*" then last_resp_idx = idx end
+	end
+	if not reached_at and last_resp_idx > 0 and (#hops - last_resp_idx) > 3 then
+		local trimmed = {}
+		for idx = 1, last_resp_idx + 2 do
+			trimmed[#trimmed + 1] = hops[idx]
+		end
+		hops = trimmed
+	end
+
+	http_write_json({
+		ok = true,
+		target_mode = target_mode,
+		target_label = target_label,
+		target_host = target_host,
+		target_ip = target_ip,
+		wan_dev = wan_dev,
+		wan_gw = wan_gw,
+		reached = (reached_at ~= nil),
+		reached_hop = reached_at,
+		elapsed_ms = elapsed_ms,
+		hops = hops,
+	})
+end
+
+local function quick_enable_block_browser_doh()
+	uci_set("@global[0]", "block_browser_doh", "1")
+	local cur_list = uci_get("@global[0]", "browser_doh_domains")
+	local has_items = (type(cur_list) == "table" and #cur_list > 0) or (type(cur_list) == "string" and api.trim(cur_list) ~= "")
+	if not has_items and api.DEFAULT_BROWSER_DOH_SUFFIXES then
+		uci_set("@global[0]", "browser_doh_domains", api.DEFAULT_BROWSER_DOH_SUFFIXES)
+	end
+	local rem = persist_uci_without_procd_reload()
+	local reloaded = false
+	if uci_get("@global[0]", "enabled") == "1" then
+		reloaded = trigger_background_service_reload()
+	end
+	http_write_json({
+		ok = true,
+		block_browser_doh = true,
+		reloaded = reloaded,
+		uci_changes_count = rem,
+	})
+end
+
 M.google_area_check = google_area_check
 M.pcap_capture_action = pcap_capture_action
+M.entry_route_trace = entry_route_trace
+M.quick_enable_block_browser_doh = quick_enable_block_browser_doh
 
 return M

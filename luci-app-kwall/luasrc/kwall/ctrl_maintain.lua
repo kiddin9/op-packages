@@ -339,14 +339,45 @@ local function parse_uci_blocks(content)
 	return blocks
 end
 
+local function extract_uci_block_option(b, opt_key)
+	for _, ln in ipairs(b.lines or {}) do
+		local v = ln:match("^%s*option%s+" .. opt_key .. "%s+['\"]?(.-)['\"]?%s*$")
+		if v and v ~= "" then return v end
+	end
+	return nil
+end
+
+local function set_or_insert_uci_block_option(b, opt_key, new_val)
+	if not b or type(b.lines) ~= "table" then return end
+	local pat = "^(%s*option%s+" .. opt_key .. "%s+)['\"]?.-['\"]?%s*$"
+	for i, ln in ipairs(b.lines) do
+		local prefix = ln:match(pat)
+		if prefix then
+			if new_val == nil or new_val == "" then
+				table.remove(b.lines, i)
+			else
+				b.lines[i] = prefix .. "'" .. tostring(new_val) .. "'"
+			end
+			return
+		end
+	end
+	if new_val ~= nil and new_val ~= "" then
+		b.lines[#b.lines + 1] = "\toption " .. opt_key .. " '" .. tostring(new_val) .. "'"
+	end
+end
+
 local function classify_uci_block(b)
 	if b.stype == "subscribe_list" then
-		return "nodes_subs"
+		return "subscriptions"
 	elseif b.stype == "nodes" then
 		if b.is_shunt_singleton or b.sname == "simpleshunt" then
 			return "shunt_rules"
 		end
-		return "nodes_subs"
+		local am = extract_uci_block_option(b, "add_mode")
+		if am == "2" then
+			return "subscriptions"
+		end
+		return "manual_nodes"
 	elseif b.stype == "simple_shunt_rule" or b.stype == "lan_acl" then
 		return "shunt_rules"
 	else
@@ -365,14 +396,94 @@ end
 
 local function parse_mods_set(mods_str)
 	if not mods_str or mods_str == "" or mods_str == "all" then
-		return { nodes_subs = true, shunt_rules = true, dns_system = true, server = true }, true
+		return {
+			manual_nodes = true,
+			subscriptions = true,
+			nodes_subs = true,
+			shunt_rules = true,
+			dns_system = true,
+			server = true,
+		}, true
 	end
 	local m = {}
 	for tok in tostring(mods_str):gmatch("[^,%s]+") do
 		m[tok] = true
 	end
-	local is_all = (m.nodes_subs and m.shunt_rules and m.dns_system and m.server) and true or false
+	-- Backward compatibility: legacy 'nodes_subs' expands to both manual_nodes & subscriptions
+	if m.nodes_subs then
+		m.manual_nodes = true
+		m.subscriptions = true
+	end
+	if m.manual_nodes and m.subscriptions then
+		m.nodes_subs = true
+	end
+	local is_all = (m.manual_nodes and m.subscriptions and m.shunt_rules and m.dns_system and m.server) and true or false
 	return m, is_all
+end
+
+local function repair_dangling_node_pointers(out_blocks)
+	local valid_nodes = {}
+	local valid_socks = {}
+	local has_simpleshunt = false
+	local first_normal_id = nil
+	local first_any_node_id = nil
+
+	for _, b in ipairs(out_blocks) do
+		if b.stype == "nodes" and b.sname ~= "" then
+			local proto = extract_uci_block_option(b, "protocol") or ""
+			valid_nodes[b.sname] = { protocol = proto }
+			if b.is_shunt_singleton or b.sname == "simpleshunt" or proto == "_shunt" then
+				has_simpleshunt = true
+				if b.sname == "" then b.sname = "simpleshunt" end
+			else
+				if not first_any_node_id then first_any_node_id = b.sname end
+				if not proto:find("^_") and not first_normal_id then
+					first_normal_id = b.sname
+				end
+			end
+		elseif b.stype == "socks" and b.sname ~= "" then
+			valid_socks[b.sname] = true
+		end
+	end
+
+	local repairs = {}
+	local best_leaf = first_normal_id or first_any_node_id
+
+	for _, b in ipairs(out_blocks) do
+		if b.stype == "global" then
+			local gn = extract_uci_block_option(b, "node")
+			if gn and gn ~= "" and gn ~= "nil" and gn ~= "socks_failover" and not valid_nodes[gn] and not valid_socks[gn] then
+				local fallback = nil
+				if has_simpleshunt and valid_nodes["simpleshunt"] then
+					fallback = "simpleshunt"
+				elseif best_leaf then
+					fallback = best_leaf
+				end
+				if fallback then
+					set_or_insert_uci_block_option(b, "node", fallback)
+					repairs.global_node = { from = gn, to = fallback }
+				else
+					set_or_insert_uci_block_option(b, "node", "nil")
+					set_or_insert_uci_block_option(b, "enabled", "0")
+					repairs.global_node = { from = gn, to = "disabled" }
+				end
+			end
+		elseif b.stype == "nodes" and (b.is_shunt_singleton or b.sname == "simpleshunt") then
+			local def_n = extract_uci_block_option(b, "default_node")
+			if def_n and def_n ~= "" and not def_n:find("^_") and not valid_nodes[def_n] then
+				local fb_def = best_leaf or "_direct"
+				set_or_insert_uci_block_option(b, "default_node", fb_def)
+				repairs.shunt_default_node = { from = def_n, to = fb_def }
+			end
+		elseif b.stype == "simple_shunt_rule" then
+			local rn = extract_uci_block_option(b, "node")
+			if rn and rn ~= "" and not rn:find("^_") and not valid_nodes[rn] then
+				set_or_insert_uci_block_option(b, "node", "_default")
+				repairs.repaired_rules_count = (repairs.repaired_rules_count or 0) + 1
+			end
+		end
+	end
+	return repairs
 end
 
 local SECRET_UCI_KEYS = {
@@ -384,6 +495,7 @@ local SECRET_UCI_KEYS = {
 	reality_publicKey = true, reality_shortId = true, hysteria2_obfs_password = true,
 	hysteria_obfs = true, ssh_priv_key = true, tuic_uuid = true, tuic_password = true,
 	webdav_password = true, webdav_user = true, webdav_url = true,
+	custom_headers = true, info_url = true, custom_override_json = true,
 }
 
 local function redact_uci_content(raw_text)
@@ -392,10 +504,13 @@ local function redact_uci_content(raw_text)
 	for line in tostring(raw_text or ""):gsub("\r\n", "\n"):gmatch("[^\n]*") do
 		local st = line:match("^%s*config%s+([%w_]+)")
 		if st then cur_stype = st end
-		local opt_k = line:match("^%s*option%s+([%w_]+)%s+")
-		if opt_k and (SECRET_UCI_KEYS[opt_k] or (cur_stype == "subscribe_list" and opt_k == "url")) then
+		local kw, opt_k = line:match("^%s*(option)%s+([%w_]+)%s+")
+		if not opt_k then
+			kw, opt_k = line:match("^%s*(list)%s+([%w_]+)%s+")
+		end
+		if opt_k and (SECRET_UCI_KEYS[opt_k] or (cur_stype == "subscribe_list" and (opt_k == "url" or opt_k == "info_url"))) then
 			local indent = line:match("^(%s*)") or "\t"
-			out[#out + 1] = indent .. "option " .. opt_k .. " 'REDACTED'"
+			out[#out + 1] = indent .. kw .. " " .. opt_k .. " 'REDACTED'"
 		else
 			out[#out + 1] = line
 		end
@@ -429,13 +544,13 @@ local function build_backup_archive(mods_str, redact_secrets)
 
 	local items_to_tar = { "kwall-version" }
 
-	if fs.access("/etc/config/kwall") and (mods.nodes_subs or mods.shunt_rules or mods.dns_system) then
-		if mods.nodes_subs and mods.shunt_rules and mods.dns_system and not redact_secrets then
+	if fs.access("/etc/config/kwall") and (mods.manual_nodes or mods.subscriptions or mods.shunt_rules or mods.dns_system) then
+		if mods.manual_nodes and mods.subscriptions and mods.shunt_rules and mods.dns_system and not redact_secrets then
 			luci.sys.call("cp -f /etc/config/kwall " .. util.shellquote(stage_root .. "/etc/config/kwall"))
 		else
 			local raw_pw = fs.readfile("/etc/config/kwall") or ""
 			local out_pw = raw_pw
-			if not (mods.nodes_subs and mods.shunt_rules and mods.dns_system) then
+			if not (mods.manual_nodes and mods.subscriptions and mods.shunt_rules and mods.dns_system) then
 				local kept = {}
 				for _, b in ipairs(parse_uci_blocks(raw_pw)) do
 					if mods[classify_uci_block(b)] then
@@ -514,6 +629,8 @@ local function inspect_extracted_dir(temp_dir)
 	local summary = {
 		version = "",
 		nodes_count = 0,
+		manual_nodes_count = 0,
+		sub_nodes_count = 0,
 		subs_count = 0,
 		shunt_rules_count = 0,
 		acl_count = 0,
@@ -529,8 +646,13 @@ local function inspect_extracted_dir(temp_dir)
 		local blocks = parse_uci_blocks(fs.readfile(pw_cfg) or "")
 		for _, b in ipairs(blocks) do
 			local cat = classify_uci_block(b)
-			if b.stype == "nodes" and cat == "nodes_subs" then
+			if b.stype == "nodes" and (cat == "manual_nodes" or cat == "subscriptions") then
 				summary.nodes_count = summary.nodes_count + 1
+				if cat == "manual_nodes" then
+					summary.manual_nodes_count = summary.manual_nodes_count + 1
+				else
+					summary.sub_nodes_count = summary.sub_nodes_count + 1
+				end
 			elseif b.stype == "subscribe_list" then
 				summary.subs_count = summary.subs_count + 1
 			elseif b.stype == "simple_shunt_rule" then
@@ -572,7 +694,7 @@ local function inspect_extracted_dir(temp_dir)
 			local cat = classify_uci_block(b)
 			local key = (b.sname ~= "" and b.sname) or api.md5_string(table.concat(b.lines, "\n"))
 			local lbl = extract_block_opt(b, "remarks") or extract_block_opt(b, "remark") or b.sname or "item"
-			if b.stype == "nodes" and cat == "nodes_subs" then
+			if b.stype == "nodes" and (cat == "manual_nodes" or cat == "subscriptions") then
 				cur_nodes[key] = lbl
 				cur_nodes_cnt = cur_nodes_cnt + 1
 			elseif b.stype == "subscribe_list" then
@@ -595,7 +717,7 @@ local function inspect_extracted_dir(temp_dir)
 			local cat = classify_uci_block(b)
 			local key = (b.sname ~= "" and b.sname) or api.md5_string(table.concat(b.lines, "\n"))
 			local lbl = extract_block_opt(b, "remarks") or extract_block_opt(b, "remark") or b.sname or "item"
-			if b.stype == "nodes" and cat == "nodes_subs" then bk_nodes[key] = lbl
+			if b.stype == "nodes" and (cat == "manual_nodes" or cat == "subscriptions") then bk_nodes[key] = lbl
 			elseif b.stype == "subscribe_list" then bk_subs[key] = lbl
 			elseif b.stype == "simple_shunt_rule" then bk_shunt[key] = lbl
 			elseif b.stype == "global" then
@@ -722,49 +844,81 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 
 	local touched_client = false
 	local touched_server = false
+	local restore_report = {
+		skipped_empty_cats = {},
+		repairs = {},
+	}
 	local src_pw = temp_dir .. "/etc/config/kwall"
-
-	if is_safe_extracted_reg(src_pw) and (mods.nodes_subs or mods.shunt_rules or mods.dns_system) then
-		if mods.nodes_subs and mods.shunt_rules and mods.dns_system and node_mode == "replace" then
-			luci.sys.call("cp -f " .. util.shellquote(src_pw) .. " /etc/config/kwall")
-			touched_client = true
-		else
-			local cur_blocks = parse_uci_blocks(fs.readfile("/etc/config/kwall") or "")
-			local inc_blocks = parse_uci_blocks(fs.readfile(src_pw) or "")
-			local out_blocks = {}
-			local existing_names = {}
-
-			-- 1. Keep untouched categories (and existing nodes/subs when merging)
-			for _, cb in ipairs(cur_blocks) do
-				local cat = classify_uci_block(cb)
-				if not mods[cat] then
-					out_blocks[#out_blocks + 1] = cb
-					if cb.sname ~= "" then existing_names[cb.sname] = true end
-				elseif cat == "nodes_subs" and node_mode == "merge" then
-					out_blocks[#out_blocks + 1] = cb
-					if cb.sname ~= "" then existing_names[cb.sname] = true end
-				end
-			end
-
-			-- 2. Inject selected incoming categories
-			for _, ib in ipairs(inc_blocks) do
-				local cat = classify_uci_block(ib)
-				if mods[cat] then
-					if cat == "nodes_subs" and node_mode == "merge" then
-						if ib.sname == "" or not existing_names[ib.sname] then
-							out_blocks[#out_blocks + 1] = ib
-							if ib.sname ~= "" then existing_names[ib.sname] = true end
-						end
-					else
-						out_blocks[#out_blocks + 1] = ib
-					end
-				end
-			end
-
-			-- Ensure global node pointer remains valid if nodes_subs wasn't restored or active node disappeared
-			fs.writefile("/etc/config/kwall", serialize_uci_blocks(out_blocks))
-			touched_client = true
+	local bk_has_rule_files = false
+	for _, bf in ipairs(backup_files) do
+		if bf:find("^/etc/kwall/rules/") and is_safe_extracted_reg(temp_dir .. bf) then
+			bk_has_rule_files = true
+			break
 		end
+	end
+
+	if is_safe_extracted_reg(src_pw) and (mods.manual_nodes or mods.subscriptions or mods.shunt_rules or mods.dns_system) then
+		local cur_blocks = parse_uci_blocks(fs.readfile("/etc/config/kwall") or "")
+		local inc_blocks = parse_uci_blocks(fs.readfile(src_pw) or "")
+
+		-- Empty-Category Overwrite Guard: count incoming & current blocks per category
+		local inc_cnt = { manual_nodes = 0, subscriptions = 0, shunt_rules = 0, dns_system = 0 }
+		local cur_cnt = { manual_nodes = 0, subscriptions = 0, shunt_rules = 0, dns_system = 0 }
+		for _, ib in ipairs(inc_blocks) do
+			local ic = classify_uci_block(ib)
+			inc_cnt[ic] = (inc_cnt[ic] or 0) + 1
+		end
+		for _, cb in ipairs(cur_blocks) do
+			local cc = classify_uci_block(cb)
+			cur_cnt[cc] = (cur_cnt[cc] or 0) + 1
+		end
+
+		local eff_mods = {}
+		for k, v in pairs(mods) do eff_mods[k] = v end
+		for _, cat_k in ipairs({ "manual_nodes", "subscriptions", "shunt_rules", "dns_system" }) do
+			if eff_mods[cat_k] and (inc_cnt[cat_k] or 0) == 0 and (cur_cnt[cat_k] or 0) > 0 then
+				if not (cat_k == "shunt_rules" and bk_has_rule_files) then
+					eff_mods[cat_k] = false
+					restore_report.skipped_empty_cats[#restore_report.skipped_empty_cats + 1] = cat_k
+				end
+			end
+		end
+
+		local out_blocks = {}
+		local existing_names = {}
+		local is_node_cat = { manual_nodes = true, subscriptions = true }
+
+		-- 1. Keep untouched/empty-guarded categories (and existing nodes/subs when merging)
+		for _, cb in ipairs(cur_blocks) do
+			local cat = classify_uci_block(cb)
+			if not eff_mods[cat] then
+				out_blocks[#out_blocks + 1] = cb
+				if cb.sname ~= "" then existing_names[cb.sname] = true end
+			elseif is_node_cat[cat] and node_mode == "merge" then
+				out_blocks[#out_blocks + 1] = cb
+				if cb.sname ~= "" then existing_names[cb.sname] = true end
+			end
+		end
+
+		-- 2. Inject selected non-empty incoming categories
+		for _, ib in ipairs(inc_blocks) do
+			local cat = classify_uci_block(ib)
+			if eff_mods[cat] then
+				if is_node_cat[cat] and node_mode == "merge" then
+					if ib.sname == "" or not existing_names[ib.sname] then
+						out_blocks[#out_blocks + 1] = ib
+						if ib.sname ~= "" then existing_names[ib.sname] = true end
+					end
+				else
+					out_blocks[#out_blocks + 1] = ib
+				end
+			end
+		end
+
+		-- 3. Auto-repair dangling global node, simpleshunt default_node & shunt rule pointers
+		restore_report.repairs = repair_dangling_node_pointers(out_blocks)
+		fs.writefile("/etc/config/kwall", serialize_uci_blocks(out_blocks))
+		touched_client = true
 	end
 
 	if mods.shunt_rules then
@@ -801,7 +955,7 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 	if touched_server then
 		luci.sys.call('(/etc/init.d/kwall_server restart) </dev/null >/dev/null 2>&1 &')
 	end
-	return touched_client or touched_server
+	return touched_client or touched_server, restore_report
 end
 
 local function create_backup()
@@ -926,7 +1080,7 @@ local function restore_backup()
 			result = { status = "error", message = tar_err }
 			return
 		end
-		luci.sys.call("echo '' > /tmp/log/kwall.log")
+		fs.mkdirr("/tmp/log"); luci.sys.call("echo '' > /tmp/log/kwall.log")
 		api.log(" * KWall 备份文件校验通过…")
 		local temp_dir = "/tmp/kwall_bak_" .. api.gen_random_char(5)
 		fs.mkdirr(temp_dir)
@@ -941,7 +1095,7 @@ local function restore_backup()
 			local prev_wd_usr = uci_get("@global[0]", "webdav_user")
 			local prev_wd_pwd = uci_get("@global[0]", "webdav_password")
 			local prev_wd_dir = uci_get("@global[0]", "webdav_dir")
-			apply_extracted_backup(temp_dir, mods_str, node_mode)
+			local _, rep_info = apply_extracted_backup(temp_dir, mods_str, node_mode)
 			local cur_wd = require("luci.model.uci").cursor()
 			local wd_restored = false
 			if prev_wd_url and prev_wd_url ~= "" then
@@ -958,7 +1112,7 @@ local function restore_backup()
 			if api.migrate_legacy_configs then
 				pcall(api.migrate_legacy_configs)
 			end
-			result = { status = "success", message = "Upload completed" }
+			result = { status = "success", message = "Upload completed", report = rep_info }
 		else
 			api.log(" * KWall 备份文件解压失败，请重试！")
 			result = { status = "error", message = "Decompression failed" }
@@ -1028,7 +1182,7 @@ local function reset_config()
 	save_auto_snapshot("pre_reset_" .. tostring(type or "all"), false)
 	if type == "client" then
 		uci:revert(c_config)
-		luci.sys.call("echo '' > /tmp/log/kwall.log")
+		fs.mkdirr("/tmp/log"); luci.sys.call("echo '' > /tmp/log/kwall.log")
 		luci.sys.call('/etc/init.d/kwall stop')
 		if luci.sys.call('[ -s "/usr/share/kwall/0_default_config" ]') == 0 then
 			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall')
@@ -1235,7 +1389,7 @@ local function fetch_srs_on_demand(ident)
 			cmd = string.format("curl -fsSL --connect-timeout 6 --max-time 20 %s -o %s >/dev/null 2>&1",
 				util.shellquote(u), util.shellquote(tmp))
 		end
-		if luci.sys.call(cmd) == 0 and (fs.stat(tmp, "size") or 0) > 16 then
+		if luci.sys.call(cmd) == 0 and api.validate_srs_or_json_ruleset and api.validate_srs_or_json_ruleset(tmp, "binary") then
 			os.rename(tmp, dst)
 			return dst, nil
 		end

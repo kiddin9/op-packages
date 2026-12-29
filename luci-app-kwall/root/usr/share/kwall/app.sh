@@ -358,13 +358,26 @@ run_singbox() {
 
 	local test_log_file="${TMP_PATH}/${config_file##*/}_test.log"
 	local status=0
+	local _ov_bypassed=0
 	if [ -n "$run_in_global" ] || [ "$flag" = "socks_failover" ]; then
 		"$SINGBOX_BIN" check -c "$config_file" > "$test_log_file" 2>&1
 		status=$?
+		if [ "${status}" != 0 ] && [ -n "$run_in_global" ] && [ "$(config_n_get @global_singbox[0] custom_override_enable 0)" = "1" ]; then
+			local _ov_err="$(head -n 2 "$test_log_file" 2>/dev/null | tr '\r\n' ' ')"
+			if KWALL_SKIP_JSON_OVERRIDE=1 lua $UTIL_SINGBOX gen_config "${_json_arg}" > "$config_file" 2>/dev/null \
+				&& [ -s "$config_file" ] && "$SINGBOX_BIN" check -c "$config_file" > "$test_log_file" 2>&1; then
+				status=0
+				_ov_bypassed=1
+				printf '%s\n' "${_ov_err:-invalid override}" > "${TMP_PATH}/json_override_bypassed"
+				echolog "  ! 自定义 JSON 覆写熔断保护：Sing-Box 自定义 JSON 覆写未通过语法校验（${_ov_err}），已自动跳过覆写层并以安全基线正常启动（零断网）！"
+				KW_OV_ERR="$_ov_err" lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'config.override_bypassed', 'warn', 'sing-box', 'Sing-Box 自定义 JSON 覆写校验未通过，已自动熔断跳过以保障网络零中断：' .. (os.getenv('KW_OV_ERR') or ''), false)" >/dev/null 2>&1
+			fi
+		fi
 	fi
 	if [ "${status}" = 0 ]; then
 		rm -f "${test_log_file}"
 		if [ -n "$run_in_global" ] && [ -z "$no_run" ]; then
+			[ "$_ov_bypassed" = "0" ] && rm -f "${TMP_PATH}/json_override_bypassed" 2>/dev/null
 			rm -f "${TMP_PATH}/config_check_rejected" 2>/dev/null
 			printf '%s\n' "${_json_arg}" > "${GLOBAL_ACL_PATH}/global_gen_args.json"
 		fi
@@ -1822,7 +1835,77 @@ wait_ntp_sync_on_boot() {
 	echolog "  - NTP 暂未同步完成，已为系统 NTP 服务器保留明文 UDP 直连引导并继续启动。"
 }
 
+kwl_mono_ms() {
+	awk '{printf "%.0f", $1 * 1000}' /proc/uptime 2>/dev/null || echo 0
+}
+
+kwl_proc_port_listening() {
+	local port="$1"
+	case "$port" in ''|*[!0-9]*) return 1 ;; esac
+	[ -r /proc/net/tcp ] || [ -r /proc/net/udp ] || return 1
+	local hex_p
+	hex_p="$(printf '%04X' "$port" 2>/dev/null)" || return 1
+	awk -v hp=":${hex_p}$" '
+		FNR > 1 {
+			if (toupper($2) ~ hp) { found = 1; exit }
+		}
+		END { exit(found ? 0 : 1) }
+	' /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6 2>/dev/null
+}
+
+kwl_is_port_ready() {
+	local port="$1"
+	local proto="${2:-tcp,udp}"
+	case "$port" in ''|*[!0-9]*|0) return 0 ;; esac
+	if [ "$(check_port_exists "$port" "$proto")" != "0" ]; then
+		return 0
+	fi
+	kwl_proc_port_listening "$port"
+}
+
+wait_core_ready() {
+	[ "$ENABLED_DEFAULT_ACL" = "1" ] || return 0
+	local max_ticks="${KWALL_CORE_READY_MAX_TICKS:-200}"
+	case "$max_ticks" in ''|*[!0-9]*) max_ticks=200 ;; esac
+	local act_tun="$(get_cache_var "ACTIVE_TUN_MODE")"
+	local need_redir=0
+	if [ "$act_tun" != "tun_full" ] && [ -n "${REDIR_PORT:-}" ]; then
+		need_redir=1
+	fi
+	local dns_p="$(get_cache_var "ACL_default_dns_port")"
+	local tick=0
+	while [ "$tick" -lt "$max_ticks" ]; do
+		local ok_data=1 ok_dns=1
+		if [ -n "$act_tun" ] && ! ip link show kwl-tun >/dev/null 2>&1; then
+			ok_data=0
+		fi
+		if [ "$need_redir" = "1" ] && ! kwl_is_port_ready "$REDIR_PORT" "tcp,udp"; then
+			ok_data=0
+		fi
+		if [ -n "$dns_p" ] && ! kwl_is_port_ready "$dns_p" "tcp,udp"; then
+			ok_dns=0
+		fi
+		if [ "$ok_data" = "1" ] && [ "$ok_dns" = "1" ]; then
+			return 0
+		fi
+		if [ "$tick" -ge 6 ] && [ -z "${KWALL_SKIP_PROC_ALIVE_CHECK:-}" ]; then
+			if ! busybox pgrep -f "${TMP_PATH}/bin" >/dev/null 2>&1 && ! busybox pgrep -f "${GLOBAL_ACL_PATH}/global.json" >/dev/null 2>&1; then
+				return 1
+			fi
+		fi
+		if ! lua -e 'require("nixio").nanosleep(0, 25000000)' 2>/dev/null; then
+			sleep 1 2>/dev/null || break
+			tick=$((tick + 40))
+		else
+			tick=$((tick + 1))
+		fi
+	done
+	return 1
+}
+
+
 start() {
+	local _tl_t0="$(kwl_mono_ms)" _tl_env=0 _tl_core=0 _tl_nft=0
 	rm -f "${TMP_PATH}/core_emergency_fallback" 2>/dev/null
 	busybox pgrep -f ${TMP_PATH}/bin > /dev/null 2>&1 && {
 		logger -t KWL-RESTART "Upgrade or overload residue is detected, and the subprocess is being called to perform complete cleaning..."
@@ -1841,6 +1924,7 @@ start() {
 	start_failover
 	NFT_READY=0
 	check_run_environment
+	_tl_env="$(kwl_mono_ms)"
 	if [ "$ENABLED_DEFAULT_ACL" = 1 ]; then
 		[ "$(uci -q get dhcp.@dnsmasq[0].dns_redirect)" = "1" ] && {
 			uci -q set ${CONFIG}.@global[0].dnsmasq_dns_redirect='1'
@@ -1870,18 +1954,31 @@ start() {
 			fi
 			if [ "$_g_recovered" != "1" ]; then
 				echolog "全局节点启动失败，停止服务。"
-				stop
+				KWALL_RESTART="" KWALL_FORCE_CLEAR_GUARD=1 stop
 				return 1
 			fi
 		fi
 		start_dns || {
 			echolog "DNS 启动失败，停止服务。"
-			stop
+			KWALL_RESTART="" KWALL_FORCE_CLEAR_GUARD=1 stop
 			return 1
 		}
+		if ! wait_core_ready; then
+			echolog "核心监听端口或虚拟网卡就绪探测超时/异常退出，已自动解除重载防漏护盾并执行安全回滚。"
+			lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'engine.core_ready_timeout', 'error', 'sing-box', '核心监听端口或 TUN 网卡未能在预期时间内就绪，已自动解除重载防漏护盾并回滚清理，避免设备断网。', true)" >/dev/null 2>&1
+			KWALL_RESTART="" KWALL_FORCE_CLEAR_GUARD=1 stop
+			return 1
+		fi
 	}
 	start_default_socks
-	[ "$NFT_READY" = "1" ] && ( . "$APP_PATH/nftables.sh"; nft_start )
+	_tl_core="$(kwl_mono_ms)"
+	if [ "$NFT_READY" = "1" ]; then
+		( . "$APP_PATH/nftables.sh"; nft_start )
+	fi
+	if [ -f "/var/run/${CONFIG}_reload_guard.state" ] && [ -f "$APP_PATH/nftables.sh" ]; then
+		( . "$APP_PATH/nftables.sh"; nft_clear_reload_guard )
+	fi
+	_tl_nft="$(kwl_mono_ms)"
 	set_cache_var "NFT_READY" "$NFT_READY"
 	has_explicit_sysctl_one() {
 		local key="$1"
@@ -1907,6 +2004,10 @@ start() {
 
 	start_crontab "$1"
 	kwall_config_guard_backup
+	local _tl_end="$(kwl_mono_ms)"
+	if [ "$_tl_t0" -gt 0 ] 2>/dev/null && [ "$_tl_end" -ge "$_tl_t0" ] 2>/dev/null; then
+		echolog "⏱ [启动时间线] 总耗时 $((_tl_end - _tl_t0))ms (环境预检 $((_tl_env - _tl_t0))ms · 核心与DNS $((_tl_core - _tl_env))ms · 防火墙规则 $((_tl_nft - _tl_core))ms · 收尾守护 $((_tl_end - _tl_nft))ms)"
+	fi
 	if [ ! -f "${TMP_PATH}/.logbook_boot_checked" ]; then
 		mkdir -p "${TMP_PATH}" 2>/dev/null
 		: > "${TMP_PATH}/.logbook_boot_checked"
@@ -1951,6 +2052,9 @@ stop() {
 	rm -f "${TMP_PATH}/core_emergency_fallback" "${TMP_PATH}/config_check_rejected" 2>/dev/null
 	clean_log
 	eval_cache_var
+	if [ "${KWALL_RESTART:-0}" = "1" ] && [ "${KWALL_FORCE_CLEAR_GUARD:-0}" != "1" ] && [ -f "$APP_PATH/nftables.sh" ]; then
+		( . "$APP_PATH/nftables.sh"; nft_enter_reload_guard )
+	fi
 	[ -f "$APP_PATH/nftables.sh" ] && ( . "$APP_PATH/nftables.sh"; nft_stop )
 	delete_ip2route
 	for _mp in $(busybox pgrep -f "${CONFIG}/(monitor|socks_auto_switch|lease2hosts)\.sh" 2>/dev/null); do
@@ -2308,6 +2412,7 @@ get_local_dns
 arg1=$1
 shift
 fast_core_reload() {
+	local _fr_t0="$(kwl_mono_ms)" _fr_t_gen=0 _fr_t_swap=0
 	eval_cache_var
 	[ "$(config_n_get @global[0] enabled 0)" = "1" ] || return 1
 	[ "$ENABLED_DEFAULT_ACL" = "1" ] || return 1
@@ -2325,15 +2430,30 @@ fast_core_reload() {
 
 	local _next_cfg="${GLOBAL_ACL_PATH}/global.json.next"
 	local _test_log="${TMP_PATH}/fast_reload_test.log"
+	local _fast_ov_bypassed=0
 	if ! "$SINGBOX_BIN" check -c "$_next_cfg" > "$_test_log" 2>&1; then
-		record_config_check_rejected "$_test_log" "Sing-Box check rejected new configuration"
-		echolog "  ! 配置预检保护：新配置未通过 Sing-Box 语法校验，已拦截本次重载并继续保持当前正常运行的代理核心不断网！"
-		cat "$_test_log" >> "${LOG_FILE}" 2>/dev/null
-		rm -f "$_test_log" "$_next_cfg" "${GLOBAL_ACL_PATH}/global_gen_args.json.next" \
-			"${GLOBAL_ACL_PATH}/chinadns_ng.conf.next" "${GLOBAL_ACL_PATH}/chinadns_gen_args.json.next"
-		return 0
+		if [ "$(config_n_get @global_singbox[0] custom_override_enable 0)" = "1" ]; then
+			local _fov_err="$(head -n 2 "$_test_log" 2>/dev/null | tr '\r\n' ' ')"
+			if KWALL_SKIP_JSON_OVERRIDE=1 lua -e "local api = require 'luci.kwall.api'; os.exit(api.prepare_fast_core_reload_files() and 0 or 1)" >/dev/null 2>&1 \
+				&& "$SINGBOX_BIN" check -c "$_next_cfg" > "$_test_log" 2>&1; then
+				_fast_ov_bypassed=1
+				printf '%s\n' "${_fov_err:-invalid override}" > "${TMP_PATH}/json_override_bypassed"
+				echolog "  ! 自定义 JSON 覆写熔断保护：热重载检测到自定义 JSON 覆写校验失败（${_fov_err}），已自动跳过覆写层完成平滑热重载！"
+				KW_OV_ERR="$_fov_err" lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'config.override_bypassed', 'warn', 'sing-box', 'Sing-Box 自定义 JSON 覆写校验未通过，已自动熔断跳过以保障网络零中断：' .. (os.getenv('KW_OV_ERR') or ''), false)" >/dev/null 2>&1
+			fi
+		fi
+		if [ "$_fast_ov_bypassed" != "1" ]; then
+			record_config_check_rejected "$_test_log" "Sing-Box check rejected new configuration"
+			echolog "  ! 配置预检保护：新配置未通过 Sing-Box 语法校验，已拦截本次重载并继续保持当前正常运行的代理核心不断网！"
+			cat "$_test_log" >> "${LOG_FILE}" 2>/dev/null
+			rm -f "$_test_log" "$_next_cfg" "${GLOBAL_ACL_PATH}/global_gen_args.json.next" \
+				"${GLOBAL_ACL_PATH}/chinadns_ng.conf.next" "${GLOBAL_ACL_PATH}/chinadns_gen_args.json.next"
+			return 0
+		fi
 	fi
+	[ "$_fast_ov_bypassed" = "0" ] && rm -f "${TMP_PATH}/json_override_bypassed" 2>/dev/null
 	rm -f "$_test_log" "${TMP_PATH}/config_check_rejected" 2>/dev/null
+	_fr_t_gen="$(kwl_mono_ms)"
 
 	if [ "$NFT_READY" = "1" ] && [ "$(config_n_get @global_other[0] bypass_node 1)" != "0" ] && [ -x "$APP_PATH/nftables.sh" ]; then
 		"$APP_PATH/nftables.sh" filter_direct_node_list >/dev/null 2>&1
@@ -2438,12 +2558,14 @@ fast_core_reload() {
 		fi
 		ip link set kwl-tun up 2>/dev/null
 		sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1
+		ip route replace blackhole default table 106 metric 65535 2>/dev/null
 		ip route replace default dev kwl-tun table 106 2>/dev/null
 		ip rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
 		ip rule del fwmark 0x4b005732 table 106 2>/dev/null
 		ip rule add fwmark 0x4b000032/0xff0000ff table 106 pref 106 2>/dev/null
 		if [ "$(config_n_get @global_forwarding[0] ipv6_tproxy 0)" = "1" ]; then
 			sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1
+			ip -6 route replace blackhole default table 106 metric 65535 2>/dev/null
 			ip -6 route replace default dev kwl-tun table 106 2>/dev/null
 			ip -6 rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
 			ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
@@ -2476,8 +2598,13 @@ fast_core_reload() {
 		[ -n "$_live_gn" ] && set_cache_var "ACL_GLOBAL_node" "$_live_gn"
 	fi
 	rm -f "${TMP_PATH}/unlock_cache.json" "${TMP_PATH}/core_emergency_fallback" 2>/dev/null
+	_fr_t_swap="$(kwl_mono_ms)"
 	lua -e "local api = require 'luci.kwall.api'; pcall(api.save_hot_reload_snapshot, 'fast_core')" >/dev/null 2>&1
-	echolog "⚡ 核心极速热重载完成：防火墙与本地网络零中断，新分流规则与 DNS/FakeIP 缓存已即时刷新生效。"
+	if [ "$_fr_t0" -gt 0 ] 2>/dev/null && [ "$_fr_t_swap" -ge "$_fr_t0" ] 2>/dev/null; then
+		echolog "⚡ 核心极速热重载完成（总计 $((_fr_t_swap - _fr_t0))ms：配置预检 $((_fr_t_gen - _fr_t0))ms · 进程热切与缓存刷新 $((_fr_t_swap - _fr_t_gen))ms）：防火墙与本地网络零中断。"
+	else
+		echolog "⚡ 核心极速热重载完成：防火墙与本地网络零中断，新分流规则与 DNS/FakeIP 缓存已即时刷新生效。"
+	fi
 	return 0
 }
 
@@ -2510,11 +2637,23 @@ preflight_check_global() {
 	fi
 	if [ "$_pf_rc" = "1" ] && [ -n "$SINGBOX_BIN" ] && [ -x "$SINGBOX_BIN" ]; then
 		if ! "$SINGBOX_BIN" check -c "$_pf_cfg" > "$_pf_log" 2>&1; then
-			record_config_check_rejected "$_pf_log" "Sing-Box check rejected new configuration"
-			echolog "  ! 配置预检保护：新配置未通过 Sing-Box 语法校验，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
-			cat "$_pf_log" >> "${LOG_FILE}" 2>/dev/null
-			rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
-			return 1
+			local _pf_bypass_ok=0
+			if [ "$(config_n_get @global_singbox[0] custom_override_enable 0)" = "1" ]; then
+				KWALL_SKIP_JSON_OVERRIDE=1 KWALL_PF_OUT="$_pf_cfg" lua -e '
+					local api = require "luci.kwall.api"
+					os.exit(api.prepare_preflight_check_file(os.getenv("KWALL_PF_OUT") or "") or 0)
+				' >/dev/null 2>&1
+				if [ "$?" = "1" ] && "$SINGBOX_BIN" check -c "$_pf_cfg" >/dev/null 2>&1; then
+					_pf_bypass_ok=1
+				fi
+			fi
+			if [ "$_pf_bypass_ok" != "1" ]; then
+				record_config_check_rejected "$_pf_log" "Sing-Box check rejected new configuration"
+				echolog "  ! 配置预检保护：新配置未通过 Sing-Box 语法校验，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
+				cat "$_pf_log" >> "${LOG_FILE}" 2>/dev/null
+				rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+				return 1
+			fi
 		fi
 	fi
 	rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null

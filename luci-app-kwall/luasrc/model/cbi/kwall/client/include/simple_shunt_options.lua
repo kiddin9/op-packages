@@ -645,6 +645,8 @@ m:appendTemplate("/include/simple_shunt_options", {
 	extedit_base = api.url("simple_shunt_rules"),
 	from_query = from_query,
 	is_active_shunt = is_global_running,
+	block_browser_doh = (m:get("@global[0]", "block_browser_doh") == "1"),
+	is_returnhome = is_returnhome,
 	drawer_node_opts = drawer_node_opts,
 	rule_shadow_meta = rule_shadow_meta,
 })

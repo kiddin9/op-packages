@@ -350,6 +350,43 @@ o = s_global:taboption("adv", Flag, "dns_redirect", translate("DNS Redirect"), t
 o.default = "1"
 o.rmempty = false
 
+if has_singbox then
+	o = s_global:taboption("adv", Flag, "block_browser_doh", translate("Block LAN Browser Private DoH (Anti-Bypass)"),
+		translate("Reject LAN client browser Secure DNS (DoH/DoT on ports 443/853) with immediate TCP RST and Firefox canary NXDOMAIN so browsers fall back to router UDP 53 FakeIP/shunting without affecting router-own DoH upstreams."))
+	o.default = "0"
+	o.rmempty = false
+
+	o = s_global:taboption("adv", DynamicList, "browser_doh_domains", translate("Blocked Browser DoH Domains"),
+		translate("Exact or suffix domain list for LAN browser DoH rejection (leave default list or add custom DoH endpoints such as dns.nextdns.io)."))
+	o:depends("block_browser_doh", "1")
+	o.placeholder = "dns.nextdns.io"
+	o.cfgvalue = function(self, section)
+		local val = DynamicList.cfgvalue(self, section)
+		if type(val) == "table" and #val > 0 then return val end
+		if type(val) == "string" and api.trim(val) ~= "" then return { val } end
+		return api.DEFAULT_BROWSER_DOH_SUFFIXES
+	end
+	o.validate = function(self, value)
+		if type(value) == "table" then
+			local out = {}
+			for _, item in ipairs(value) do
+				local c = api.sanitize_browser_doh_domain(item)
+				if not c then
+					return nil, translate("Not valid domain name, please re-enter!")
+				end
+				out[#out + 1] = c
+			end
+			return out
+		end
+		local c = api.sanitize_browser_doh_domain(value)
+		if not c then
+			return nil, translate("Not valid domain name, please re-enter!")
+		end
+		return c
+	end
+	api.preserve_when_hidden(o, "block_browser_doh", "1")
+end
+
 o = s_global:taboption("adv", Flag, "dns_coop_enable", translate("External DNS Co-op Mode (AdGuardHome / MosDNS)"),
 	translate("Skip port-53 firewall hijacking and system Dnsmasq restarts, exposing KWall's clean shunted DNS on a fixed local port so AdGuardHome / MosDNS can listen on port 53 and keep real LAN client IPs."))
 o.default = "0"
@@ -786,6 +823,11 @@ if not api.is_returnhome_mode() then
 	o.rmempty = false
 end
 
+o = s:option(Flag, "reload_leak_guard", translate("Reload Zero-Leak Shield"),
+	translate("Atomically shield proxied traffic in an isolated kernel guard table during full firewall/core reloads (keeping domestic & LAN direct traffic uninterrupted, rejecting QUIC UDP 443/853 for instant TCP fallback, and cushioning TUN table 106 against WAN fallthrough)."))
+o.default = "1"
+o.rmempty = false
+
 if has_singbox and fs.access("/dev/net/tun") then
 	o = s:option(ListValue, "proxy_engine", translate("Transparent Proxy Engine"),
 		translate("Standard Redirect/TProxy offers maximum throughput. Switch to Hybrid TUN for console/PC multiplayer games and overseas ICMP ping without interrupting Mainland IP Acceleration."))
@@ -969,6 +1011,85 @@ if has_singbox then
 			return dom .. "#" .. method
 		end
 		return dom
+	end
+
+	o = s:option(Flag, "custom_override_enable", translate("Sing-Box Advanced JSON Merge-Patch Override"),
+		translate("Apply an RFC 7396 JSON Merge-Patch onto the generated Sing-Box config while automatically protecting TPROXY/TUN inbounds, direct/block routing marks, and Clash API bindings. Automatically bypassed if sing-box check fails."))
+	o.default = "0"
+	o.rmempty = false
+
+	o = s:option(ListValue, "custom_override_mode", translate("JSON Merge Priority Mode"),
+		translate("Choose 'Mixin Wins' to override GUI-generated fields, or 'GUI Wins (Default-Fill)' to only supply fallback defaults for fields not set by KWall UI switches."))
+	o.default = "override"
+	o:value("override", translate("Mixin Wins (Override GUI Fields - Default)"))
+	o:value("defaults", translate("GUI Wins (Fill Missing Defaults Only)"))
+	o:depends("custom_override_enable", "1")
+	api.preserve_when_hidden(o, "custom_override_enable", "1")
+
+	o = s:option(TextValue, "custom_override_json", translate("Custom JSON Merge-Patch Object"),
+		translate('Enter a valid JSON object (e.g. {"ntp":{"enabled":true,"server":"ntp.aliyun.com"}}). Outbounds/endpoints/rule_sets arrays merge cleanly by tag.'))
+	o:depends("custom_override_enable", "1")
+	o.rows = 8
+	o.wrap = "off"
+	o.validate = function(self, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" then return "" end
+		local jsonc = require "luci.jsonc"
+		local parsed = jsonc.parse(v)
+		if type(parsed) ~= "table" or (#parsed > 0) or v:sub(1, 1) ~= "{" then
+			return nil, translate("Custom Override JSON must be a valid JSON object ({ ... }).")
+		end
+		return v
+	end
+
+	local o_ov_chk = s:option(DummyValue, "_custom_override_validate_btn", " ")
+	o_ov_chk:depends("custom_override_enable", "1")
+	o_ov_chk.rawhtml = true
+	o_ov_chk.cfgvalue = function()
+		return string.format([=[
+			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwValidateSingboxOverrideJson(this)">✓ %s</button>
+				<span id="pw_sb_ov_chk_res" style="font-size:12px;"></span>
+			</div>
+			<script type="text/javascript">//<![CDATA[
+			window.pwValidateSingboxOverrideJson = function(btn) {
+				var ta = document.querySelector('textarea[name$=".custom_override_json"]');
+				var resEl = document.getElementById("pw_sb_ov_chk_res");
+				if (!ta || !resEl) return;
+				var raw = ta.value.trim();
+				if (!raw) {
+					resEl.innerHTML = '<span class="pw-pill pw-pill-amber">⚠ %s</span>';
+					return;
+				}
+				if (btn) btn.disabled = true;
+				resEl.innerHTML = '<span style="opacity:0.75;">⏳ %s</span>';
+				var modeSel = document.querySelector('select[name$=".custom_override_mode"]');
+				var fd = new FormData();
+				fd.append("kind", "override");
+				fd.append("override_mode", (modeSel && modeSel.value) ? modeSel.value : "override");
+				fd.append("content", raw);
+				fetch(%q, { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(d) {
+						if (d && d.ok) {
+							resEl.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + (d.message || "OK") + '</span>';
+						} else {
+							var em = (d && d.message) ? String(d.message).replace(/[&<>]/g, function(c){return ({"&":"&amp;","<":"&lt;",">":"&gt;"})[c];}) : "Error";
+							resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ ' + em + '</span>';
+						}
+					})
+					.catch(function() {
+						resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ %s</span>';
+					})
+					.finally(function() { if (btn) btn.disabled = false; });
+			};
+			//]]></script>
+		]=],
+		xml.pcdata(translate("Validate with Sing-Box Core")),
+		xml.pcdata(translate("Paste a JSON object first.")),
+		xml.pcdata(translate("Checking with Sing-Box core...")),
+		api.url("validate_singbox_json"),
+		xml.pcdata(translate("Network Error")))
 	end
 end
 

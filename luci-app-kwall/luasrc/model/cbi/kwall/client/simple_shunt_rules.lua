@@ -127,6 +127,113 @@ custom_rs.validate = function(self, value, t)
 	return value
 end
 
+local rs_hub_opt = s:option(DummyValue, "_custom_rs_quick_hub", " ")
+rs_hub_opt.rawhtml = true
+rs_hub_opt.cfgvalue = function()
+	return string.format([=[
+		<div id="pw_rshub_box" style="display:flex;flex-direction:column;gap:7px;padding:9px 11px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.045));max-width:720px;">
+			<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;">
+				<span style="font-size:12px;font-weight:700;">📦 %s</span>
+				<input type="search" id="pw_rshub_search" class="cbi-input-text" style="width:210px !important;max-width:100%%;height:28px !important;min-height:28px !important;margin:0 !important;padding:0 8px !important;font-size:12px;" placeholder="🔍 %s" oninput="window.pwFilterRsQuickHub(this.value)" />
+			</div>
+			<div id="pw_rshub_pills" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+		</div>
+		<script type="text/javascript">//<![CDATA[
+		(function() {
+			var CATALOG = [
+				{ id: "geosite/openai", desc: "OpenAI / ChatGPT" },
+				{ id: "geosite/anthropic", desc: "Claude / Anthropic" },
+				{ id: "geosite/google-gemini", desc: "Google Gemini" },
+				{ id: "geosite/perplexity", desc: "Perplexity AI" },
+				{ id: "geosite/netflix", desc: "Netflix" },
+				{ id: "geosite/youtube", desc: "YouTube" },
+				{ id: "geosite/disney", desc: "Disney+" },
+				{ id: "geosite/tiktok", desc: "TikTok" },
+				{ id: "geosite/spotify", desc: "Spotify" },
+				{ id: "geosite/bahamut", desc: "Bahamut" },
+				{ id: "geosite/telegram", desc: "Telegram" },
+				{ id: "geosite/twitter", desc: "X / Twitter" },
+				{ id: "geosite/github", desc: "GitHub" },
+				{ id: "geosite/docker", desc: "Docker Hub" },
+				{ id: "geosite/steam", desc: "Steam" },
+				{ id: "geosite/epicgames", desc: "Epic Games" },
+				{ id: "geosite/bilibili", desc: "Bilibili" },
+				{ id: "geosite/apple", desc: "Apple" },
+				{ id: "geosite/microsoft", desc: "Microsoft" },
+				{ id: "geosite/cloudflare", desc: "Cloudflare" },
+				{ id: "geosite/category-ads-all", desc: "Ads Block" },
+				{ id: "geoip/telegram", desc: "Telegram IP" },
+				{ id: "geoip/netflix", desc: "Netflix IP" },
+				{ id: "geoip/google", desc: "Google IP" },
+				{ id: "geoip/cloudflare", desc: "Cloudflare IP" },
+				{ id: "geoip/cn", desc: "Mainland CN IP" },
+				{ id: "geoip/private", desc: "LAN Private IP" }
+			];
+			function readExistingRuleSetUrls() {
+				var set = {};
+				var root = document.querySelector('[id^="cbi-kwall-"][id$="-rule_set_urls"]');
+				if (!root) return set;
+				root.querySelectorAll('input[type="hidden"], input[type="text"], li[data-value]').forEach(function(el) {
+					var v = (el.getAttribute("data-value") || el.value || "").trim().toLowerCase();
+					if (v) set[v] = true;
+				});
+				return set;
+			}
+			window.pwAddRsQuickHubItem = function(ident) {
+				var root = document.querySelector('[id^="cbi-kwall-"][id$="-rule_set_urls"]');
+				if (!root || !ident) return;
+				var exist = readExistingRuleSetUrls();
+				if (exist[ident.toLowerCase()]) {
+					if (window.pwToast) window.pwToast("✓ " + ident, "ok");
+					return;
+				}
+				var txtInp = root.querySelector('input[type="text"]');
+				var addBtn = root.querySelector('.cbi-button-add, button.add, input.cbi-input-add');
+				if (txtInp && addBtn) {
+					txtInp.value = ident;
+					txtInp.dispatchEvent(new Event("input", { bubbles: true }));
+					txtInp.dispatchEvent(new Event("change", { bubbles: true }));
+					addBtn.click();
+					setTimeout(function() { window.pwFilterRsQuickHub(document.getElementById("pw_rshub_search")?.value || ""); }, 40);
+					if (window.pwToast) window.pwToast("+ " + ident, "ok");
+					return;
+				}
+				var hiddenProto = root.querySelector('input[name^="cbid.kwall."]');
+				if (hiddenProto) {
+					var clone = document.createElement("input");
+					clone.type = "text";
+					clone.className = "cbi-input-text";
+					clone.name = hiddenProto.name;
+					clone.value = ident;
+					clone.style.marginTop = "4px";
+					hiddenProto.parentNode.insertBefore(clone, hiddenProto);
+					window.pwFilterRsQuickHub(document.getElementById("pw_rshub_search")?.value || "");
+				}
+			};
+			window.pwFilterRsQuickHub = function(q) {
+				var wrap = document.getElementById("pw_rshub_pills");
+				if (!wrap) return;
+				var kw = String(q || "").trim().toLowerCase();
+				var exist = readExistingRuleSetUrls();
+				var html = "";
+				CATALOG.forEach(function(it) {
+					if (kw && it.id.toLowerCase().indexOf(kw) === -1 && it.desc.toLowerCase().indexOf(kw) === -1) return;
+					var on = !!exist[it.id.toLowerCase()];
+					var cls = on ? "pw-pill-green" : (it.id.indexOf("geoip/") === 0 ? "pw-pill-blue" : "pw-pill-slate");
+					html += '<button type="button" class="pw-bare-btn pw-pill ' + cls + '" style="font-size:11.5px;cursor:pointer;" title="' + it.desc + '" onclick="window.pwAddRsQuickHubItem(\'' + it.id + '\')">'
+						+ (on ? "✓ " : "+ ") + it.id + ' <span style="opacity:0.7;">(' + it.desc + ')</span></button>';
+				});
+				wrap.innerHTML = html || '<span style="font-size:11.5px;opacity:0.7;">-</span>';
+			};
+			document.addEventListener("DOMContentLoaded", function() { window.pwFilterRsQuickHub(""); });
+			setTimeout(function() { window.pwFilterRsQuickHub(""); }, 80);
+		})();
+		//]]></script>
+	]=],
+	translate("Quick-Pick Standard geosite / geoip Identifiers"),
+	translate("Filter e.g. openai, steam, telegram..."))
+end
+
 -- 3. Custom Domains (bulk multi-line textarea backed by clean UCI list)
 local dom_opt = s:option(TextValue, "domains", translate("Custom Domains"))
 dom_opt.rows = 6

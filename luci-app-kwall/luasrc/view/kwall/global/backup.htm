@@ -61,7 +61,8 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 				</div>
 				<div id="pw_bk_export_opts" style="display:none;margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.04);">
 					<div class="pw-bk-checks">
-						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="nodes_subs" checked="checked" /> <%:Nodes & Subscriptions%></label>
+						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="manual_nodes" checked="checked" /> <%:Manual / Self-Built Nodes%></label>
+						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="subscriptions" checked="checked" /> <%:Subscriptions & Sub Nodes%></label>
 						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="shunt_rules" checked="checked" /> <%:Shunt & Device Rules%></label>
 						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="dns_system" checked="checked" /> <%:DNS & System Settings%></label>
 						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="server" checked="checked" /> <%:Server-Side%></label>
@@ -191,7 +192,8 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 
 			<div style="font-size:12.5px;font-weight:600;margin-bottom:6px;"><%:Select Modules to Restore%>:</div>
 			<div class="pw-bk-checks" id="pw_restore_mod_checks" style="margin-bottom:8px;">
-				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="nodes_subs" checked="checked" /> <%:Nodes & Subscriptions%></label>
+				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="manual_nodes" checked="checked" /> <%:Manual / Self-Built Nodes%></label>
+				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="subscriptions" checked="checked" /> <%:Subscriptions & Sub Nodes%></label>
 				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="shunt_rules" checked="checked" /> <%:Shunt & Device Rules%></label>
 				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="dns_system" checked="checked" /> <%:DNS & System Settings%></label>
 				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="server" /> <%:Server-Side%></label>
@@ -273,7 +275,9 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		sbox.style.display = "block";
 		var badges = [];
 		if (s.version) badges.push('<span class="pw-pill pw-pill-slate">v' + pwBkEsc(s.version) + '</span>');
-		badges.push('<span class="pw-pill pw-pill-blue"><%:Nodes%>: ' + (s.nodes_count || 0) + ' · <%:Subscriptions%>: ' + (s.subs_count || 0) + '</span>');
+		var mCnt = (typeof s.manual_nodes_count === "number") ? s.manual_nodes_count : (s.nodes_count || 0);
+		var subNCnt = (typeof s.sub_nodes_count === "number") ? s.sub_nodes_count : 0;
+		badges.push('<span class="pw-pill pw-pill-blue"><%:Manual Nodes%>: ' + mCnt + ' · <%:Subscriptions%>: ' + (s.subs_count || 0) + (subNCnt > 0 ? (' (' + subNCnt + ' <%:Nodes%>)') : '') + '</span>');
 		badges.push('<span class="pw-pill pw-pill-green"><%:Shunt Rules%>: ' + (s.shunt_rules_count || 0) + (s.acl_count ? (' · <%:Device Rules%>: ' + s.acl_count) : '') + '</span>');
 		if (s.has_server) badges.push('<span class="pw-pill pw-pill-purple"><%:Server-Side%></span>');
 		if (s.is_redacted) badges.push('<span class="pw-pill pw-pill-amber">🛡 <%:Redacted Backup%></span>');
@@ -322,7 +326,8 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		if (upBtn) upBtn.disabled = (s.uci_valid === false);
 
 		document.querySelectorAll(".pw-res-mod").forEach(function(chk) {
-			if (chk.value === "nodes_subs") chk.checked = ((s.nodes_count || 0) + (s.subs_count || 0)) > 0;
+			if (chk.value === "manual_nodes") chk.checked = ((typeof s.manual_nodes_count === "number") ? s.manual_nodes_count : (s.nodes_count || 0)) > 0;
+			else if (chk.value === "subscriptions") chk.checked = ((s.subs_count || 0) + (s.sub_nodes_count || 0)) > 0;
 			else if (chk.value === "shunt_rules") chk.checked = ((s.shunt_rules_count || 0) + (s.acl_count || 0)) > 0 || !!s.has_rule_files;
 			else if (chk.value === "dns_system") chk.checked = !!s.has_dns_system;
 			else if (chk.value === "server") chk.checked = !!s.has_server;
@@ -433,7 +438,16 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 			.then(function(res) {
 				if (res && res.status === "success") {
 					close_upload_win();
-					if (window.pwToast) window.pwToast("<%:Backup restored successfully! KWall is reloading in the background.%>", "ok");
+					var extraNote = "";
+					if (res.report) {
+						if (Array.isArray(res.report.skipped_empty_cats) && res.report.skipped_empty_cats.length > 0) {
+							extraNote += " · <%:Preserved non-empty local modules for empty archive sections%>";
+						}
+						if (res.report.repairs && res.report.repairs.global_node) {
+							extraNote += " · <%:Auto-repaired dangling active node%> → " + res.report.repairs.global_node.to;
+						}
+					}
+					if (window.pwToast) window.pwToast("<%:Backup restored successfully! KWall is reloading in the background.%>" + extraNote, "ok");
 					window.location.href = '<%=api.url("settings")%>';
 				} else {
 					throw new Error((res && res.message) || "<%:Restore failed%>");

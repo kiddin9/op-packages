@@ -67,6 +67,9 @@ FWMARK_PRESERVE="0x00ffff00"
 CAPTURE_DIRECT_TS_FILE="/var/run/${CONFIG}_capture_direct.ts"
 CAPTURE_DIRECT_PID_FILE="/var/run/${CONFIG}_capture_direct.pid"
 CAPTURE_DIRECT_LEASE_SEC=60
+NFTGUARD_TABLE="inet kwall_guard"
+RELOAD_GUARD_NFT_FILE="/var/run/${CONFIG}_reload_guard.nft"
+RELOAD_GUARD_STATE_FILE="/var/run/${CONFIG}_reload_guard.state"
 
 FWI=$(uci -q get firewall.kwall.path 2>/dev/null)
 FAKE_IP="198.18.0.0/16"
@@ -2225,12 +2228,14 @@ add_firewall_rule() {
 		if ip link show kwl-tun >/dev/null 2>&1; then
 			ip link set kwl-tun up 2>/dev/null
 			sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1
+			ip route replace blackhole default table 106 metric 65535 2>/dev/null
 			ip route replace default dev kwl-tun table 106 2>/dev/null
 			ip rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null
 			ip rule del fwmark 0x4b005732 table 106 2>/dev/null
 			ip rule add fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 pref 106 2>/dev/null
 			if [ "$PROXY_IPV6" = "1" ]; then
 				sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1
+				ip -6 route replace blackhole default table 106 metric 65535 2>/dev/null
 				ip -6 route replace default dev kwl-tun table 106 2>/dev/null
 				ip -6 rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null
 				ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
@@ -2406,15 +2411,889 @@ gen_include() {
 	return 0
 }
 
+
+harvest_live_nftset_elems() {
+	local set_name="$1"
+	local family="${2:-ipv4}"
+	[ -n "$set_name" ] || return 0
+	nft -nn list set $NFTABLE_NAME "$set_name" 2>/dev/null | awk -v fam="$family" '
+		/elements[[:space:]]*=[[:space:]]*\{/ {
+			in_el = 1
+			sub(/^.*elements[[:space:]]*=[[:space:]]*\{/, "")
+		}
+		in_el {
+			done_here = 0
+			if (/\}/) {
+				sub(/\}.*$/, "")
+				done_here = 1
+			}
+			n = split($0, parts, ",")
+			for (i = 1; i <= n; i++) {
+				s = parts[i]
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+				if (s == "") continue
+				m = split(s, tok, /[[:space:]]+/)
+				cand = ""
+				if (m >= 3 && tok[2] == "-") {
+					cand = tok[1] "-" tok[3]
+				} else if (m >= 1) {
+					cand = tok[1]
+				}
+				if (cand == "") continue
+				if (fam == "ipv4") {
+					if (cand !~ /^[0-9][0-9.\/-]*$/ || cand !~ /\./) continue
+				} else if (fam == "ipv6") {
+					if (cand !~ /^[0-9a-fA-F:][0-9a-fA-F:.\/-]*$/ || cand !~ /:/) continue
+				} else if (fam == "mac") {
+					cand = tolower(cand)
+					if (cand !~ /^[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]$/) continue
+				}
+				if (!seen[cand]++) print cand
+			}
+			if (done_here) exit
+		}
+	'
+}
+
+merge_disjoint_v4_cidrs() {
+	awk '
+		function parse_one(s, out,    dash, slash, a, b, plen, sz, st) {
+			sub(/#.*/, "", s)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+			if (s == "") return 0
+			dash = index(s, "-")
+			if (dash > 0) {
+				a = substr(s, 1, dash - 1)
+				b = substr(s, dash + 1)
+				if (!ip_to_u32(a, tmpa) || !ip_to_u32(b, tmpb)) return 0
+				if (tmpb[1] < tmpa[1]) return 0
+				out[1] = tmpa[1]
+				out[2] = tmpb[1]
+				return 1
+			}
+			slash = index(s, "/")
+			if (slash > 0) {
+				a = substr(s, 1, slash - 1)
+				plen = substr(s, slash + 1)
+				if (plen !~ /^[0-9]+$/) return 0
+				plen = plen + 0
+				if (plen < 0 || plen > 32) return 0
+			} else {
+				a = s
+				plen = 32
+			}
+			if (!ip_to_u32(a, tmpa)) return 0
+			if (plen == 0) {
+				out[1] = 0
+				out[2] = 4294967295
+				return 1
+			}
+			sz = pow2[32 - plen]
+			st = int(tmpa[1] / sz) * sz
+			out[1] = st
+			out[2] = st + sz - 1
+			return 1
+		}
+		function ip_to_u32(ip, box,    n, o, i, num) {
+			n = split(ip, o, ".")
+			if (n != 4) return 0
+			num = 0
+			for (i = 1; i <= 4; i++) {
+				if (o[i] !~ /^[0-9]+$/) return 0
+				o[i] = o[i] + 0
+				if (o[i] < 0 || o[i] > 255) return 0
+				num = num * 256 + o[i]
+			}
+			box[1] = num
+			return 1
+		}
+		BEGIN {
+			pow2[0] = 1
+			for (i = 1; i <= 32; i++) pow2[i] = pow2[i - 1] * 2
+		}
+		{
+			if (parse_one($0, rng)) {
+				printf "%.0f %.0f\n", rng[1], rng[2]
+			}
+		}
+	' | sort -n -k1,1 -k2,2 | awk '
+		function emit_range(st, en,    cur, rem, p, step, sz, ip_s) {
+			cur = st
+			while (cur <= en) {
+				rem = en - cur + 1
+				p = 32
+				while (p > 0) {
+					step = pow2[33 - p]
+					if (step <= rem && (cur - int(cur / step) * step) == 0) {
+						p = p - 1
+					} else {
+						break
+					}
+				}
+				sz = pow2[32 - p]
+				ip_s = sprintf("%d.%d.%d.%d",
+					int(cur / 16777216) % 256,
+					int(cur / 65536) % 256,
+					int(cur / 256) % 256,
+					cur % 256)
+				print (p == 32) ? ip_s : (ip_s "/" p)
+				cur = cur + sz
+			}
+		}
+		BEGIN {
+			pow2[0] = 1
+			for (i = 1; i <= 32; i++) pow2[i] = pow2[i - 1] * 2
+			has = 0
+		}
+		NF >= 2 {
+			s = $1 + 0
+			e = $2 + 0
+			if (!has) {
+				cur_s = s
+				cur_e = e
+				has = 1
+			} else if (s <= cur_e + 1) {
+				if (e > cur_e) cur_e = e
+			} else {
+				emit_range(cur_s, cur_e)
+				cur_s = s
+				cur_e = e
+			}
+		}
+		END {
+			if (has) emit_range(cur_s, cur_e)
+		}
+	'
+}
+
+merge_disjoint_v6_cidrs() {
+	lua -e '
+		local POW2 = {}
+		for i = 0, 32 do POW2[i] = 2 ^ i end
+
+		local function parse_v6(s)
+			s = s:gsub("^%s+", ""):gsub("%s+$", "")
+			if s == "" then return nil end
+			local head, v4 = s:match("^(.*:)((%d+)%.(%d+)%.(%d+)%.(%d+))$")
+			if head and v4 then
+				local o1, o2, o3, o4 = v4:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+				o1, o2, o3, o4 = tonumber(o1), tonumber(o2), tonumber(o3), tonumber(o4)
+				if not o1 or o1 > 255 or o2 > 255 or o3 > 255 or o4 > 255 then return nil end
+				s = string.format("%s%x:%x", head, o1 * 256 + o2, o3 * 256 + o4)
+			end
+			local dc_s, dc_e = s:find("::", 1, true)
+			local left, right = {}, {}
+			if dc_s then
+				local lstr, rstr = s:sub(1, dc_s - 1), s:sub(dc_e + 1)
+				if rstr:find("::", 1, true) then return nil end
+				if lstr ~= "" then
+					for tok in lstr:gmatch("[^:]+") do
+						if not tok:match("^[0-9a-fA-F]+$") or #tok > 4 then return nil end
+						left[#left + 1] = tonumber(tok, 16)
+					end
+				end
+				if rstr ~= "" then
+					for tok in rstr:gmatch("[^:]+") do
+						if not tok:match("^[0-9a-fA-F]+$") or #tok > 4 then return nil end
+						right[#right + 1] = tonumber(tok, 16)
+					end
+				end
+				if #left + #right > 8 then return nil end
+			else
+				for tok in s:gmatch("[^:]+") do
+					if not tok:match("^[0-9a-fA-F]+$") or #tok > 4 then return nil end
+					left[#left + 1] = tonumber(tok, 16)
+				end
+				if #left ~= 8 then return nil end
+			end
+			local w = { 0, 0, 0, 0, 0, 0, 0, 0 }
+			for i = 1, #left do w[i] = left[i] end
+			local r_off = 8 - #right
+			for i = 1, #right do w[r_off + i] = right[i] end
+			return {
+				w[1] * 65536 + w[2],
+				w[3] * 65536 + w[4],
+				w[5] * 65536 + w[6],
+				w[7] * 65536 + w[8],
+			}
+		end
+
+		local function mask_128(u, plen)
+			local st, en = { u[1], u[2], u[3], u[4] }, { u[1], u[2], u[3], u[4] }
+			local rem = plen
+			for i = 1, 4 do
+				if rem >= 32 then
+					rem = rem - 32
+				elseif rem <= 0 then
+					st[i] = 0
+					en[i] = 4294967295
+				else
+					local sz = POW2[32 - rem]
+					local base = math.floor(u[i] / sz) * sz
+					st[i] = base
+					en[i] = base + sz - 1
+					rem = 0
+				end
+			end
+			return st, en
+		end
+
+		local function cmp128(a, b)
+			for i = 1, 4 do
+				if a[i] ~= b[i] then return (a[i] < b[i]) and -1 or 1 end
+			end
+			return 0
+		end
+
+		local function inc128(u)
+			local r = { u[1], u[2], u[3], u[4] }
+			local carry = 1
+			for j = 4, 1, -1 do
+				local s = r[j] + carry
+				if s >= 4294967296 then
+					r[j] = 0
+					carry = 1
+				else
+					r[j] = s
+					carry = 0
+					break
+				end
+			end
+			return (carry == 0) and r or nil
+		end
+
+		local function add_pow2_m1(u, k)
+			if k == 128 then
+				if u[1] == 0 and u[2] == 0 and u[3] == 0 and u[4] == 0 then
+					return { 4294967295, 4294967295, 4294967295, 4294967295 }, nil
+				end
+				return nil, nil
+			end
+			local end_u = { u[1], u[2], u[3], u[4] }
+			local widx = 4 - math.floor(k / 32)
+			local step = POW2[k % 32]
+			end_u[widx] = end_u[widx] + (step - 1)
+			for j = widx + 1, 4 do end_u[j] = 4294967295 end
+			local nxt = { u[1], u[2], u[3], u[4] }
+			local carry = step
+			for j = widx, 1, -1 do
+				local s = nxt[j] + carry
+				if s >= 4294967296 then
+					nxt[j] = s - 4294967296
+					carry = 1
+				else
+					nxt[j] = s
+					carry = 0
+					break
+				end
+			end
+			if carry > 0 then nxt = nil end
+			return end_u, nxt
+		end
+
+		local function tz128(u)
+			local z = 0
+			for j = 4, 1, -1 do
+				local v = u[j]
+				if v == 0 then
+					z = z + 32
+				else
+					while (v % 2) == 0 do v = v / 2; z = z + 1 end
+					break
+				end
+			end
+			return z
+		end
+
+		local function fmt_v6(u, plen)
+			local w = {
+				math.floor(u[1] / 65536), u[1] % 65536,
+				math.floor(u[2] / 65536), u[2] % 65536,
+				math.floor(u[3] / 65536), u[3] % 65536,
+				math.floor(u[4] / 65536), u[4] % 65536,
+			}
+			local best_s, best_len, cur_s, cur_len = 0, 0, 0, 0
+			for i = 1, 8 do
+				if w[i] == 0 then
+					if cur_len == 0 then cur_s = i end
+					cur_len = cur_len + 1
+					if cur_len > best_len and cur_len >= 2 then
+						best_len = cur_len
+						best_s = cur_s
+					end
+				else
+					cur_len = 0
+				end
+			end
+			local parts = {}
+			local i = 1
+			while i <= 8 do
+				if best_len >= 2 and i == best_s then
+					if i == 1 then parts[#parts + 1] = "" end
+					parts[#parts + 1] = ""
+					i = i + best_len
+					if i > 8 then parts[#parts + 1] = "" end
+				else
+					parts[#parts + 1] = string.format("%x", w[i])
+					i = i + 1
+				end
+			end
+			local addr = table.concat(parts, ":")
+			return (plen == 128) and addr or (addr .. "/" .. tostring(plen))
+		end
+
+		local items = {}
+		for line in io.lines() do
+			line = line:gsub("#.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+			if line ~= "" then
+				local a, b = line:match("^([^%-]+)%-(.+)$")
+				if a and b then
+					local ua, ub = parse_v6(a), parse_v6(b)
+					if ua and ub and cmp128(ua, ub) <= 0 then
+						items[#items + 1] = { st = ua, en = ub }
+					end
+				else
+					local ip_s, p_s = line:match("^([^/]+)/(%d+)$")
+					if ip_s then
+						local u, pl = parse_v6(ip_s), tonumber(p_s)
+						if u and pl and pl >= 0 and pl <= 128 then
+							local st, en = mask_128(u, pl)
+							items[#items + 1] = { st = st, en = en }
+						end
+					else
+						local u = parse_v6(line)
+						if u then items[#items + 1] = { st = u, en = { u[1], u[2], u[3], u[4] } } end
+					end
+				end
+			end
+		end
+		if #items == 0 then os.exit(0) end
+		table.sort(items, function(x, y)
+			local c = cmp128(x.st, y.st)
+			if c ~= 0 then return c < 0 end
+			return cmp128(x.en, y.en) < 0
+		end)
+		local merged = {}
+		for _, it in ipairs(items) do
+			if #merged == 0 then
+				merged[1] = { st = it.st, en = it.en }
+			else
+				local top = merged[#merged]
+				local top_next = inc128(top.en)
+				if (not top_next) or cmp128(it.st, top_next) <= 0 then
+					if cmp128(it.en, top.en) > 0 then top.en = it.en end
+				else
+					merged[#merged + 1] = { st = it.st, en = it.en }
+				end
+			end
+		end
+		local out = {}
+		for _, m in ipairs(merged) do
+			local cur = m.st
+			while cur and cmp128(cur, m.en) <= 0 do
+				local max_k = tz128(cur)
+				local best_k, best_nxt = 0, inc128(cur)
+				for k = max_k, 1, -1 do
+					local cand_end, cand_nxt = add_pow2_m1(cur, k)
+					if cand_end and cmp128(cand_end, m.en) <= 0 then
+						best_k, best_nxt = k, cand_nxt
+						break
+					end
+				end
+				out[#out + 1] = fmt_v6(cur, 128 - best_k)
+				cur = best_nxt
+			end
+		end
+		if #out > 0 then io.write(table.concat(out, "\n"), "\n") end
+	' 2>/dev/null
+}
+
+format_nft_elem_block() {
+	awk '
+		NF > 0 {
+			if (!cnt) {
+				printf "\t\telements = {\n\t\t\t%s", $1
+			} else {
+				printf ",\n\t\t\t%s", $1
+			}
+			cnt++
+		}
+		END {
+			if (cnt > 0) printf "\n\t\t}\n"
+		}
+	'
+}
+
+emit_guard_set_from_file() {
+	local set_name="$1"
+	local nft_type="$2"
+	local is_interval="$3"
+	local src_file="$4"
+	[ -s "$src_file" ] || return 1
+	printf '\tset %s {\n\t\ttype %s;\n' "$set_name" "$nft_type"
+	[ "$is_interval" = "1" ] && printf '\t\tflags interval;\n\t\tauto-merge;\n'
+	format_nft_elem_block < "$src_file"
+	printf '\t}\n'
+	return 0
+}
+
+nft_clear_reload_guard() {
+	local log_mode="${1:-}"
+	local shielded_pkts=""
+	if [ "$log_mode" = "log" ] && [ -f "$RELOAD_GUARD_STATE_FILE" ] && command -v nft >/dev/null 2>&1; then
+		shielded_pkts=$(nft list chain $NFTGUARD_TABLE guard_verdict 2>/dev/null | awk '
+			{
+				for (i = 1; i <= NF; i++) {
+					if ($i == "packets" && $(i + 1) ~ /^[0-9]+$/) sum += ($(i + 1) + 0)
+				}
+			}
+			END { printf "%.0f", sum + 0 }
+		')
+	fi
+	if command -v nft >/dev/null 2>&1; then
+		nft "delete table $NFTGUARD_TABLE" 2>/dev/null || true
+	fi
+	local had_state=0
+	[ -f "$RELOAD_GUARD_STATE_FILE" ] && had_state=1
+	rm -f "$RELOAD_GUARD_NFT_FILE" "$RELOAD_GUARD_STATE_FILE" 2>/dev/null
+	if [ "$log_mode" = "log" ] && [ "$had_state" = "1" ]; then
+		[ -z "$(command -v echolog)" ] && [ -f "$UTILS_PATH" ] && . "$UTILS_PATH"
+		echolog "🛡 重载零泄漏护盾：新核心与防火墙已无缝接管，原子撤防完成（窗口期拦截直连外泄包 ${shielded_pkts:-0} 个）。"
+	fi
+	return 0
+}
+
+nft_enter_reload_guard() {
+	[ -z "$(command -v config_n_get)" ] && [ -f "$UTILS_PATH" ] && . "$UTILS_PATH"
+	command -v nft >/dev/null 2>&1 || return 0
+	[ "$(config_n_get @global_forwarding[0] reload_leak_guard 1)" = "1" ] || {
+		nft_clear_reload_guard
+		return 0
+	}
+	[ "$(config_n_get @global[0] enabled 0)" = "1" ] || {
+		nft_clear_reload_guard
+		return 0
+	}
+
+	local g_node="$(config_n_get @global[0] node)"
+	[ -n "$g_node" ] && [ "$g_node" != "nil" ] || {
+		nft_clear_reload_guard
+		return 0
+	}
+	local g_ntype="$(config_get_type "$g_node")"
+	if [ "$g_ntype" != "nodes" ] && ! { [ "$g_ntype" = "socks" ] && [ "$(config_n_get "$g_node" node)" != "default" ]; }; then
+		nft_clear_reload_guard
+		return 0
+	fi
+
+	# Activate only when transparent proxy was already active prior to this reload
+	local was_active=0
+	[ "${ENABLED_DEFAULT_ACL:-$(get_cache_var "ENABLED_DEFAULT_ACL")}" = "1" ] && was_active=1
+	if [ "$was_active" != "1" ] && nft list chain $NFTABLE_NAME mangle_prerouting 2>/dev/null | grep -q "KWL_"; then
+		was_active=1
+	fi
+	[ "$was_active" = "1" ] || return 0
+
+	local g_client="$(config_n_get @global[0] client_proxy 1)"
+	local g_local="$(config_n_get @global[0] localhost_proxy 1)"
+	if [ "$g_client" != "1" ] && [ "$g_local" != "1" ]; then
+		nft_clear_reload_guard
+		return 0
+	fi
+
+	local g_rh=0
+	is_returnhome_mode && g_rh=1
+	local g_chn="$(config_n_get @global[0] chn_list direct)"
+	local g_gfw="$(config_n_get @global[0] use_gfw_list 0)"
+	local g_tpm="$(config_n_get @global[0] tcp_proxy_mode proxy)"
+	local g_upm="$(config_n_get @global[0] udp_proxy_mode proxy)"
+	[ "$g_tpm" != "disable" ] && g_tpm="proxy"
+	[ "$g_upm" != "disable" ] && g_upm="proxy"
+	if [ "$g_chn" = "direct" ] && [ "$g_tpm" != "disable" ]; then
+		g_gfw="0"
+		g_upm="proxy"
+	fi
+	local g_simple=0
+	if [ "$(config_n_get "$g_node" protocol)" = "_shunt" ] && [ "$(config_n_get "$g_node" simple_takeover 1)" = "1" ]; then
+		g_simple=1
+		g_tpm="proxy"
+		g_upm="proxy"
+	elif [ "$g_rh" = "1" ]; then
+		g_gfw="0"
+		if [ "$g_chn" = "0" ] && [ "$g_tpm" = "proxy" ]; then
+			g_chn="0"
+		else
+			g_chn="proxy"
+			g_tpm="disable"
+			g_upm="disable"
+		fi
+	fi
+
+	local guard_mode="bypass_cn"
+	if [ "$g_rh" = "1" ]; then
+		if [ "$g_simple" = "1" ] || [ "$g_chn" = "proxy" ]; then
+			guard_mode="rh_cn_only"
+		else
+			guard_mode="global"
+		fi
+	elif [ "$g_simple" = "1" ] || [ "$g_chn" = "direct" ]; then
+		guard_mode="bypass_cn"
+	elif [ "$g_gfw" = "1" ] && [ "$g_tpm" = "disable" ]; then
+		guard_mode="gfw_only"
+	elif [ "$g_tpm" != "disable" ] || [ "$g_upm" != "disable" ]; then
+		guard_mode="global"
+	else
+		guard_mode="gfw_only"
+	fi
+
+	local g_v6_tproxy="$(config_n_get @global_forwarding[0] ipv6_tproxy 0)"
+	local g_v6_leak="$(config_n_get @global_forwarding[0] ipv6_leak_guard 1)"
+	[ "$g_v6_tproxy" = "1" ] && g_v6_leak="0"
+	[ "$g_rh" = "1" ] && g_v6_leak="0"
+	local g_guard_v6=0
+	{ [ "$g_v6_tproxy" = "1" ] || [ "$g_v6_leak" = "1" ]; } && g_guard_v6=1
+
+	local g_dredir="$(config_n_get @global[0] dns_redirect 1)"
+	local g_dcoop="$(config_n_get @global[0] dns_coop_enable 0)"
+	local g_guard_dns=0
+	[ "$g_dredir" = "1" ] && [ "$g_dcoop" != "1" ] && g_guard_dns=1
+
+	local g_tcp_redir="$(config_n_get @global_forwarding[0] tcp_redir_ports '80,443')"
+	local g_udp_redir="$(config_n_get @global_forwarding[0] udp_redir_ports '1:65535')"
+	local g_tcp_no_redir="$(config_n_get @global_forwarding[0] tcp_no_redir_ports 'disable')"
+	local g_udp_no_redir="$(config_n_get @global_forwarding[0] udp_no_redir_ports 'disable')"
+	[ "$g_tcp_redir" = "disable" ] && g_tcp_no_redir="1:65535"
+	[ "$g_udp_redir" = "disable" ] && g_udp_no_redir="1:65535"
+
+	local g_use_shunt=0
+	[ "$(config_n_get "$g_node" protocol)" = "_shunt" ] && [ "$g_simple" != "1" ] && g_use_shunt=1
+	local g_catch_tcp="$g_tcp_redir"
+	if [ "$g_simple" = "1" ]; then
+		g_catch_tcp="1:65535"
+	else
+		g_catch_tcp="$(resolve_catchall_tcp_ports "$g_tcp_redir" "$g_chn" "$g_gfw" "$g_tpm" "$g_use_shunt")"
+	fi
+
+	local wdir="/var/run/.kwl_rguard_$$"
+	mkdir -p "/var/run" "$wdir" 2>/dev/null || return 0
+
+	# 1) Direct/Infrastructure IPv4 exemptions (merged into strictly disjoint CIDRs)
+	{
+		gen_lanlist
+		harvest_live_nftset_elems "$NFTSET_LAN" ipv4
+		harvest_live_nftset_elems "$NFTSET_LOCAL" ipv4
+		harvest_live_nftset_elems "$NFTSET_WAN" ipv4
+		harvest_live_nftset_elems "$NFTSET_VPS" ipv4
+		harvest_live_nftset_elems "kwl_isp_dns" ipv4
+		harvest_live_nftset_elems "$NFTSET_WHITE_STATIC" ipv4
+		harvest_live_nftset_elems "$NFTSET_WHITE" ipv4
+		echo "100.100.100.100"
+		[ -n "${ISP_DNS:-}" ] && printf '%s\n' $ISP_DNS
+		local _ldns_ip="${LOCAL_DNS%%[#:]*}"
+		printf '%s' "$_ldns_ip" | grep -Eq "^(${IPv4_REGEX})$" && echo "$_ldns_ip"
+		local _cand_h
+		for _cand_h in "$(config_n_get "$g_node" address)" "$(config_n_get "$g_node" download_address)" "$(config_n_get "$g_node" override_address)"; do
+			_cand_h="${_cand_h#[}"; _cand_h="${_cand_h%]}"
+			printf '%s' "$_cand_h" | grep -Eq "^(${IPv4_REGEX})$" && echo "$_cand_h"
+		done
+	} 2>/dev/null | merge_disjoint_v4_cidrs > "$wdir/direct4.txt"
+
+	harvest_live_nftset_elems "$NFTSET_LAN_PROXY" ipv4 | merge_disjoint_v4_cidrs > "$wdir/lan_proxy4.txt"
+
+	# 2) Direct/Infrastructure IPv6 exemptions (merged into strictly disjoint 128-bit CIDRs)
+	{
+		gen_lanlist_6
+		echo "::1"
+		echo "fd7a:115c:a1e0::53"
+		harvest_live_nftset_elems "$NFTSET_LAN6" ipv6
+		harvest_live_nftset_elems "$NFTSET_LOCAL6" ipv6
+		harvest_live_nftset_elems "$NFTSET_WAN6" ipv6
+		harvest_live_nftset_elems "$NFTSET_VPS6" ipv6
+		harvest_live_nftset_elems "kwl_isp_dns6" ipv6
+		harvest_live_nftset_elems "$NFTSET_WHITE6_STATIC" ipv6
+		harvest_live_nftset_elems "$NFTSET_WHITE6" ipv6
+		[ -n "${ISP_DNS6:-}" ] && printf '%s\n' $ISP_DNS6
+		local _cand_h6
+		for _cand_h6 in "$(config_n_get "$g_node" address)" "$(config_n_get "$g_node" download_address)" "$(config_n_get "$g_node" override_address)"; do
+			_cand_h6="${_cand_h6#[}"; _cand_h6="${_cand_h6%]}"
+			printf '%s' "$_cand_h6" | grep -Eq "^(${IPv6_REGEX})$" && echo "$_cand_h6"
+		done
+	} 2>/dev/null | merge_disjoint_v6_cidrs > "$wdir/direct6.txt"
+	harvest_live_nftset_elems "$NFTSET_LAN_PROXY6" ipv6 | merge_disjoint_v6_cidrs > "$wdir/lan_proxy6.txt"
+
+	# 3) Mainland China sets (needed in bypass_cn and rh_cn_only)
+	if [ "$guard_mode" = "bypass_cn" ] || [ "$guard_mode" = "rh_cn_only" ]; then
+		harvest_live_nftset_elems "$NFTSET_CHN_STATIC" ipv4 > "$wdir/live_chn4.txt"
+		{
+			if [ -s "$wdir/live_chn4.txt" ]; then
+				cat "$wdir/live_chn4.txt"
+			elif [ -s "$RULES_PATH/chnroute" ]; then
+				sed 's/#.*//' "$RULES_PATH/chnroute"
+			fi
+			harvest_live_nftset_elems "$NFTSET_CHN" ipv4
+		} 2>/dev/null | merge_disjoint_v4_cidrs > "$wdir/chn4.txt"
+		if [ "$g_guard_v6" = "1" ] || [ "$guard_mode" = "rh_cn_only" ]; then
+			harvest_live_nftset_elems "$NFTSET_CHN6_STATIC" ipv6 > "$wdir/live_chn6.txt"
+			{
+				if [ -s "$wdir/live_chn6.txt" ]; then
+					cat "$wdir/live_chn6.txt"
+				elif [ -s "$RULES_PATH/chnroute6" ]; then
+					sed 's/#.*//' "$RULES_PATH/chnroute6"
+				fi
+				harvest_live_nftset_elems "$NFTSET_CHN6" ipv6
+			} 2>/dev/null | merge_disjoint_v6_cidrs > "$wdir/chn6.txt"
+		fi
+	fi
+
+	# 4) Explicit proxy-target sets (GFWList / Blacklist / Shunt IP targets)
+	if [ "$guard_mode" = "gfw_only" ] || [ "$guard_mode" = "rh_cn_only" ] || [ "$guard_mode" = "bypass_cn" ]; then
+		{
+			[ "$guard_mode" = "gfw_only" ] && harvest_live_nftset_elems "$NFTSET_GFW" ipv4
+			harvest_live_nftset_elems "$NFTSET_BLACK_STATIC" ipv4
+			harvest_live_nftset_elems "$NFTSET_BLACK" ipv4
+			harvest_live_nftset_elems "$NFTSET_SHUNT_STATIC" ipv4
+			harvest_live_nftset_elems "$NFTSET_SHUNT" ipv4
+			filter_stock_user_ip_rules proxy_ip "$g_rh" 2>/dev/null | grep -E "$IPv4_REGEX"
+		} 2>/dev/null | merge_disjoint_v4_cidrs > "$wdir/proxy4.txt"
+		if [ "$g_guard_v6" = "1" ]; then
+			{
+				[ "$guard_mode" = "gfw_only" ] && harvest_live_nftset_elems "$NFTSET_GFW6" ipv6
+				harvest_live_nftset_elems "$NFTSET_BLACK6_STATIC" ipv6
+				harvest_live_nftset_elems "$NFTSET_BLACK6" ipv6
+				harvest_live_nftset_elems "$NFTSET_SHUNT6_STATIC" ipv6
+				harvest_live_nftset_elems "$NFTSET_SHUNT6" ipv6
+			} 2>/dev/null | merge_disjoint_v6_cidrs > "$wdir/proxy6.txt"
+		fi
+	fi
+
+	# 5) LAN ACL device exemptions (bypass & whitelist)
+	local lan_mode="$(config_n_get @global[0] lan_access_mode "default")"
+	harvest_live_nftset_elems "$NFTSET_BYPASS_MAC" mac > "$wdir/b_mac.txt"
+	harvest_live_nftset_elems "$NFTSET_BYPASS_IP" ipv4 | merge_disjoint_v4_cidrs > "$wdir/b_ip4.txt"
+	harvest_live_nftset_elems "$NFTSET_BYPASS_IP6" ipv6 | merge_disjoint_v6_cidrs > "$wdir/b_ip6.txt"
+	if [ "$lan_mode" = "whitelist" ]; then
+		harvest_live_nftset_elems "$NFTSET_WL_MAC" mac > "$wdir/w_mac.txt"
+		harvest_live_nftset_elems "$NFTSET_WL_IP" ipv4 | merge_disjoint_v4_cidrs > "$wdir/w_ip4.txt"
+		harvest_live_nftset_elems "$NFTSET_WL_IP6" ipv6 | merge_disjoint_v6_cidrs > "$wdir/w_ip6.txt"
+	fi
+
+	# 6) Router local system daemon UID/GID exemptions
+	local valid_uids="" valid_gids=""
+	if [ "$g_local" = "1" ]; then
+		local raw_svcs="$(config_n_get @global[0] local_bypass_svcs "")"
+		local eff_svcs="$DEFAULT_LOCAL_BYPASS_SVCS"
+		[ -n "$raw_svcs" ] && [ "$raw_svcs" != "none" ] && eff_svcs="$raw_svcs"
+		[ "$raw_svcs" = "none" ] && eff_svcs=""
+		local cand_u="dnsmasq ntp ubus logd" cand_g="dnsmasq ntp ubus logd" svc u g
+		for svc in $eff_svcs; do
+			case "$svc" in
+				aria2|transmission|qbittorrent|adguardhome|mosdns|smartdns|alist|openlist|syncthing|frpc|cloudflared)
+					cand_u="$cand_u $svc"; cand_g="$cand_g $svc" ;;
+				dockerd) cand_g="$cand_g docker" ;;
+			esac
+		done
+		if [ -r /etc/passwd ]; then
+			for u in $cand_u; do
+				grep -q "^${u}:" /etc/passwd 2>/dev/null && case " $valid_uids " in *" $u "*) ;; *) valid_uids="${valid_uids}${valid_uids:+, }\"${u}\"" ;; esac
+			done
+		fi
+		if [ -r /etc/group ]; then
+			for g in $cand_g; do
+				grep -q "^${g}:" /etc/group 2>/dev/null && case " $valid_gids " in *" $g "*) ;; *) valid_gids="${valid_gids}${valid_gids:+, }\"${g}\"" ;; esac
+			done
+		fi
+	fi
+
+	# 7) Optional LAN ingress interface scope
+	local raw_lan_ifaces="$(config_n_get @global[0] lan_ifaces "")"
+	local iface_nft_set="" iface_tok
+	if [ -n "$raw_lan_ifaces" ]; then
+		for iface_tok in $(printf '%s' "$raw_lan_ifaces" | tr ',;' '  '); do
+			case "$iface_tok" in ""|*[!A-Za-z0-9_.:@-]*) continue ;; esac
+			iface_nft_set="${iface_nft_set}${iface_nft_set:+, }\"${iface_tok}\""
+		done
+	fi
+
+	local has_direct4=0 has_lan_proxy4=0 has_direct6=0 has_lan_proxy6=0
+	local has_chn4=0 has_chn6=0 has_proxy4=0 has_proxy6=0
+	local has_b_mac=0 has_b_ip4=0 has_b_ip6=0 has_w_mac=0 has_w_ip4=0 has_w_ip6=0
+
+	local tmp_nft="${RELOAD_GUARD_NFT_FILE}.tmp.$$"
+	{
+		printf 'table %s\n' "$NFTGUARD_TABLE"
+		printf 'delete table %s\n' "$NFTGUARD_TABLE"
+		printf 'table %s {\n' "$NFTGUARD_TABLE"
+
+		emit_guard_set_from_file "guard_direct4" "ipv4_addr" "1" "$wdir/direct4.txt" && has_direct4=1
+		emit_guard_set_from_file "guard_lan_proxy4" "ipv4_addr" "1" "$wdir/lan_proxy4.txt" && has_lan_proxy4=1
+		emit_guard_set_from_file "guard_direct6" "ipv6_addr" "1" "$wdir/direct6.txt" && has_direct6=1
+		emit_guard_set_from_file "guard_lan_proxy6" "ipv6_addr" "1" "$wdir/lan_proxy6.txt" && has_lan_proxy6=1
+		emit_guard_set_from_file "guard_chn4" "ipv4_addr" "1" "$wdir/chn4.txt" && has_chn4=1
+		emit_guard_set_from_file "guard_chn6" "ipv6_addr" "1" "$wdir/chn6.txt" && has_chn6=1
+		emit_guard_set_from_file "guard_proxy4" "ipv4_addr" "1" "$wdir/proxy4.txt" && has_proxy4=1
+		emit_guard_set_from_file "guard_proxy6" "ipv6_addr" "1" "$wdir/proxy6.txt" && has_proxy6=1
+
+		emit_guard_set_from_file "guard_bypass_mac" "ether_addr" "0" "$wdir/b_mac.txt" && has_b_mac=1
+		emit_guard_set_from_file "guard_bypass_ip4" "ipv4_addr" "1" "$wdir/b_ip4.txt" && has_b_ip4=1
+		emit_guard_set_from_file "guard_bypass_ip6" "ipv6_addr" "1" "$wdir/b_ip6.txt" && has_b_ip6=1
+		emit_guard_set_from_file "guard_wl_mac" "ether_addr" "0" "$wdir/w_mac.txt" && has_w_mac=1
+		emit_guard_set_from_file "guard_wl_ip4" "ipv4_addr" "1" "$wdir/w_ip4.txt" && has_w_ip4=1
+		emit_guard_set_from_file "guard_wl_ip6" "ipv6_addr" "1" "$wdir/w_ip6.txt" && has_w_ip6=1
+
+		printf '\tchain guard_verdict {\n'
+		printf '\t\tmeta l4proto udp udp dport { 443, 853 } counter reject\n'
+		printf '\t\tcounter drop\n'
+		printf '\t}\n'
+
+		emit_mode_guard_rules() {
+			local hook_kind="$1"
+			printf '\t\tct mark and %s == %s jump guard_verdict\n' "$FWMARK_MASK" "$FWMARK"
+			printf '\t\tct mark and %s == %s jump guard_verdict\n' "$FWMARK_MASK" "$TUN_FWMARK"
+			printf '\t\tmeta nfproto ipv4 ip daddr %s jump guard_verdict\n' "$FAKE_IP"
+			printf '\t\tmeta nfproto ipv6 ip6 daddr %s jump guard_verdict\n' "$FAKE_IP_6"
+
+			[ "$has_lan_proxy4" = "1" ] && printf '\t\tmeta nfproto ipv4 ip daddr @guard_lan_proxy4 jump guard_verdict\n'
+			[ "$has_lan_proxy6" = "1" ] && printf '\t\tmeta nfproto ipv6 ip6 daddr @guard_lan_proxy6 jump guard_verdict\n'
+
+			printf '\t\tct direction reply counter return\n'
+			[ "$has_direct4" = "1" ] && printf '\t\tmeta nfproto ipv4 ip daddr @guard_direct4 counter return\n'
+			[ "$has_direct6" = "1" ] && printf '\t\tmeta nfproto ipv6 ip6 daddr @guard_direct6 counter return\n'
+
+			if [ "$hook_kind" = "prerouting" ] && [ "$g_guard_dns" = "1" ]; then
+				printf '\t\tmeta l4proto { tcp, udp } th dport { 53, 853 } jump guard_verdict\n'
+			fi
+
+			if [ "$g_tcp_no_redir" != "disable" ] && ! has_1_65535 "$g_tcp_no_redir"; then
+				local _no_tp_expr="$(factor "$g_tcp_no_redir" "tcp dport")"
+				[ -n "$_no_tp_expr" ] && printf '\t\tmeta l4proto tcp %s counter return\n' "$_no_tp_expr"
+			fi
+			if [ "$g_udp_no_redir" != "disable" ] && ! has_1_65535 "$g_udp_no_redir"; then
+				local _no_up_expr="$(factor "$g_udp_no_redir" "udp dport")"
+				[ -n "$_no_up_expr" ] && printf '\t\tmeta l4proto udp %s counter return\n' "$_no_up_expr"
+			fi
+
+			[ "$has_proxy4" = "1" ] && printf '\t\tmeta nfproto ipv4 ip daddr @guard_proxy4 jump guard_verdict\n'
+			[ "$g_guard_v6" = "1" ] && [ "$has_proxy6" = "1" ] && printf '\t\tmeta nfproto ipv6 ip6 daddr @guard_proxy6 jump guard_verdict\n'
+
+			case "$guard_mode" in
+				bypass_cn)
+					[ "$has_chn4" = "1" ] && printf '\t\tmeta nfproto ipv4 ip daddr @guard_chn4 counter return\n'
+					if [ "$g_guard_v6" = "1" ]; then
+						[ "$has_chn6" = "1" ] && printf '\t\tmeta nfproto ipv6 ip6 daddr @guard_chn6 counter return\n'
+						if [ "$g_v6_leak" = "1" ] && [ "$hook_kind" = "prerouting" ]; then
+							printf '\t\tmeta nfproto ipv6 counter reject\n'
+						fi
+					fi
+					if [ "$g_tpm" != "disable" ] && [ "$g_catch_tcp" != "disable" ] && ! has_1_65535 "$g_tcp_no_redir"; then
+						local _tp_expr="$(factor "$g_catch_tcp" "tcp dport")"
+						printf '\t\tmeta nfproto ipv4 meta l4proto tcp %s jump guard_verdict\n' "$_tp_expr"
+						[ "$g_v6_tproxy" = "1" ] && printf '\t\tmeta nfproto ipv6 meta l4proto tcp %s jump guard_verdict\n' "$_tp_expr"
+					fi
+					if [ "$g_upm" != "disable" ] && [ "$g_udp_redir" != "disable" ] && ! has_1_65535 "$g_udp_no_redir"; then
+						local _up_expr="$(factor "$g_udp_redir" "udp dport")"
+						printf '\t\tmeta nfproto ipv4 meta l4proto udp %s jump guard_verdict\n' "$_up_expr"
+						[ "$g_v6_tproxy" = "1" ] && printf '\t\tmeta nfproto ipv6 meta l4proto udp %s jump guard_verdict\n' "$_up_expr"
+					fi
+					printf '\t\tmeta nfproto ipv4 ip protocol icmp icmp type echo-request jump guard_verdict\n'
+					;;
+				global)
+					if [ "$g_v6_leak" = "1" ] && [ "$hook_kind" = "prerouting" ]; then
+						printf '\t\tmeta nfproto ipv6 counter reject\n'
+					fi
+					if [ "$g_tpm" != "disable" ] && [ "$g_catch_tcp" != "disable" ] && ! has_1_65535 "$g_tcp_no_redir"; then
+						local _tp_expr_g="$(factor "$g_catch_tcp" "tcp dport")"
+						printf '\t\tmeta nfproto ipv4 meta l4proto tcp %s jump guard_verdict\n' "$_tp_expr_g"
+						[ "$g_v6_tproxy" = "1" ] && printf '\t\tmeta nfproto ipv6 meta l4proto tcp %s jump guard_verdict\n' "$_tp_expr_g"
+					fi
+					if [ "$g_upm" != "disable" ] && [ "$g_udp_redir" != "disable" ] && ! has_1_65535 "$g_udp_no_redir"; then
+						local _up_expr_g="$(factor "$g_udp_redir" "udp dport")"
+						printf '\t\tmeta nfproto ipv4 meta l4proto udp %s jump guard_verdict\n' "$_up_expr_g"
+						[ "$g_v6_tproxy" = "1" ] && printf '\t\tmeta nfproto ipv6 meta l4proto udp %s jump guard_verdict\n' "$_up_expr_g"
+					fi
+					printf '\t\tmeta nfproto ipv4 ip protocol icmp icmp type echo-request jump guard_verdict\n'
+					;;
+				rh_cn_only)
+					[ "$has_chn4" = "1" ] && printf '\t\tmeta nfproto ipv4 ip daddr @guard_chn4 jump guard_verdict\n'
+					[ "$has_chn6" = "1" ] && printf '\t\tmeta nfproto ipv6 ip6 daddr @guard_chn6 jump guard_verdict\n'
+					;;
+				gfw_only)
+					:
+					;;
+			esac
+		}
+
+		if [ "$g_client" = "1" ]; then
+			printf '\tchain prerouting {\n'
+			printf '\t\ttype filter hook prerouting priority mangle - 2; policy accept;\n'
+			printf '\t\tiif "lo" counter return\n'
+			printf '\t\tiifname "kwl-tun" counter return\n'
+			[ -n "$iface_nft_set" ] && printf '\t\tiifname != { %s } counter return\n' "$iface_nft_set"
+			printf '\t\tmeta l4proto udp udp dport { 67, 68, 123, 546, 547 } counter return\n'
+			printf '\t\tmeta l4proto ipv6-icmp icmpv6 type { 133, 134, 135, 136, 137 } counter return\n'
+			[ "$has_b_mac" = "1" ] && printf '\t\tether saddr @guard_bypass_mac counter return\n'
+			[ "$has_b_ip4" = "1" ] && printf '\t\tmeta nfproto ipv4 ip saddr @guard_bypass_ip4 counter return\n'
+			[ "$has_b_ip6" = "1" ] && printf '\t\tmeta nfproto ipv6 ip6 saddr @guard_bypass_ip6 counter return\n'
+			if [ "$lan_mode" = "whitelist" ]; then
+				local _wl4="meta nfproto ipv4"
+				[ "$has_w_mac" = "1" ] && _wl4="$_wl4 meta iiftype ether ether saddr != @guard_wl_mac"
+				[ "$has_w_ip4" = "1" ] && _wl4="$_wl4 ip saddr != @guard_wl_ip4"
+				printf '\t\t%s counter return\n' "$_wl4"
+				local _wl6="meta nfproto ipv6"
+				[ "$has_w_mac" = "1" ] && _wl6="$_wl6 meta iiftype ether ether saddr != @guard_wl_mac"
+				[ "$has_w_ip6" = "1" ] && _wl6="$_wl6 ip6 saddr != @guard_wl_ip6"
+				printf '\t\t%s counter return\n' "$_wl6"
+			fi
+			emit_mode_guard_rules "prerouting"
+			printf '\t}\n'
+		fi
+
+		if [ "$g_local" = "1" ]; then
+			printf '\tchain output {\n'
+			printf '\t\ttype filter hook output priority mangle - 2; policy accept;\n'
+			printf '\t\toif "lo" counter return\n'
+			printf '\t\toifname "kwl-tun" counter return\n'
+			printf '\t\tmeta skgid %s counter return\n' "${DIRECT_GID:-9922}"
+			printf '\t\tmeta mark and 0xff == 0xff counter return\n'
+			[ -n "$valid_uids" ] && printf '\t\tmeta skuid { %s } counter return\n' "$valid_uids"
+			[ -n "$valid_gids" ] && printf '\t\tmeta skgid { %s } counter return\n' "$valid_gids"
+			printf '\t\tmeta l4proto udp udp dport { 67, 68, 123, 546, 547 } counter return\n'
+			printf '\t\tmeta l4proto ipv6-icmp icmpv6 type { 133, 134, 135, 136, 137 } counter return\n'
+			printf '\t\tmeta l4proto tcp tcp sport { 22, 80, 443 } counter return\n'
+			emit_mode_guard_rules "output"
+			printf '\t}\n'
+		fi
+
+		printf '}\n'
+	} > "$tmp_nft" 2>/dev/null
+
+	rm -rf "$wdir" 2>/dev/null
+	if [ -s "$tmp_nft" ] && mv -f "$tmp_nft" "$RELOAD_GUARD_NFT_FILE" 2>/dev/null && nft -f "$RELOAD_GUARD_NFT_FILE" 2>/dev/null; then
+		printf 'mode=%s\nts=%s\n' "$guard_mode" "$(date +%s 2>/dev/null || echo 0)" > "$RELOAD_GUARD_STATE_FILE" 2>/dev/null
+		echolog "🛡 重载零泄漏护盾：独立内核护盾表 ($NFTGUARD_TABLE · 模式:${guard_mode}) 已原子挂载，重载窗口期代理流量零外泄。"
+		return 0
+	fi
+
+	rm -f "$tmp_nft" "$RELOAD_GUARD_NFT_FILE" "$RELOAD_GUARD_STATE_FILE" 2>/dev/null
+	nft "delete table $NFTGUARD_TABLE" 2>/dev/null || true
+	return 0
+}
+
 nft_start() {
-	[ "$ENABLED_DEFAULT_ACL" = 0 ] && return
+	if [ "$ENABLED_DEFAULT_ACL" = 0 ]; then
+		nft_clear_reload_guard
+		return
+	fi
 	add_firewall_rule
 	gen_include
 	sync_capture_direct_state
+	nft_clear_reload_guard "log"
 }
 
 nft_stop() {
 	[ -z "$(command -v echolog)" ] && . "$UTILS_PATH"
+	if [ "${KWALL_RESTART:-0}" != "1" ] || [ "${KWALL_FORCE_CLEAR_GUARD:-0}" = "1" ]; then
+		nft_clear_reload_guard
+	fi
 	local flush_sets=0
 	if [ "$(config_n_get @global[0] flush_set_on_reboot 0)" = "1" ] || [ "$(config_n_get @global[0] flush_set 0)" = "1" ]; then
 		flush_sets=1
@@ -2473,6 +3352,12 @@ capture_direct_off)
 	;;
 sync_capture_direct)
 	sync_capture_direct_state
+	;;
+reload_guard_on)
+	nft_enter_reload_guard
+	;;
+reload_guard_off)
+	nft_clear_reload_guard "$@"
 	;;
 stop)
 	nft_stop

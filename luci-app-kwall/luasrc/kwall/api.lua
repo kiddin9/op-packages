@@ -892,7 +892,162 @@ function get_domain_port_from_url(url)
 	return domain, port
 end
 
-function resolve_domain(domain, dns)
+DEFAULT_BROWSER_DOH_SUFFIXES = {
+	"dns.google",
+	"dns.google.com",
+	"cloudflare-dns.com",
+	"mozilla.cloudflare-dns.com",
+	"one.one.one.one",
+	"doh.opendns.com",
+	"dns.quad9.net",
+	"doh.dns.sb",
+}
+
+function sanitize_browser_doh_domain(raw_d)
+	local s = trim(tostring(raw_d or "")):lower()
+	s = s:gsub("^https?://", ""):gsub("[/%?#].*$", "")
+	s = s:gsub("^%*%.", ""):gsub("^%.+", ""):gsub("%.+$", "")
+	s = s:gsub(":%d+$", "")
+	if s == "" or not s:find(".", 1, true) then return nil end
+	if datatypes.ip4addr(s) or datatypes.ip6addr(s) then return nil end
+	if not datatypes.hostname(s) then return nil end
+	return s
+end
+
+function get_effective_browser_doh_domains(custom_list_override)
+	local enabled = (uci_get_c("@global[0]", "block_browser_doh") == "1")
+	local raw_list = custom_list_override
+	if raw_list == nil then
+		raw_list = uci_get_c("@global[0]", "browser_doh_domains")
+	end
+	local src = {}
+	if type(raw_list) == "table" and #raw_list > 0 then
+		src = raw_list
+	elseif type(raw_list) == "string" and trim(raw_list) ~= "" then
+		for tok in raw_list:gmatch("[^\r\n,%s]+") do
+			src[#src + 1] = tok
+		end
+	else
+		src = DEFAULT_BROWSER_DOH_SUFFIXES
+	end
+	local out, seen = {}, {}
+	for _, item in ipairs(src) do
+		local clean = sanitize_browser_doh_domain(item)
+		if clean and not seen[clean] then
+			seen[clean] = true
+			out[#out + 1] = clean
+		end
+	end
+	return enabled, out
+end
+
+local GFW_SINKHOLE_EXACT_V4 = {
+	["0.0.0.0"] = true,
+	["127.0.0.1"] = true,
+	["8.7.198.45"] = true,
+	["46.82.174.68"] = true,
+	["59.24.3.173"] = true,
+	["93.46.8.89"] = true,
+	["203.98.7.65"] = true,
+}
+
+local function fast_ipv4_u32(ip)
+	local a, b, c, d = tostring(ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+	if not a or a > 255 or b > 255 or c > 255 or d > 255 then return nil end
+	return ((a * 256 + b) * 256 + c) * 256 + d, a
+end
+
+local GFW_COLLATERAL_DECOY_V4_RANGES = {
+	-- Meta / Facebook / Instagram collateral decoy blocks
+	{ 520945664, 521011199 },   -- 31.13.0.0/16
+	{ 1121714176, 1121779711 }, -- 66.220.0.0/16
+	{ 1161756672, 1161822207 }, -- 69.63.0.0/16
+	{ 1168834560, 1168900095 }, -- 69.171.0.0/16
+	{ 2649751552, 2649817087 }, -- 157.240.0.0/16
+	{ 2919235584, 2919301119 }, -- 173.252.0.0/16
+	{ 3007102976, 3007103999 }, -- 179.60.192.0/22
+	{ 3107764224, 3107765247 }, -- 185.60.216.0/22
+	-- Twitter / X collateral decoy blocks
+	{ 1760831488, 1760833535 }, -- 104.244.40.0/21
+	{ 3342570496, 3342571519 }, -- 199.59.148.0/22
+	-- Dropbox & classic edge decoy blocks
+	{ 2726100992, 2726166527 }, -- 162.125.0.0/16
+	{ 3400146944, 3400147967 }, -- 202.160.128.0/22
+	{ 3106735872, 3106736127 }, -- 185.45.7.0/24
+	{ 762448640, 762448895 },   -- 45.114.11.0/24
+}
+
+function is_gfw_sinkhole_ip(ip)
+	local s = trim(tostring(ip or "")):lower()
+	if s == "" or s == "::" or s == "::1" then return true end
+	if GFW_SINKHOLE_EXACT_V4[s] then return true end
+	local u32, o1 = fast_ipv4_u32(s)
+	if u32 and (o1 == 0 or o1 == 127) then return true end
+	return false
+end
+
+function is_gfw_collateral_decoy_ip(ip)
+	local s = trim(tostring(ip or "")):lower()
+	if is_gfw_sinkhole_ip(s) then return true end
+	local u32 = fast_ipv4_u32(s)
+	if u32 then
+		for i = 1, #GFW_COLLATERAL_DECOY_V4_RANGES do
+			local r = GFW_COLLATERAL_DECOY_V4_RANGES[i]
+			if u32 >= r[1] and u32 <= r[2] then return true end
+		end
+		return false
+	end
+	-- Meta IPv6 2a03:2880::/29 decoy range (2a03:2880 .. 2a03:2887)
+	local h2 = s:match("^2a03:288([0-7]):")
+	if h2 then return true end
+	return false
+end
+
+function resolve_via_direct_ip_doh(domain, custom_exec_fn)
+	local clean_dom = trim(tostring(domain or "")):gsub("%.$", "")
+	if clean_dom == "" or clean_dom:find("[^%w%.%-_]") then
+		return {}, {}
+	end
+	local runner = custom_exec_fn or exec_call_as_direct
+	local endpoints = {
+		"https://223.5.5.5/resolve?name=" .. clean_dom .. "&type=A",
+		"https://1.12.12.12/resolve?name=" .. clean_dom .. "&type=A",
+	}
+	for _, ep in ipairs(endpoints) do
+		local rc, body = runner("curl -fsSL --connect-timeout 2 -m 3 -H 'Accept: application/dns-json' -- " .. util.shellquote(ep))
+		if rc == 0 and type(body) == "string" and body ~= "" then
+			local ok_j, parsed = pcall(jsonc.parse, body)
+			if ok_j and type(parsed) == "table" and type(parsed.Answer) == "table" then
+				local clean_ips, decoy_ips, seen = {}, {}, {}
+				for _, ans in ipairs(parsed.Answer) do
+					if type(ans) == "table" and (tonumber(ans.type) == 1 or tonumber(ans.type) == 28) then
+						local aip = trim(tostring(ans.data or ""))
+						if aip ~= "" and (datatypes.ip4addr(aip) or datatypes.ip6addr(aip)) and not seen[aip] and not is_gfw_sinkhole_ip(aip) then
+							seen[aip] = true
+							if is_gfw_collateral_decoy_ip(aip) then
+								decoy_ips[#decoy_ips + 1] = aip
+							else
+								clean_ips[#clean_ips + 1] = aip
+							end
+						end
+					end
+				end
+				if #clean_ips > 0 or #decoy_ips > 0 then
+					return clean_ips, decoy_ips
+				end
+			end
+		end
+	end
+	return {}, {}
+end
+
+function resolve_domain(domain, dns, opts)
+	local clean_d = trim(tostring(domain or "")):gsub("^%[(.-)%]$", "%1")
+	if clean_d == "" then return nil, "empty domain", 1 end
+	if datatypes.ip4addr(clean_d) or datatypes.ip6addr(clean_d) then
+		return { clean_d }
+	end
 	dns = dns or get_cache_var("LOCAL_DNS") or "223.5.5.5"
 	local address, port = dns:match("^(.-)#(%d+)$")
 	if not address then address, port = dns:match("^%[(.-)%]:(%d+)$") end
@@ -901,23 +1056,57 @@ function resolve_domain(domain, dns)
 	port = port or "53"
 	local server = datatypes.ip6addr(address) and ("[" .. address .. "]") or address
 	local dns_servers = {server .. ":" .. port, address .. "#" .. port, "223.5.5.5"}
-	local version = sys.exec("LC_ALL=C busybox nslookup -v 2>&1"):match("BusyBox v(%d+%.%d+%.%d+)")
-	if version and compare_versions(version, "<", "1.35.0") then
-		dns_servers[1], dns_servers[2] = dns_servers[2], dns_servers[1]
+	local udp_runner = (type(opts) == "table" and opts.udp_exec_fn) or exec_call_as_direct
+	local doh_runner = (type(opts) == "table" and opts.doh_exec_fn) or nil
+	if not (type(opts) == "table" and opts.skip_bb_ver) then
+		local version = sys.exec("LC_ALL=C busybox nslookup -v 2>&1"):match("BusyBox v(%d+%.%d+%.%d+)")
+		if version and compare_versions(version, "<", "1.35.0") then
+			dns_servers[1], dns_servers[2] = dns_servers[2], dns_servers[1]
+		end
 	end
 	local rc, result
+	local suspect_decoy_ips, suspect_seen = {}, {}
 	for _, dns_server in ipairs(dns_servers) do
-		rc, result = exec_call_as_direct("LC_ALL=C busybox nslookup " .. util.shellquote(domain) .. " " .. util.shellquote(dns_server))
-		local ips, seen, answer = {}, {}, false
-		for line in result:gmatch("[^\r\n]+") do
+		rc, result = udp_runner("LC_ALL=C busybox nslookup " .. util.shellquote(clean_d) .. " " .. util.shellquote(dns_server))
+		local clean_ips, seen, answer = {}, {}, false
+		for line in tostring(result or ""):gmatch("[^\r\n]+") do
 			if line:match("^%s*Name:") then answer = true end
 			local ip = answer and line:match("^%s*Address%s*%d*:%s*(%S+)")
 			if ip and (datatypes.ip4addr(ip) or datatypes.ip6addr(ip)) and not seen[ip] then
-				ips[#ips + 1] = ip
 				seen[ip] = true
+				if not is_gfw_sinkhole_ip(ip) then
+					if is_gfw_collateral_decoy_ip(ip) then
+						if not suspect_seen[ip] then
+							suspect_seen[ip] = true
+							suspect_decoy_ips[#suspect_decoy_ips + 1] = ip
+						end
+					else
+						clean_ips[#clean_ips + 1] = ip
+					end
+				end
 			end
 		end
-		if #ips > 0 then return ips end
+		-- 0ms Fast-Path: Clean non-decoy IP returned immediately
+		if #clean_ips > 0 then
+			return clean_ips
+		end
+		-- If UDP-53 already hit a suspect decoy CIDR, cross-verify immediately via encrypted IP-DoH without repeating UDP-53 poisoning
+		if #suspect_decoy_ips > 0 then
+			break
+		end
+	end
+
+	-- UDP-53 either failed or returned only suspect GFW collateral decoy/sinkhole IPs: cross-verify via encrypted numeric IP-DoH
+	local doh_clean, doh_decoy = resolve_via_direct_ip_doh(clean_d, doh_runner)
+	if #doh_clean > 0 then
+		return doh_clean
+	end
+	if #doh_decoy > 0 then
+		-- Encrypted DoH confirms target legitimately lives in Meta/Twitter/Dropbox CIDR (zero false-positive)
+		return doh_decoy
+	end
+	if #suspect_decoy_ips > 0 then
+		return suspect_decoy_ips
 	end
 	return nil, result, rc
 end
@@ -4305,10 +4494,345 @@ function read_node_loc_cache()
 	return map
 end
 
+
+-- [[ r67: Single-Process Keep-Alive Batched Clash API Connection Drain, .srs Magic Guard,
+--    Subscription Protocol/Prefix Governance & Zero-Flash-Wear Cron Execution Ledger ]] --
+
+local PROTO_CANONICAL_ALIAS = {
+	["shadowsocks"] = "ss",
+	["ss"] = "ss",
+	["shadowsocksr"] = "ssr",
+	["ssr"] = "ssr",
+	["hy2"] = "hysteria2",
+	["hysteria2"] = "hysteria2",
+	["hysteria"] = "hysteria",
+	["tuic"] = "tuic",
+	["vless"] = "vless",
+	["vmess"] = "vmess",
+	["trojan"] = "trojan",
+	["anytls"] = "anytls",
+	["naive"] = "naive",
+	["naiveproxy"] = "naive",
+	["wg"] = "wireguard",
+	["warp"] = "wireguard",
+	["wireguard"] = "wireguard",
+	["_wireguard"] = "wireguard",
+	["socks5"] = "socks",
+	["socks"] = "socks",
+	["http"] = "http",
+	["https"] = "http",
+	["ssh"] = "ssh",
+	["mieru"] = "mieru",
+	["masque"] = "masque",
+	["masque-client"] = "masque",
+	["sudoku"] = "sudoku",
+	["snell"] = "snell",
+	["tor"] = "tor",
+}
+
+function normalize_node_proto_key(node_or_proto)
+	local raw_p = ""
+	if type(node_or_proto) == "table" then
+		local t = trim(tostring(node_or_proto.type or "")):lower()
+		local p = trim(tostring(node_or_proto.protocol or "")):lower()
+		if t == "hysteria2" then
+			raw_p = "hysteria2"
+		elseif t == "naiveproxy" then
+			raw_p = "naive"
+		elseif t == "ssr" then
+			raw_p = "ssr"
+		elseif t == "ss" or t == "shadowsocks" or t == "shadowsocks-rust" then
+			raw_p = "ss"
+		elseif p ~= "" then
+			raw_p = p
+		else
+			raw_p = t
+		end
+	else
+		raw_p = trim(tostring(node_or_proto or "")):lower()
+	end
+	raw_p = raw_p:gsub("^_", "")
+	return PROTO_CANONICAL_ALIAS[raw_p] or raw_p
+end
+
+function parse_sub_protocol_set(proto_list)
+	local set_map = {}
+	local cnt = 0
+	local function add_tok(raw_tok)
+		for sub in tostring(raw_tok or ""):gmatch("[^,%s;|/]+") do
+			local k = normalize_node_proto_key(sub)
+			if k ~= "" and not set_map[k] then
+				set_map[k] = true
+				cnt = cnt + 1
+			end
+		end
+	end
+	if type(proto_list) == "table" then
+		for _, item in ipairs(proto_list) do
+			add_tok(item)
+		end
+	elseif type(proto_list) == "string" then
+		add_tok(proto_list)
+	end
+	return set_map, cnt
+end
+
+function passes_sub_protocol_filter(node_or_proto, mode, proto_list)
+	local m = trim(tostring(mode or "0")):lower()
+	if m == "" or m == "0" or m == "all" then
+		return true
+	end
+	local pset, cnt = parse_sub_protocol_set(proto_list)
+	if cnt == 0 then
+		return true
+	end
+	local pkey = normalize_node_proto_key(node_or_proto)
+	if pkey == "" then
+		return true
+	end
+	if m == "keep" or m == "whitelist" or m == "1" then
+		return pset[pkey] == true
+	elseif m == "discard" or m == "blacklist" or m == "2" then
+		return pset[pkey] ~= true
+	end
+	return true
+end
+
+function sanitize_sub_remark_prefix(raw_pfx)
+	if type(raw_pfx) ~= "string" then return "" end
+	local clean = raw_pfx:gsub("[\r\n\t]+", " "):gsub("^%s+", "")
+	if clean == "" then return "" end
+	local had_trail_space = (clean:sub(-1) == " ")
+	clean = trim(clean)
+	if clean == "" then return "" end
+	if #clean > 32 then
+		clean = clean:sub(1, 32)
+	end
+	return had_trail_space and (clean .. " ") or clean
+end
+
+function apply_sub_remark_prefix(raw_remark, raw_pfx)
+	local rmk = tostring(raw_remark or "")
+	local pfx = sanitize_sub_remark_prefix(raw_pfx)
+	if pfx == "" or rmk == "" then
+		return rmk
+	end
+	if rmk:sub(1, #pfx) == pfx then
+		return rmk
+	end
+	local pfx_trim = trim(pfx)
+	if pfx_trim ~= "" and rmk:sub(1, #pfx_trim) == pfx_trim then
+		local next_ch = rmk:sub(#pfx_trim + 1, #pfx_trim + 1)
+		if next_ch == "" or next_ch == " " then
+			return rmk
+		end
+	end
+	return pfx .. rmk
+end
+
+local _sub_prefix_cache = nil
+function invalidate_sub_prefix_cache()
+	_sub_prefix_cache = nil
+end
+
+local function load_sub_prefix_cache()
+	if _sub_prefix_cache then return _sub_prefix_cache end
+	local by_grp = {}
+	local list = {}
+	pcall(function()
+		uci:foreach(appname, "subscribe_list", function(s)
+			local pfx = sanitize_sub_remark_prefix(s.remark_prefix)
+			if pfx ~= "" then
+				local g = trim(tostring(s.remark or "")):lower()
+				if g ~= "" then
+					by_grp[g] = pfx
+				end
+				list[#list + 1] = pfx
+			end
+		end)
+	end)
+	table.sort(list, function(a, b) return #a > #b end)
+	_sub_prefix_cache = { by_grp = by_grp, list = list }
+	return _sub_prefix_cache
+end
+
+function strip_sub_remark_prefix_for_region(nid, remarks)
+	local rmk = tostring(remarks or "")
+	if rmk == "" then return "" end
+	local cache = load_sub_prefix_cache()
+	if not cache or (#cache.list == 0) then
+		return rmk
+	end
+	local function try_strip(pfx)
+		if not pfx or pfx == "" then return nil end
+		if rmk:sub(1, #pfx) == pfx then
+			local rest = trim(rmk:sub(#pfx + 1))
+			if rest ~= "" then return rest end
+		end
+		local pfx_t = trim(pfx)
+		if pfx_t ~= "" and rmk:sub(1, #pfx_t) == pfx_t then
+			local rest = trim(rmk:sub(#pfx_t + 1))
+			if rest ~= "" then return rest end
+		end
+		return nil
+	end
+	if nid and nid ~= "" then
+		local grp = trim(tostring(uci_get_c(nid, "group") or "")):lower()
+		if grp ~= "" and cache.by_grp[grp] then
+			local stripped = try_strip(cache.by_grp[grp])
+			if stripped then return stripped end
+		end
+	end
+	for _, pfx in ipairs(cache.list) do
+		local stripped = try_strip(pfx)
+		if stripped then return stripped end
+	end
+	return rmk
+end
+
+function validate_srs_or_json_ruleset(fpath, expected_fmt)
+	if type(fpath) ~= "string" or fpath == "" or not fs.access(fpath) then
+		return false, "missing"
+	end
+	local sz = tonumber(fs.stat(fpath, "size") or 0) or 0
+	if sz < 8 then
+		return false, "too_small"
+	end
+	local f = io.open(fpath, "rb")
+	if not f then return false, "open_failed" end
+	local head = f:read(512) or ""
+	f:close()
+	local head_low = head:lower()
+	if head_low:find("<!doctype html", 1, true) or head_low:find("<html", 1, true) or head_low:find("<head>", 1, true) then
+		return false, "html_error_page"
+	end
+	local is_srs = (expected_fmt == "binary") or (fpath:sub(-4):lower() == ".srs")
+	if is_srs then
+		if head:sub(1, 3) ~= "SRS" then
+			return false, "invalid_srs_magic"
+		end
+		local ver = head:byte(4) or 0
+		if ver < 1 or ver > 32 then
+			return false, "invalid_srs_version"
+		end
+		return true, "srs_v" .. tostring(ver)
+	end
+	local raw = fs.readfile(fpath) or ""
+	local ok, tbl = pcall(jsonc.parse, raw)
+	if not ok or type(tbl) ~= "table" or type(tbl.rules) ~= "table" then
+		return false, "invalid_json_rules"
+	end
+	return true, "json_rules_" .. tostring(#tbl.rules)
+end
+
+function clash_api_batch_delete_connections(conn_ids)
+	if type(conn_ids) ~= "table" or #conn_ids == 0 then
+		return 0
+	end
+	local clean_ids = {}
+	local seen = {}
+	for _, raw_id in ipairs(conn_ids) do
+		local cid = trim(tostring(raw_id or ""))
+		if cid ~= "" and cid ~= "all" and cid:match("^[%w%-_]+$") and not seen[cid] then
+			seen[cid] = true
+			clean_ids[#clean_ids + 1] = cid
+			if #clean_ids >= 500 then break end
+		end
+	end
+	if #clean_ids == 0 then
+		return 0
+	end
+	if type(_G._KWALL_TEST_CLASH_BATCH_DEL) == "function" then
+		return _G._KWALL_TEST_CLASH_BATCH_DEL(clean_ids)
+	end
+	local api_port = get_cache_var("CLASH_API_PORT")
+	if not api_port or api_port == "" or not tostring(api_port):match("^%d+$") then
+		return 0
+	end
+	local secret_file = TMP_PATH .. "/clash_api.secret"
+	local secret = fs.access(secret_file) and trim(fs.readfile(secret_file) or "") or ""
+	local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
+	local base_url = "http://127.0.0.1:" .. tostring(api_port) .. "/connections/"
+	local chunk_sz = 80
+	for i = 1, #clean_ids, chunk_sz do
+		local urls = {}
+		for j = i, math.min(#clean_ids, i + chunk_sz - 1) do
+			urls[#urls + 1] = util.shellquote(base_url .. clean_ids[j])
+		end
+		local cmd = "/usr/bin/curl -fsS --connect-timeout 1 --max-time 3 -X DELETE "
+			.. hdr .. table.concat(urls, " ") .. " >/dev/null 2>&1"
+		sys.call(cmd)
+	end
+	return #clean_ids
+end
+
+function read_monotonic_uptime_ms()
+	local f = io.open("/proc/uptime", "r")
+	if f then
+		local line = f:read("*l") or ""
+		f:close()
+		local sec = tonumber(line:match("^([0-9%.]+)"))
+		if sec and sec >= 0 then
+			return math.floor(sec * 1000 + 0.5)
+		end
+	end
+	return (os.time() or 0) * 1000
+end
+
+local CRON_LEDGER_MAX = 40
+local function cron_ledger_path()
+	return TMP_PATH .. "/cron_ledger.json"
+end
+
+function read_cron_ledger()
+	local p = cron_ledger_path()
+	if not fs.access(p) then return {} end
+	local raw = fs.readfile(p) or ""
+	if raw == "" then return {} end
+	local ok, tbl = pcall(jsonc.parse, raw)
+	if ok and type(tbl) == "table" then
+		return tbl
+	end
+	return {}
+end
+
+function append_cron_ledger(entry)
+	if type(entry) ~= "table" then return false end
+	pcall(fs.mkdirr, TMP_PATH)
+	local list = read_cron_ledger()
+	local rec = {
+		ts = tonumber(entry.ts) or (os.time() or 0),
+		task = tostring(entry.task or "sub"),
+		trigger = tostring(entry.trigger or "cron"),
+		target = trim(tostring(entry.target or "")),
+		duration_ms = math.max(0, math.floor(tonumber(entry.duration_ms) or 0)),
+		status = tostring(entry.status or "ok"),
+		summary = trim(tostring(entry.summary or "")),
+	}
+	local next_list = { rec }
+	for i = 1, math.min(#list, CRON_LEDGER_MAX - 1) do
+		if type(list[i]) == "table" then
+			next_list[#next_list + 1] = list[i]
+		end
+	end
+	local serialized = jsonc.stringify(next_list) or "[]"
+	local pid = (nixio and nixio.getpid and nixio.getpid()) or math.random(10000, 99999)
+	local tmp_p = cron_ledger_path() .. ".tmp." .. tostring(pid)
+	fs.writefile(tmp_p, serialized)
+	os.rename(tmp_p, cron_ledger_path())
+	return true
+end
+
+function clear_cron_ledger()
+	pcall(fs.remove, cron_ledger_path())
+	return true
+end
+
 function get_node_effective_region(nid, remarks, loc_map)
 	loc_map = loc_map or read_node_loc_cache()
 	local verified_cc = nid and loc_map[nid] or nil
-	local inferred_cc = infer_remark_country_code(remarks)
+	local clean_rmk = strip_sub_remark_prefix_for_region(nid, remarks)
+	local inferred_cc = infer_remark_country_code(clean_rmk)
 	if verified_cc and verified_cc ~= "" then
 		return verified_cc, true, (inferred_cc ~= nil and inferred_cc ~= verified_cc), inferred_cc
 	end
@@ -4326,7 +4850,8 @@ function is_ai_clean_node(nid, sec, loc_map)
 		return false
 	end
 	if not is_verified then
-		local s = rmk:lower()
+		local clean_rmk = strip_sub_remark_prefix_for_region(nid, rmk)
+		local s = clean_rmk:lower()
 		if s:find("香港", 1, true) or s:find("澳门", 1, true) or s:find("回国", 1, true) or s:find("俄罗斯", 1, true) then
 			return false
 		end
@@ -6250,6 +6775,7 @@ local SUB_META_SKIP_KEYS = {
 	singbox_flag = true,
 	info_url = true,
 	custom_headers = true,
+	homepage_url = true,
 }
 
 local function extract_raw_shunt_ip_literals(ip_cidrs)
@@ -9230,14 +9756,61 @@ function run_single_node_speed_microtest(nid)
 		local it = ready_items[1]
 		if not it then return end
 		local px = string.format("socks5h://%s:%d", it.host or "127.0.0.1", tonumber(it.port))
+
+		-- Phase 1: 4 rapid lightweight 204 RTT samples to compute Median Latency & Jitter (±ms)
+		local rtt_samples = {}
+		local jf = work_dir .. "/jit.txt"
+		local jit_cmd = string.format(
+			"/usr/bin/curl -ks -o /dev/null -x %s --connect-timeout 2 --max-time 2 -w '%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n' "
+			.. "'https://cp.cloudflare.com/generate_204?s=1' 'https://cp.cloudflare.com/generate_204?s=2' "
+			.. "'https://cp.cloudflare.com/generate_204?s=3' 'https://cp.cloudflare.com/generate_204?s=4' > %s 2>/dev/null",
+			util.shellquote(px),
+			util.shellquote(jf)
+		)
+		sys.call(jit_cmd)
+		local jraw = fs.access(jf) and (fs.readfile(jf) or "") or ""
+		pcall(fs.remove, jf)
+		for line in jraw:gmatch("[^\r\n]+") do
+			local jc, jpre, jst = line:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")
+			jc, jpre, jst = tonumber(jc), tonumber(jpre) or 0, tonumber(jst) or 0
+			if jc and jc >= 200 and jc < 400 and jst > 0 then
+				local rtt_s = (jpre > 0 and jst > jpre) and (jst - jpre) or jst
+				local ms = math.max(1, math.floor(rtt_s * 1000 + 0.5))
+				if ms <= 5000 then
+					rtt_samples[#rtt_samples + 1] = ms
+				end
+			end
+		end
+		local median_ms, jitter_ms = nil, nil
+		if #rtt_samples >= 1 then
+			if #rtt_samples >= 2 then
+				local diff_sum = 0
+				for idx = 2, #rtt_samples do
+					diff_sum = diff_sum + math.abs(rtt_samples[idx] - rtt_samples[idx - 1])
+				end
+				jitter_ms = math.floor((diff_sum / (#rtt_samples - 1)) + 0.5)
+			else
+				jitter_ms = 0
+			end
+			local sorted = clone(rtt_samples)
+			table.sort(sorted)
+			local mid = math.floor((#sorted + 1) / 2)
+			if (#sorted % 2) == 0 then
+				median_ms = math.floor(((sorted[mid] + sorted[mid + 1]) / 2) + 0.5)
+			else
+				median_ms = sorted[mid]
+			end
+		end
+
+		-- Phase 2: Bounded <=4MB / 5s steady-state post-handshake throughput measurement
 		local urls = {
-			"https://speed.cloudflare.com/__down?bytes=2000000",
-			"https://cachefly.cachefly.net/2mb.test",
+			"https://speed.cloudflare.com/__down?bytes=4000000",
+			"https://cachefly.cachefly.net/5mb.test",
 		}
 		for _, u in ipairs(urls) do
 			local rf = work_dir .. "/spd.txt"
 			local cmd = string.format(
-				"/usr/bin/curl -ksL -r 0-1999999 -o /dev/null -x %s --connect-timeout 3 --max-time 5 -w '%%{http_code}:%%{size_download}:%%{time_starttransfer}:%%{time_total}' %s > %s 2>/dev/null; printf ':%%s' $? >> %s",
+				"/usr/bin/curl -ksL -r 0-3999999 -o /dev/null -x %s --connect-timeout 3 --max-time 5 -w '%%{http_code}:%%{size_download}:%%{time_starttransfer}:%%{time_total}' %s > %s 2>/dev/null; printf ':%%s' $? >> %s",
 				util.shellquote(px),
 				util.shellquote(u),
 				util.shellquote(rf),
@@ -9258,6 +9831,9 @@ function run_single_node_speed_microtest(nid)
 					ok = true,
 					mbps = tonumber(string.format("%.2f", mbps_num)) or mbps_num,
 					mbps_str = mbps_str,
+					median_ms = median_ms,
+					jitter_ms = jitter_ms,
+					samples = #rtt_samples,
 					tier = tier,
 					bytes = math.floor(dl_sz),
 					ts = now_ts,

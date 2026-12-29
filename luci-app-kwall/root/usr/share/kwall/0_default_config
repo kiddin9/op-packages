@@ -48,6 +48,7 @@ config global_forwarding
 	option ipv6_tproxy '0'
 	option ipv6_leak_guard '1'
 	option webrtc_leak_guard '1'
+	option reload_leak_guard '1'
 	option proxy_engine 'standard'
 
 config global_singbox

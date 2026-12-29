@@ -8970,3 +8970,555 @@ msgstr "打开抽屉在当前页直接添加分流规则，无需跳转新页面
 
 msgid "Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name, Quick Edit, or Quick Add to configure rule sets, LAN devices, domains, and IPs in place."
 msgstr "规则按从上到下顺序优先匹配（拖动左侧 ⠿ 可调整顺序）。点击规则名称、「快速编辑」或底部「快速添加」即可在当前页抽屉内直接配置规则集、局域网设备、自定义域名与 IP。"
+
+msgid "subdomain suffix"
+msgstr "子域名后缀"
+
+msgid "This Device + Target"
+msgstr "仅该设备 + 当前目标"
+
+msgid "Device Target Rule"
+msgstr "设备专属分流"
+
+msgid "Insert rule here"
+msgstr "在此处插入规则"
+
+msgid "Insert above"
+msgstr "插入至该规则上方"
+
+msgid "Clear insertion slot"
+msgstr "取消指定插入位置"
+
+msgid "Delay Preview"
+msgstr "按延迟预览"
+
+msgid "Preview nodes sorted by latency without modifying saved router order"
+msgstr "仅在当前视图按延迟从低到高预览，不修改路由器保存顺序"
+
+msgid "Drag reorder is locked while filter or preview sort is active"
+msgstr "筛选或延迟预览开启时已自动锁定拖拽，防止打乱节点真实保存顺序"
+
+msgid "Reset to Follow Default Outbound"
+msgstr "恢复跟随默认出站"
+
+msgid "Provider Portal / Official Website"
+msgstr "机场官网 / 面板地址"
+
+msgid "Optional HTTP(S) portal URL shown as a 1-click shortcut on subscription cards."
+msgstr "可选填机场官网或用户面板 HTTP(S) 地址，在订阅卡片与概览配额条提供一键直达入口。"
+
+msgid "Custom JSON Override Auto-Bypassed"
+msgstr "自定义 JSON 覆写已自动熔断跳过"
+
+msgid "Your Sing-Box JSON Merge-Patch failed schema validation and was safely bypassed so proxy service stayed online."
+msgstr "您的 Sing-Box 自定义 JSON 覆写未通过核心校验，系统已自动跳过覆写层以确保代理服务不断网。"
+
+msgid "Inspect Override"
+msgstr "检查覆写配置"
+
+msgid "Active LAN Devices"
+msgstr "活跃局域网设备"
+
+msgid "other active devices"
+msgstr "台其他活跃设备"
+
+msgid "Freeze"
+msgstr "暂停冻结"
+
+msgid "Sing-Box Advanced JSON Merge-Patch Override"
+msgstr "Sing-Box 高级 JSON 合并覆写 (Merge-Patch)"
+
+msgid "Apply an RFC 7396 JSON Merge-Patch onto the generated Sing-Box config while automatically protecting TPROXY/TUN inbounds, direct/block routing marks, and Clash API bindings. Automatically bypassed if sing-box check fails."
+msgstr "在生成的 Sing-Box 配置上叠加 RFC 7396 JSON 合并补丁（自动锁定保护 TPROXY/TUN 入站、直连/黑洞路由标记与 Clash API 控制端口；若语法校验失败将自动熔断跳过覆写，确保零断网）。"
+
+msgid "Custom JSON Merge-Patch Object"
+msgstr "自定义 JSON 覆写内容"
+
+msgid "Enter a valid JSON object (e.g. {\"ntp\":{\"enabled\":true,\"server\":\"ntp.aliyun.com\"}}). Outbounds/endpoints/rule_sets arrays merge cleanly by tag."
+msgstr "请输入合法的 JSON 对象（例如 {\"ntp\":{\"enabled\":true,\"server\":\"ntp.aliyun.com\"}}）；outbounds、endpoints 与 rule_set 数组支持按 tag 智能合并或追加。"
+
+msgid "Custom Override JSON must be a valid JSON object ({ ... })."
+msgstr "自定义 JSON 覆写内容必须是合法的 JSON 对象（{ ... }）。"
+
+msgid "Chain Inspector"
+msgstr "链路透视"
+
+msgid "Inspect first-hop physical entry IP vs final public exit IP & multi-hop chain"
+msgstr "透视第一跳物理入口 IP、多跳链式跳板与最终公网出口 IP"
+
+msgid "Entry ↔ Exit Dual-Hop Chain Inspector"
+msgstr "入口 ↔ 出口双跳链路透视"
+
+msgid "Direct / Stopped"
+msgstr "直连 / 未运行"
+
+msgid "Multi-Hop Chain Proxy"
+msgstr "多跳链式代理"
+
+msgid "Hops"
+msgstr "跳"
+
+msgid "Dedicated Relay / Entry-Exit Split"
+msgstr "专线中转 / 入口出口分离"
+
+msgid "Direct Single-Hop Node"
+msgstr "单跳直出节点"
+
+msgid "Resolving first-hop physical entry IP (via direct domestic DNS) and live outbound exit IP..."
+msgstr "正在经国内直连 DNS 解析第一跳物理入口 IP 并探测实时公网出口..."
+
+msgid "Failed to inspect entry/exit chain."
+msgstr "入口与出口链路透视获取失败。"
+
+msgid "Router WAN"
+msgstr "路由器 WAN"
+
+msgid "Target Websites"
+msgstr "目标网站"
+
+msgid "First-Hop Entry Server"
+msgstr "第一跳物理入口"
+
+msgid "Direct DNS Resolved"
+msgstr "直连 DNS 解析"
+
+msgid "Direct IP"
+msgstr "直连 IP"
+
+msgid "Entry Node"
+msgstr "入口节点"
+
+msgid "Server Host"
+msgstr "连接地址"
+
+msgid "Entry IP"
+msgstr "入口 IP"
+
+msgid "Entry Region"
+msgstr "入口归属地"
+
+msgid "Entry ASN / ISP"
+msgstr "入口运营商 / ASN"
+
+msgid "Bound Interface"
+msgstr "绑定物理接口"
+
+msgid "Final Public Exit"
+msgstr "最终公网出口"
+
+msgid "Live Tunnel Verified"
+msgstr "隧道实测出口"
+
+msgid "Landing Hop"
+msgstr "落地跳点"
+
+msgid "Public Exit IP"
+msgstr "公网出口 IP"
+
+msgid "Exit Country"
+msgstr "出口国家 / 地区"
+
+msgid "Exit ISP"
+msgstr "出口运营商"
+
+msgid "Topology"
+msgstr "链路架构"
+
+msgid "Trace Entry Route (MTR Snapshot)"
+msgstr "追踪入口路由 (MTR 快照)"
+
+msgid "Copy Summary"
+msgstr "复制摘要"
+
+msgid "Entry Route Trace"
+msgstr "入口路由追踪"
+
+msgid "ICMP Filtered / No Reply"
+msgstr "禁 Ping / 无应答"
+
+msgid "Reached Target"
+msgstr "已达目标入口"
+
+msgid "WAN Gateway"
+msgstr "WAN 网关"
+
+msgid "Private / Modem Hop"
+msgstr "内网 / 光猫跳点"
+
+msgid "ISP / Backbone"
+msgstr "运营商骨干网"
+
+msgid "No active proxy entry server is configured or selected."
+msgstr "当前未配置或未选中任何可用的代理入口服务器。"
+
+msgid "Domestic ISP Reference"
+msgstr "国内运营商基准"
+
+msgid "Invalid trace target hostname or IPv4 address."
+msgstr "追踪目标域名或 IPv4 地址格式无效。"
+
+msgid "Entry route snapshot currently supports IPv4 entry targets (resolved IPv6-only address)."
+msgstr "节点入口路由快照当前仅支持 IPv4 入口地址（该目标仅解析出 IPv6 地址）。"
+
+msgid "Direct DNS failed to resolve target entry hostname"
+msgstr "国内直连 DNS 未能解析目标入口域名"
+
+msgid "Refusing to trace loopback or FakeIP synthetic address"
+msgstr "拒绝追踪本地回环或 FakeIP 虚拟地址"
+
+msgid "Route trace report copied to clipboard"
+msgstr "路由追踪报告已复制到剪贴板"
+
+msgid "Enter a target hostname or IPv4 address in the input box above first."
+msgstr "请先在上方输入框填写要追踪的域名或 IPv4 地址。"
+
+msgid "Tracing physical WAN hops to entry server in parallel (bounded <= 2.5s, bypassing proxy tunnel)..."
+msgstr "正在绕过代理隧道，经物理 WAN 并行探测至节点入口的逐跳路由（耗时严格 <= 2.5 秒）..."
+
+msgid "Entry route trace failed."
+msgstr "节点入口路由追踪执行失败。"
+
+msgid "Reached Entry in"
+msgstr "已达节点入口 · 共"
+
+msgid "Target End-Hop Filters ICMP (Intermediate ISP Path Captured)"
+msgstr "目标入口禁 Ping（已完整捕获前端运营商骨干路径）"
+
+msgid "Main Routing Table"
+msgstr "主路由表默认出口"
+
+msgid "Physical-WAN Entry Route Trace"
+msgstr "物理 WAN 节点入口路由追踪"
+
+msgid "Active Node Entry"
+msgstr "当前节点入口"
+
+msgid "Input Box Target"
+msgstr "输入框目标"
+
+msgid "Copy Report"
+msgstr "复制报告"
+
+msgid "Target"
+msgstr "追踪目标"
+
+msgid "Physical Outbound"
+msgstr "物理出站接口"
+
+msgid "Hop IP"
+msgstr "跳点 IP"
+
+msgid "Segment"
+msgstr "网段性质"
+
+msgid "Running <=4MB / 5s steady-state throughput & 4-sample jitter micro-test..."
+msgstr "正在执行 <=4MB / 5 秒稳态吞吐与 4 样本延迟抖动微测..."
+
+msgid "Steady-state post-handshake throughput (<=4MB / 5s micro-probe)"
+msgstr "剥离首包握手后的稳态吞吐速率（<=4MB / 5 秒微测）"
+
+msgid "4-sample median RTT"
+msgstr "4 样本中位数延迟"
+
+msgid "Jitter"
+msgstr "抖动"
+
+msgid "Outbound node switched · re-verifying IP purity..."
+msgstr "出站节点已切换，正在重新评估出口 IP 纯净度..."
+
+msgid "Outbound node switched · re-probing media & AI unlock..."
+msgstr "出站节点已切换，正在重新检测流媒体与 AI 解锁..."
+
+msgid "Retesting..."
+msgstr "重测中..."
+
+msgid "Click to retest this single service"
+msgstr "点击单独重测该项服务"
+
+msgid "Click to filter connections by this shunt channel"
+msgstr "点击按此分流通道筛选连接"
+
+msgid "Inverted rule"
+msgstr "取反规则"
+
+msgid "Device-scoped"
+msgstr "限定特定设备"
+
+msgid "Port-restricted"
+msgstr "限定特定端口"
+
+msgid "Protocol-restricted"
+msgstr "限定特定协议"
+
+msgid "Cannot append a general destination to a constrained shunt rule"
+msgstr "无法将通用目标直接追加至带交集约束的分流规则"
+
+msgid "Shadowed by higher-priority rule"
+msgstr "已被更高优先级规则提前拦截："
+
+msgid "Pin to Top Priority Instead"
+msgstr "一键提权至顶部固定规则"
+
+msgid "Block LAN Browser Private DoH (Anti-Bypass)"
+msgstr "拦截局域网浏览器私有 DoH（防分流绕过）"
+
+msgid "Reject LAN client browser Secure DNS (DoH/DoT on ports 443/853) with immediate TCP RST and Firefox canary NXDOMAIN so browsers fall back to router UDP 53 FakeIP/shunting without affecting router-own DoH upstreams."
+msgstr "对局域网设备发往公共 DoH/DoT（443/853 端口）的浏览器加密 DNS 请求发送快速 TCP RST 拒绝及 Firefox Canary NXDOMAIN 信号，迫使浏览器无感回退至路由器 UDP 53（FakeIP 与域名分流），完全不影响路由器自身的 DoH 上游解析。"
+
+msgid "Blocked Browser DoH Domains"
+msgstr "浏览器私有 DoH 拦截域名清单"
+
+msgid "Exact or suffix domain list for LAN browser DoH rejection (leave default list or add custom DoH endpoints such as dns.nextdns.io)."
+msgstr "用于拦截局域网浏览器私有 DoH 的域名/后缀清单（保留默认主流提供商清单即可，也可自由增删如 dns.nextdns.io 等自定义端点）。"
+
+msgid "Reject LAN browser private DoH (443/853) with fast TCP RST so browsers immediately fall back to router FakeIP/shunted DNS"
+msgstr "通过快速 TCP RST 拦截局域网浏览器私有 DoH（443/853），让浏览器立即回退走路由器 FakeIP 与分流 DNS"
+
+msgid "Block Browser DoH"
+msgstr "一键拦截浏览器 DoH"
+
+msgid "Enabling..."
+msgstr "正在开启..."
+
+msgid "LAN Browser Private-DoH rejection enabled; router core hot-reloading..."
+msgstr "已开启局域网浏览器私有 DoH 防绕过拦截，核心正在极速热重载..."
+
+msgid "Test & Preview"
+msgstr "预检测试"
+
+msgid "Fetch Network Path"
+msgstr "拉取网络路径"
+
+msgid "Auto (Proxy First, Direct Fallback)"
+msgstr "自动（代理优先，失败自动直连兜底）"
+
+msgid "Direct WAN Only"
+msgstr "仅物理宽带直连拉取"
+
+msgid "Via Current Proxy"
+msgstr "强制通过当前代理拉取"
+
+msgid "Local or private LAN addresses are not permitted for subscription preview."
+msgstr "安全限制：订阅预检不允许访问路由器本机或局域网私有地址。"
+
+msgid "Subscription fetch failed."
+msgstr "订阅拉取失败。"
+
+msgid "Provider returned message:"
+msgstr "机场面板返回提示："
+
+msgid "Fetched HTTP 200, but 0 recognizable proxy nodes were found."
+msgstr "已连接成功（HTTP 200），但未解析出任何可识别的代理节点。"
+
+msgid "Testing subscription fetch & parsing in memory (zero config changes)..."
+msgstr "正在内存中预检拉取并解析订阅（不写入配置、零残留）..."
+
+msgid "Switch to Via-Proxy & Retest"
+msgstr "切换为通过代理拉取并复测"
+
+msgid "Protocols"
+msgstr "协议分布"
+
+msgid "Sample Nodes"
+msgstr "节点样本"
+
+msgid "Auto-detects subscription URLs, one-click client links (clash://, sing-box://, v2rayng://, xray://, sub://), share links, Base64, WireGuard / WARP .conf, Clash YAML, Sing-Box JSON, or Xray JSON, and benchmarks nodes to connect to an optimal low-latency line automatically."
+msgstr "自动识别订阅链接、客户端一键导入链接（clash://、sing-box://、v2rayng://、xray://、sub://）、节点分享链接、Base64、WireGuard / WARP .conf 配置、Clash YAML、Sing-Box JSON 或 Xray JSON，并自动并发测速择优连接低延迟线路。"
+
+msgid "Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, WireGuard / WARP .conf, Clash YAML (with proxy-providers), or Sing-Box JSON."
+msgstr "自动识别订阅链接、客户端一键导入链接（clash://、sing-box://、mihomo://、sub://）、分享链接、Base64、WireGuard / WARP .conf 配置、Clash YAML（含 proxy-providers）或 Sing-Box JSON。"
+
+msgid "Validate with Sing-Box Core"
+msgstr "使用 Sing-Box 内核校验语法"
+
+msgid "Paste a JSON object first."
+msgstr "请先粘贴 JSON 对象内容。"
+
+msgid "Checking with Sing-Box core..."
+msgstr "正在调用 Sing-Box 内核预检语法..."
+
+msgid "JSON schema check passed (Sing-Box binary not installed on host)."
+msgstr "JSON 结构预检通过（当前环境未安装 Sing-Box 二进制程序）。"
+
+msgid "Sing-Box core check passed (0 syntax/schema errors)."
+msgstr "Sing-Box 内核语法与字段校验通过（零错误）。"
+
+msgid "Sing-Box rejected this JSON configuration."
+msgstr "Sing-Box 内核拒绝了该 JSON 配置。"
+
+msgid "Manual / Self-Built Nodes"
+msgstr "自建 / 手动节点"
+
+msgid "Subscriptions & Sub Nodes"
+msgstr "机场订阅与订阅节点"
+
+msgid "Manual Nodes"
+msgstr "自建节点"
+
+msgid "Preserved non-empty local modules for empty archive sections"
+msgstr "已自动保护并保留备份包中为空的本地模块数据"
+
+msgid "Auto-repaired dangling active node"
+msgstr "已自动修复悬空主节点指针"
+
+msgid "Protocol Type Filter"
+msgstr "协议类型过滤"
+
+msgid "Filter subscription nodes by proxy protocol (e.g. keep only modern VLESS / Hysteria2 / TUIC / AnyTLS or exclude legacy SSR / VMess)."
+msgstr "按代理协议类型筛选当前订阅节点（例如仅保留 VLESS / Hysteria2 / TUIC / AnyTLS 等现代协议，或剔除老旧 SSR / VMess）。"
+
+msgid "Keep All Protocols (Default)"
+msgstr "保留全部协议（默认）"
+
+msgid "Whitelist: Keep Only Selected Protocols"
+msgstr "白名单：仅保留所选协议"
+
+msgid "Blacklist: Exclude Selected Protocols"
+msgstr "黑名单：剔除所选协议"
+
+msgid "Selected Protocol Types"
+msgstr "指定协议类型"
+
+msgid "Invalid protocol identifier."
+msgstr "协议类型标识符格式无效。"
+
+msgid "Node Remark Prefix"
+msgstr "节点名称前缀"
+
+msgid "Idempotently prepend a tag (e.g. '[Primary] ' or 'AirportA·') to nodes from this subscription without changing node IDs, breaking pinned shunt rules, or polluting automatic region pools."
+msgstr "为该订阅导入的节点自动幂等添加专属前缀（如“[主力] ”或“机场A·”），不会改变节点固定 ID、不会打断已绑定的分流策略，也不会干扰自动地区选组。"
+
+msgid "JSON Merge Priority Mode"
+msgstr "JSON 合并优先级模式"
+
+msgid "Choose 'Mixin Wins' to override GUI-generated fields, or 'GUI Wins (Default-Fill)' to only supply fallback defaults for fields not set by KWall UI switches."
+msgstr "选择“混入覆盖优先”可强制覆盖界面生成字段；选择“界面开关优先（仅补齐缺省项）”则仅填补界面未设置的底层缺省参数，绝不覆盖界面开关。"
+
+msgid "Mixin Wins (Override GUI Fields - Default)"
+msgstr "混入覆盖优先（覆盖界面同名字段 · 默认）"
+
+msgid "GUI Wins (Fill Missing Defaults Only)"
+msgstr "界面开关优先（仅补齐未设置的缺省字段）"
+
+msgid "Incomplete regex syntax; smoothly matching literal text"
+msgstr "正则表达式尚未闭合，已平滑降级为字面文本匹配"
+
+msgid "Inspect Sing-Box JSON"
+msgstr "检视 Sing-Box JSON"
+
+msgid "Sing-Box JSON"
+msgstr "Sing-Box JSON"
+
+msgid "Inspect Sing-Box Outbound JSON"
+msgstr "检视 Sing-Box 出站 JSON"
+
+msgid "Generating live Sing-Box outbound JSON on demand..."
+msgstr "正在按需实时生成 Sing-Box 出站 JSON..."
+
+msgid "Unable to compile outbound JSON for this node"
+msgstr "无法为当前节点生成出站 JSON"
+
+msgid "Copy Outbound JSON"
+msgstr "复制出站 JSON"
+
+msgid "Copied Sing-Box outbound JSON to clipboard"
+msgstr "已复制 Sing-Box 出站 JSON 到剪贴板"
+
+msgid "When enabled, hot-switching a channel drains only old connections routed through that channel so HTTP/2, QUIC, and WebSocket pools switch immediately without affecting other channels"
+msgstr "开启后，热切换某个通道时仅定向排空经过该通道的旧长连接，使浏览器复用的 HTTP/2、QUIC 与 WebSocket 连接池立即切换到新节点，且不影响其他分流通道"
+
+msgid "Drain Old Conns"
+msgstr "重连旧连接"
+
+msgid "Hide nodes whose recent probe timed out (untested and currently active nodes remain visible)"
+msgstr "隐藏最近一次探测超时的节点（未测速节点与当前使用中节点始终保持可见）"
+
+msgid "Drained %d old conns"
+msgstr "已定向排空 %d 条旧连接"
+
+msgid "Protocol Sniffing (TLS/HTTP/QUIC)"
+msgstr "入站协议嗅探 (TLS/HTTP/QUIC)"
+
+msgid "DNS Hijack & Leak Guard"
+msgstr "DNS 劫持与防泄漏"
+
+msgid "LAN Private DoH Anti-Bypass"
+msgstr "局域网私有 DoH 防绕过"
+
+msgid "System Pre-Guards"
+msgstr "系统前置守卫"
+
+msgid "Custom shunt channels below match top-to-bottom"
+msgstr "下方分流通道按从上到下顺序依次优先匹配"
+
+msgid "LAN Private Direct"
+msgstr "局域网私有网段直连"
+
+msgid "Overseas Local Direct / Default Outbound Fallback"
+msgstr "海外本地直连 / 默认出口兜底"
+
+msgid "Default Outbound Final Fallback"
+msgstr "默认出口最终兜底"
+
+msgid "System Post-Fallback"
+msgstr "系统后置兜底"
+
+msgid "Locate Default Outbound"
+msgstr "定位默认出口"
+
+msgid "Quick-Pick Standard geosite / geoip Identifiers"
+msgstr "常用高频 geosite / geoip 规则集速选（点击一键添加）"
+
+msgid "Filter e.g. openai, steam, telegram..."
+msgstr "筛选如 openai、steam、telegram..."
+
+msgid "Close Filtered"
+msgstr "断开筛选连接"
+
+msgid "Closed %d filtered connections"
+msgstr "已精准断开 %d 条筛选连接"
+
+msgid "Close only connections matching the active filter without affecting other LAN devices"
+msgstr "仅断开匹配当前筛选条件的连接，绝不影响局域网其他设备"
+
+msgid "Scheduled & Background Update Ledger"
+msgstr "定时与后台更新执行台账"
+
+msgid "tmpfs 40-Run Ring · Zero Flash Wear"
+msgstr "内存盘定长 40 条 · 零闪存磨损"
+
+msgid "Clear Ledger"
+msgstr "清空台账"
+
+msgid "Executed At"
+msgstr "执行时间"
+
+msgid "Task & Trigger"
+msgstr "任务与触发方式"
+
+msgid "Duration"
+msgstr "耗时"
+
+msgid "Target & Change Summary"
+msgstr "目标与变更摘要"
+
+msgid "No subscription or ruleset update runs recorded in this boot session yet."
+msgstr "本次开机周期内暂无订阅同步或分流规则集更新执行记录。"
+
+msgid "Scheduled"
+msgstr "定时任务"
+
+msgid "Unchanged"
+msgstr "无变更"
+
+msgid "Partial"
+msgstr "部分异常"
+
+msgid "Update execution ledger cleared"
+msgstr "更新执行台账已清空"
+
+msgid "Reload Zero-Leak Shield"
+msgstr "重载零泄漏护盾"
+
+msgid "Atomically shield proxied traffic in an isolated kernel guard table during full firewall/core reloads (keeping domestic & LAN direct traffic uninterrupted, rejecting QUIC UDP 443/853 for instant TCP fallback, and cushioning TUN table 106 against WAN fallthrough)."
+msgstr "在完整重载防火墙或核心的窗口期内，通过独立内核护盾表原子拦截待代理流量直连外泄（国内与局域网直连流量零中断，QUIC UDP 443/853 毫秒级拒绝并平滑回落 TCP 重传，同时为 TUN 路由表 106 注入防回落黑洞缓冲垫）。"

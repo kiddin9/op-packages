@@ -890,6 +890,7 @@ local function check_ip()
 	if api.check_system_clock_skew then
 		info.clock_skew = api.check_system_clock_skew(true)
 	end
+	info.block_browser_doh = (uci_get("@global[0]", "block_browser_doh") == "1")
 	http_write_json(info)
 end
 
@@ -997,6 +998,50 @@ local function fast_clash_connections_summary()
 		return res
 	end
 	return nil
+end
+
+local function collect_sub_quota_capsules()
+	local has_group_nodes = {}
+	uci_foreach("nodes", function(nd)
+		local g = api.trim(tostring(nd.group or "")):lower()
+		if g ~= "" and g ~= "default" and not tostring(nd.protocol or ""):find("^_") then
+			has_group_nodes[g] = true
+		end
+	end)
+	if not next(has_group_nodes) then return nil end
+
+	local now_ts = os.time() or 0
+	local items = {}
+	uci_foreach("subscribe_list", function(s)
+		local rmk = api.trim(tostring(s.remark or s[".name"] or ""))
+		if rmk == "" or not has_group_nodes[rmk:lower()] then return end
+		local used_pct = tonumber(s.used_pct or "")
+		local rem_tr = api.trim(tostring(s.rem_traffic or ""))
+		local tot_tr = api.trim(tostring(s.total_traffic or ""))
+		local exp_date = api.trim(tostring(s.expired_date or ""))
+		local exp_ts = tonumber(s.expire_ts or "")
+		local days_left = (exp_ts and exp_ts > 0 and now_ts > 0) and math.floor((exp_ts - now_ts) / 86400) or nil
+		local portal = ""
+		if type(s.homepage_url) == "string" and s.homepage_url:lower():match("^https?://") then
+			portal = s.homepage_url
+		elseif type(s.web_page_url) == "string" and s.web_page_url:lower():match("^https?://") then
+			portal = s.web_page_url
+		end
+		if used_pct ~= nil or rem_tr ~= "" or exp_date ~= "" or portal ~= "" then
+			items[#items + 1] = {
+				id = s[".name"],
+				remark = rmk,
+				used_pct = used_pct,
+				rem_traffic = rem_tr,
+				total_traffic = tot_tr,
+				expired_date = exp_date,
+				days_left = days_left,
+				portal_url = portal,
+			}
+		end
+	end)
+	if #items == 0 then return nil end
+	return items
 end
 
 local function collect_sub_quota_alerts()
@@ -1280,6 +1325,8 @@ local function index_status()
 		e.fault_alert = detect_runtime_fault()
 	end
 	e.sub_quota_alerts = collect_sub_quota_alerts()
+	e.sub_quotas = collect_sub_quota_capsules()
+	e.override_bypassed = fs.access(api.TMP_PATH .. "/json_override_bypassed") or false
 	if e.service_running and api.evaluate_active_path_health then
 		e.path_health = api.evaluate_active_path_health()
 	end
@@ -2599,22 +2646,385 @@ local function logbook_action()
 		if type(api.clear_logbook) == "function" then
 			api.clear_logbook()
 		end
-		http_write_json({ ok = true, entries = {}, warn_count = 0, error_count = 0 })
+		local c_led = (type(api.read_cron_ledger) == "function") and api.read_cron_ledger() or {}
+		http_write_json({ ok = true, entries = {}, warn_count = 0, error_count = 0, cron_ledger = c_led })
+		return
+	elseif act == "clear_cron" then
+		if type(api.clear_cron_ledger) == "function" then
+			api.clear_cron_ledger()
+		end
+		local lb0 = (type(api.read_logbook) == "function") and api.read_logbook() or { entries = {}, warn_count = 0, error_count = 0 }
+		http_write_json({
+			ok = true,
+			entries = lb0.entries or {},
+			warn_count = lb0.warn_count or 0,
+			error_count = lb0.error_count or 0,
+			unclean_recent = lb0.unclean_recent or false,
+			cron_ledger = {},
+			server_now = os.time() or 0,
+		})
 		return
 	end
 	local lb = (type(api.read_logbook) == "function") and api.read_logbook() or { entries = {}, warn_count = 0, error_count = 0 }
+	local c_led = (type(api.read_cron_ledger) == "function") and api.read_cron_ledger() or {}
 	http_write_json({
 		ok = true,
 		entries = lb.entries or {},
 		warn_count = lb.warn_count or 0,
 		error_count = lb.error_count or 0,
 		unclean_recent = lb.unclean_recent or false,
+		cron_ledger = c_led,
 		server_now = os.time() or 0,
+	})
+end
+
+
+local function normalize_clean_isp_name(isp_val)
+	if type(isp_val) ~= "string" or isp_val == "" then return "" end
+	for _, pat in ipairs({
+		"[,%.]?%s+[Ii][Nn][Cc]%.?$", "[,%.]?%s+[Ll][Ll][Cc]%.?$", "[,%.]?%s+[Ll][Tt][Dd]%.?$",
+		"[,%.]?%s+[Ll][Ii][Mm][Ii][Tt][Ee][Dd]%.?$", "[,%.]?%s+[Cc][Oo][Rr][Pp][Oo][Rr][Aa][Tt][Ii][Oo][Nn]%.?$",
+		"[,%.]?%s+[Cc][Oo][Rr][Pp]%.?$", "[,%.]?%s+[Gg][Mm][Bb][Hh]%.?$", "[,%.]?%s+[Pp][Tt][Ee]%.?$",
+		"[,%.]?%s+[Pp][Ll][Cc]%.?$", "[,%.]?%s+[Cc][Oo]%.?$"
+	}) do
+		isp_val = isp_val:gsub(pat, "")
+	end
+	return api.trim(isp_val:gsub("[,%.%s]+$", ""))
+end
+
+local function query_direct_ip_geo(target_ip)
+	local clean_ip = api.trim(tostring(target_ip or ""))
+	if clean_ip == "" or not (api.datatypes.ip4addr(clean_ip) or api.datatypes.ip6addr(clean_ip)) then
+		return nil
+	end
+	local url1 = "http://ip-api.com/json/" .. clean_ip .. "?fields=status,country,countryCode,regionName,city,isp,org,as,query"
+	local _, raw1 = api.exec_call_as_direct('/usr/bin/curl --connect-timeout 2 -m 3 -LsA "Mozilla/5.0" -w "\n%{http_code}" ' .. util.shellquote(url1) .. ' 2>/dev/null')
+	raw1 = tostring(raw1 or "")
+	local body1, hc1 = raw1:match("^(.*)\n(%d%d%d)%s*$")
+	if not hc1 then body1, hc1 = raw1, "000" end
+	local info = (hc1 == "200") and (jsonParse(body1 or "") or {}) or {}
+	local cc_raw = (type(info.countryCode) == "string" and info.status ~= "fail") and info.countryCode or nil
+	local api_country = (type(info.country) == "string" and info.country ~= "") and info.country or nil
+	local region_val = (type(info.regionName) == "string") and api.trim(info.regionName) or ""
+	local city_val = (type(info.city) == "string") and api.trim(info.city) or ""
+	local isp_val = (type(info.isp) == "string" and info.isp ~= "") and info.isp or ((type(info.org) == "string") and info.org or "")
+	local asn_val = (type(info.as) == "string") and api.trim(info.as:match("^(AS%d+)") or info.as) or ""
+
+	if not cc_raw then
+		local url2 = "https://ipwho.is/" .. clean_ip
+		local _, raw2 = api.exec_call_as_direct('/usr/bin/curl --connect-timeout 2 -m 3 -LfsA "Mozilla/5.0" ' .. util.shellquote(url2) .. ' 2>/dev/null')
+		local fb = jsonParse(tostring(raw2 or "")) or {}
+		if fb.success ~= false and type(fb.ip) == "string" then
+			cc_raw = (type(fb.country_code) == "string" and fb.country_code ~= "") and fb.country_code or nil
+			api_country = (type(fb.country) == "string" and fb.country ~= "") and fb.country or api_country
+			region_val = (type(fb.region) == "string") and api.trim(fb.region) or region_val
+			city_val = (type(fb.city) == "string") and api.trim(fb.city) or city_val
+			local conn = (type(fb.connection) == "table") and fb.connection or {}
+			isp_val = (type(conn.isp) == "string" and conn.isp ~= "" and conn.isp)
+				or (type(conn.org) == "string" and conn.org ~= "" and conn.org)
+				or isp_val
+			if conn.asn then
+				asn_val = "AS" .. tostring(conn.asn):gsub("^[Aa][Ss]", "")
+			end
+		end
+	end
+
+	local valid_cc = cc_raw and cc_raw:match("^[A-Za-z][A-Za-z0-9_%-]*$") or nil
+	local cc = valid_cc and valid_cc:upper() or ""
+	local flag = (cc ~= "") and cc:lower() or "un"
+	local has_flag = (flag ~= "un") and (fs.access("/www/luci-static/kwall/flags/" .. flag .. ".svg") and true or false) or false
+	return {
+		ip = clean_ip,
+		cc = cc,
+		flag = flag,
+		flag_code = cc,
+		has_flag = has_flag,
+		country = (cc ~= "" and get_country_name(cc)) or api_country or (cc ~= "" and cc or "Unknown"),
+		region = region_val,
+		city = city_val,
+		isp = normalize_clean_isp_name(isp_val),
+		asn = asn_val,
+	}
+end
+
+local function build_sub_group_chain_inheritance()
+	local map = {}
+	uci_foreach("subscribe_list", function(sc)
+		local grmk = api.trim(tostring(sc.remark or "")):lower()
+		local gcp = api.trim(tostring(sc.chain_proxy or ""))
+		if grmk ~= "" and gcp ~= "" then
+			map[grmk] = {
+				chain_proxy = gcp,
+				preproxy_node = api.trim(tostring(sc.preproxy_node or "")),
+				to_node = api.trim(tostring(sc.to_node or "")),
+				outbound_iface = api.trim(tostring(sc.outbound_iface or "")),
+			}
+		end
+	end)
+	return map
+end
+
+local function get_node_with_group_chain(nid, sub_chain_map)
+	if not nid or nid == "" then return nil end
+	local sec = uci_get(nid)
+	if type(sec) ~= "table" or sec[".type"] ~= "nodes" then return nil end
+	local cloned = api.clone(sec)
+	if (not cloned.chain_proxy or cloned.chain_proxy == "") and not (cloned.protocol and tostring(cloned.protocol):find("^_")) then
+		local gkey = api.trim(tostring(cloned.group or "")):lower()
+		local gch = (gkey ~= "" and sub_chain_map) and sub_chain_map[gkey] or nil
+		if gch then
+			if gch.chain_proxy == "warp" then
+				cloned.chain_proxy = "warp"
+			elseif gch.chain_proxy == "1" and gch.preproxy_node ~= "" and gch.preproxy_node ~= nid then
+				local psec = uci_get(gch.preproxy_node)
+				if psec and api.trim(tostring(psec.group or "")):lower() ~= gkey then
+					cloned.chain_proxy = "1"
+					cloned.preproxy_node = gch.preproxy_node
+				end
+			elseif gch.chain_proxy == "2" and gch.to_node ~= "" and gch.to_node ~= nid then
+				local tsec = uci_get(gch.to_node)
+				if tsec and api.trim(tostring(tsec.group or "")):lower() ~= gkey then
+					cloned.chain_proxy = "2"
+					cloned.to_node = gch.to_node
+				end
+			elseif gch.chain_proxy == "3" and gch.outbound_iface ~= "" and (not cloned.iface or cloned.iface == "") then
+				cloned.chain_proxy = "3"
+				cloned.outbound_iface = gch.outbound_iface
+				cloned.iface = gch.outbound_iface
+			end
+		end
+	end
+	return cloned
+end
+
+local function resolve_concrete_node_from_virtual(start_id, fo_active, clash_proxies)
+	local visited = {}
+	local cur = api.trim(tostring(start_id or ""))
+	local via_labels = {}
+	for _ = 1, 32 do
+		if cur == "" or cur == "nil" or cur == "_direct" or cur == "_blackhole" then
+			return nil, cur, via_labels
+		end
+		if visited[cur] then
+			return nil, "cycle", via_labels
+		end
+		visited[cur] = true
+		if cur == "socks_failover" or (fo_active and api.get_cache_var("FAILOVER_TARGET") == "global" and #via_labels == 0) then
+			via_labels[#via_labels + 1] = i18n.translate("Smart Optimal")
+			local fn = (fo_active and (api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")))
+				or select(1, api.resolve_failover_main_node())
+			cur = api.trim(tostring(fn or ""))
+		else
+			local sec = uci_get(cur)
+			if type(sec) ~= "table" then
+				return nil, "missing", via_labels
+			end
+			local proto = tostring(sec.protocol or "")
+			if proto == "_shunt" then
+				via_labels[#via_labels + 1] = i18n.translate("Simple Shunt")
+				if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == cur then
+					via_labels[#via_labels + 1] = i18n.translate("Smart Optimal")
+					cur = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""))
+				else
+					local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+					local eff = (ok_su and simple_util and simple_util.get_effective_default_node)
+						and simple_util.get_effective_default_node(sec)
+						or sec.default_node
+					cur = api.trim(tostring(eff or ""))
+				end
+			elseif proto == "_urltest" then
+				local g_rmk = api.trim(tostring(sec.remarks or cur))
+				via_labels[#via_labels + 1] = g_rmk
+				local picked = ""
+				if type(clash_proxies) == "table" then
+					local p_obj = clash_proxies["urltest-" .. cur] or clash_proxies["fallback-" .. cur] or clash_proxies[cur]
+					local now_tag = type(p_obj) == "table" and tostring(p_obj.now or "") or ""
+					if now_tag ~= "" then
+						local cand_id = now_tag:gsub("^ut%-", ""):match("^([%w_%-]+)")
+						if cand_id and uci_get(cand_id) then
+							picked = cand_id
+						end
+					end
+				end
+				local saw_cycle = false
+				if picked == "" then
+					local ut_list = (sec.node_add_mode == "batch" and api.get_batch_nodes) and api.get_batch_nodes(sec) or sec.urltest_node
+					if type(ut_list) == "table" then
+						for _, cid in ipairs(ut_list) do
+							if cid and cid ~= "" then
+								if visited[cid] then
+									saw_cycle = true
+								elseif uci_get(cid) then
+									picked = cid
+									break
+								end
+							end
+						end
+					end
+				end
+				if picked == "" and saw_cycle then
+					return nil, "cycle", via_labels
+				end
+				cur = picked
+			else
+				return cur, "ok", via_labels
+			end
+		end
+	end
+	return nil, "depth_limit", via_labels
+end
+
+local function format_hop_summary(nid, nsec, role)
+	local proto = api.trim(tostring(nsec.protocol or nsec.type or "")):lower()
+	if proto == "sing-box" then proto = "" end
+	local host = api.trim(tostring(nsec.address or ""))
+	local port = api.trim(tostring(nsec.port or tostring(nsec.hysteria2_hop or ""):match("^(%d+)") or ""))
+	if (host == "" or host == "auto") and (proto == "warp" or proto == "masque") then
+		host = "engage.cloudflareclient.com"
+		if port == "" then port = (proto == "warp") and "2408" or "443" end
+	end
+	return {
+		id = nid,
+		role = role,
+		remarks = api.trim(tostring(nsec.remarks or nid)),
+		protocol = (proto ~= "") and proto:upper() or "PROXY",
+		host = host,
+		port = port,
+		iface = api.trim(tostring(nsec.outbound_iface or nsec.iface or "")),
+	}
+end
+
+local function entry_exit_chain_info()
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local cfg_node = uci_get("@global[0]", "node") or ""
+	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
+
+	local clash_proxies = nil
+	if default_acl_on then
+		local ok_cp, cp_res = clash_api_request("GET", "/proxies")
+		if ok_cp and type(cp_res) == "table" and type(cp_res.proxies) == "table" then
+			clash_proxies = cp_res.proxies
+		end
+	end
+
+	local leaf_id, leaf_status, via_labels = resolve_concrete_node_from_virtual(run_node, fo_active, clash_proxies)
+	local sub_chain_map = build_sub_group_chain_inheritance()
+	local hops = {}
+
+	if leaf_id then
+		local leaf_sec = get_node_with_group_chain(leaf_id, sub_chain_map)
+		if leaf_sec then
+			local cp = tostring(leaf_sec.chain_proxy or "")
+			if cp == "1" and leaf_sec.preproxy_node and leaf_sec.preproxy_node ~= "" and leaf_sec.preproxy_node ~= leaf_id then
+				local pre_concrete = resolve_concrete_node_from_virtual(leaf_sec.preproxy_node, fo_active, clash_proxies)
+				local pre_sec = pre_concrete and get_node_with_group_chain(pre_concrete, sub_chain_map) or nil
+				if pre_sec then
+					hops[#hops + 1] = format_hop_summary(pre_concrete, pre_sec, "entry")
+					hops[#hops + 1] = format_hop_summary(leaf_id, leaf_sec, "landing")
+				else
+					hops[#hops + 1] = format_hop_summary(leaf_id, leaf_sec, "single")
+				end
+			elseif cp == "2" and leaf_sec.to_node and leaf_sec.to_node ~= "" and leaf_sec.to_node ~= leaf_id then
+				local to_concrete = resolve_concrete_node_from_virtual(leaf_sec.to_node, fo_active, clash_proxies)
+				local to_sec = to_concrete and get_node_with_group_chain(to_concrete, sub_chain_map) or nil
+				hops[#hops + 1] = format_hop_summary(leaf_id, leaf_sec, to_sec and "entry" or "single")
+				if to_sec then
+					hops[#hops + 1] = format_hop_summary(to_concrete, to_sec, "landing")
+				end
+			elseif cp == "warp" then
+				hops[#hops + 1] = format_hop_summary(leaf_id, leaf_sec, "entry")
+				hops[#hops + 1] = {
+					id = "_warp_clean_exit",
+					role = "landing",
+					remarks = "Cloudflare WARP " .. i18n.translate("Clean Exit"),
+					protocol = "WARP",
+					host = "engage.cloudflareclient.com",
+					port = "2408",
+					iface = "",
+				}
+			else
+				hops[#hops + 1] = format_hop_summary(leaf_id, leaf_sec, "single")
+			end
+		end
+	end
+
+	local entry_hop = hops[1]
+	local entry_ip = ""
+	local entry_resolved_ips = {}
+	local entry_dns_mode = "literal"
+	if entry_hop and entry_hop.host ~= "" then
+		local eh = entry_hop.host:gsub("^%[([^%]]+)%]$", "%1")
+		if api.datatypes.ip4addr(eh) or api.datatypes.ip6addr(eh) then
+			entry_ip = eh
+			entry_resolved_ips = { eh }
+			entry_dns_mode = "literal"
+		else
+			entry_dns_mode = "direct_dns"
+			local ips = api.resolve_domain(eh)
+			if type(ips) == "table" and #ips > 0 then
+				entry_resolved_ips = ips
+				for _, cand in ipairs(ips) do
+					if api.datatypes.ip4addr(cand) then
+						entry_ip = cand
+						break
+					end
+				end
+				if entry_ip == "" then entry_ip = ips[1] end
+			elseif eh == "engage.cloudflareclient.com" then
+				entry_ip = "162.159.192.1"
+				entry_resolved_ips = { entry_ip }
+			end
+		end
+	end
+
+	local entry_geo = (entry_ip ~= "") and query_direct_ip_geo(entry_ip) or nil
+	local exit_geo = default_acl_on and get_ip_geo_info() or nil
+
+	local arch_mode = "direct"
+	local arch_label = i18n.translate("Direct / Stopped")
+	if #hops > 1 then
+		arch_mode = "chain"
+		arch_label = i18n.translate("Multi-Hop Chain Proxy") .. " (" .. tostring(#hops) .. " " .. i18n.translate("Hops") .. ")"
+	elseif #hops == 1 then
+		if exit_geo and exit_geo.ip and exit_geo.ip ~= "" and entry_ip ~= "" and entry_ip ~= exit_geo.ip then
+			arch_mode = "relay"
+			arch_label = i18n.translate("Dedicated Relay / Entry-Exit Split")
+		else
+			arch_mode = "single"
+			arch_label = i18n.translate("Direct Single-Hop Node")
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		enabled = g_enabled,
+		service_running = default_acl_on,
+		arch_mode = arch_mode,
+		arch_label = arch_label,
+		via_groups = via_labels,
+		leaf_status = leaf_status,
+		hops = hops,
+		entry = {
+			node_id = entry_hop and entry_hop.id or "",
+			remarks = entry_hop and entry_hop.remarks or "",
+			protocol = entry_hop and entry_hop.protocol or "",
+			host = entry_hop and entry_hop.host or "",
+			port = entry_hop and entry_hop.port or "",
+			iface = entry_hop and entry_hop.iface or "",
+			dns_mode = entry_dns_mode,
+			ip = entry_ip,
+			resolved_ips = entry_resolved_ips,
+			geo = entry_geo,
+		},
+		exit = exit_geo,
 	})
 end
 
 M.urltest_runtime_action = urltest_runtime_action
 M.cmdk_context = cmdk_context
 M.logbook_action = logbook_action
+M.entry_exit_chain_info = entry_exit_chain_info
 
 return M

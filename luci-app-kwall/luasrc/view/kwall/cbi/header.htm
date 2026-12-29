@@ -1,7 +1,7 @@
 <%
 local map = self.map
 local api = map.api
-local _pw_ver = pcdata(api.get_version()) .. ".r73"
+local _pw_ver = pcdata(api.get_version()) .. ".r78"
 local _shunt_parent = api.finded_com("sing-box") and "simple_shunt" or "rule"
 local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 -%>
@@ -131,7 +131,32 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 		document.addEventListener("luci-loaded", syncParentTopTab);
 	})();
 
+	window.pwGetStateRev = function() {
+		try {
+			return (window.sessionStorage && sessionStorage.getItem("kwl_state_rev")) || "1";
+		} catch (e) {
+			return "1";
+		}
+	};
+	window.pwBumpStateRev = function() {
+		try {
+			if (!window.sessionStorage) return "1";
+			var cur = parseInt(sessionStorage.getItem("kwl_state_rev") || "1", 10) || 1;
+			var nxt = String(cur + 1);
+			sessionStorage.setItem("kwl_state_rev", nxt);
+			return nxt;
+		} catch (e) {
+			return String(Date.now());
+		}
+	};
+	document.addEventListener("submit", function(ev) {
+		if (ev && ev.target && (ev.target.name === "cbi" || (ev.target.classList && ev.target.classList.contains("cbi-map")))) {
+			window.pwBumpStateRev();
+		}
+	}, true);
+
 	function update_config(cfgid, data, redirect_url) {
+		window.pwBumpStateRev();
 		XHR.get('<%=api.url("update_config")%>', {
 			id: cfgid,
 			data: JSON.stringify(data)

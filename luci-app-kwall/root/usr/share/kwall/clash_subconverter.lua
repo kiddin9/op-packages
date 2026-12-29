@@ -1882,8 +1882,34 @@ local function extract_singbox_sub_dns(data)
 	return nil
 end
 
+function normalize_malformed_sub_url(raw_input)
+	local s = api.trim(tostring(raw_input or ""))
+		:gsub("^\239\187\191", "")
+		:gsub("\226\128\139", "")
+		:gsub("\226\128\140", "")
+		:gsub("\226\128\141", "")
+	s = api.trim(s)
+	if #s >= 2 then
+		local c1, c2 = s:sub(1, 1), s:sub(-1)
+		if (c1 == '"' and c2 == '"') or (c1 == "'" and c2 == "'") or (c1 == "`" and c2 == "`") then
+			s = api.trim(s:sub(2, -2))
+		end
+	end
+	if s:lower():match("^https?://") then
+		local pre_frag, frag = s:match("^([^#]+)(#.*)$")
+		if not pre_frag then pre_frag, frag = s, "" end
+		if not pre_frag:find("?", 1, true) then
+			local prefix, rest = pre_frag:match("^(https?://[^/]+/[^&]*)&([%w_%-]+=.*)$")
+			if prefix and rest then
+				s = prefix .. "?" .. rest .. frag
+			end
+		end
+	end
+	return s
+end
+
 function unwrap_import_url(raw_input)
-	local s = api.trim(tostring(raw_input or "")):gsub("^\239\187\191", "")
+	local s = normalize_malformed_sub_url(raw_input)
 	if s == "" or s:find("[\r\n]") then return nil end
 	local lower = s:lower()
 
@@ -2734,6 +2760,340 @@ function parse_surge_surfboard_conf(raw, push_skip)
 end
 
 
+function unwrap_subscription_payload(raw_text)
+	if type(raw_text) ~= "string" then return "" end
+	local s = api.trim(raw_text:gsub("^\239\187\191", ""))
+	if s == "" then return "" end
+
+	-- 1. Unwrap Markdown fenced code blocks: ```yaml ... ``` / ```json ... ``` / ``` ... ```
+	if s:sub(1, 3) == "```" then
+		local inner = s:match("^```[%w_%-%.]*[ \t]*\r?\n(.-)\r?\n[ \t]*```%s*$")
+			or s:match("^```[ \t]*(.-)[ \t]*```%s*$")
+		if inner and api.trim(inner) ~= "" then
+			s = api.trim(inner:gsub("^\239\187\191", ""))
+		end
+	end
+
+	-- 2. Unwrap whole-string JSON literal or outer quotes (e.g. "\"vmess://...\\nvless://...\"" or "'ss://...'")
+	local q1, q2 = s:sub(1, 1), s:sub(-1)
+	if #s >= 4 and q1 == '"' and q2 == '"' then
+		local ok_qs, dec_qs = pcall(json.parse, s)
+		if ok_qs and type(dec_qs) == "string" and api.trim(dec_qs) ~= "" then
+			s = api.trim(dec_qs:gsub("^\239\187\191", ""))
+		elseif not s:sub(2, -2):find('"', 1, true) then
+			s = api.trim(s:sub(2, -2))
+		end
+	elseif #s >= 4 and q1 == "'" and q2 == "'" and not s:sub(2, -2):find("'", 1, true) then
+		s = api.trim(s:sub(2, -2))
+	end
+
+	-- 3. Unwrap single-envelope JSON API wrappers {"data":"..."} / {"content":"..."} / {"result":"..."}
+	-- STRICT GUARD: never unwrap if classify_json_config_table recognizes Sing-Box/Xray/SIP008 or Clash proxies!
+	if s:sub(1, 1) == "{" then
+		local ok_j, j_tbl = pcall(json.parse, s)
+		if ok_j and type(j_tbl) == "table"
+			and classify_json_config_table(j_tbl) == nil
+			and type(j_tbl.proxies) ~= "table"
+			and type(j_tbl["proxy-providers"]) ~= "table" then
+			for _, wk in ipairs({ "data", "content", "result", "payload", "sub", "subscription" }) do
+				local wv = j_tbl[wk]
+				if type(wv) == "string" then
+					local wt = api.trim(wv:gsub("^\239\187\191", ""))
+					if wt ~= "" and (wt:find("://", 1, true) or wt:find("proxies:", 1, true) or wt:find('"outbounds"', 1, true) or (#wt >= 24 and wt:match("^[A-Za-z0-9%+/=%-_]+$"))) then
+						return wt
+					end
+				elseif type(wv) == "table" and (classify_json_config_table(wv) ~= nil or type(wv.proxies) == "table") then
+					local ok_re, re_str = pcall(json.stringify, wv)
+					if ok_re and type(re_str) == "string" and re_str ~= "" then
+						return re_str
+					end
+				end
+			end
+		end
+	end
+
+	return s
+end
+
+local function _redact_embedded_urls_in_msg(msg)
+	local s = tostring(msg or "")
+	s = s:gsub("(https?://[^/%s\"'<>]+)/[^%s\"'<>]*", "%1/…")
+	return s
+end
+
+function extract_sub_provider_error_msg(body_head)
+	if type(body_head) ~= "string" then return nil end
+	local sample = api.trim(body_head:sub(1, 2048):gsub("^\239\187\191", ""))
+	if sample == "" then return nil end
+	local low = sample:lower()
+	if low:find("<!doctype html", 1, true) or low:find("<html", 1, true) then
+		return nil
+	end
+
+	local extracted = nil
+	if sample:sub(1, 1) == "{" then
+		local ok_j, j_tbl = pcall(json.parse, sample)
+		if ok_j and type(j_tbl) == "table"
+			and classify_json_config_table(j_tbl) == nil
+			and type(j_tbl.proxies) ~= "table"
+			and type(j_tbl["proxy-providers"]) ~= "table" then
+			local is_err_env = (j_tbl.ret == 0 or j_tbl.ret == false or j_tbl.ok == false or j_tbl.success == false)
+				or (tonumber(j_tbl.code) and tonumber(j_tbl.code) >= 400)
+				or (type(j_tbl.status) == "string" and (j_tbl.status:lower() == "error" or j_tbl.status:lower() == "fail" or j_tbl.status:lower() == "failed"))
+				or (j_tbl.error ~= nil)
+			for _, mk in ipairs({ "msg", "message", "error", "err", "detail", "reason", "info" }) do
+				if type(j_tbl[mk]) == "string" and api.trim(j_tbl[mk]) ~= "" then
+					if is_err_env or mk == "error" or mk == "err" or (j_tbl.data == nil and j_tbl.result == nil) then
+						extracted = api.trim(j_tbl[mk])
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if not extracted and not sample:find("://", 1, true) and not sample:find("proxies:", 1, true) and not sample:match("^[A-Za-z0-9%+/=%-_]+$") then
+		local k, v = sample:match("^%s*([Ee][Rr][Rr][Oo][Rr]|[Mm][Ss][Gg]|[Mm][Ee][Ss][Ss][Aa][Gg][Ee])%s*:%s*([^\r\n]+)$")
+		if k and v and api.trim(v) ~= "" then
+			extracted = api.trim(v):gsub('^["\']', ''):gsub('["\']$', '')
+		end
+	end
+
+	if not extracted or extracted == "" then return nil end
+	extracted = extracted:gsub("<[^>]+>", ""):gsub("[%c]+", " ")
+	extracted = api.trim(_redact_embedded_urls_in_msg(extracted))
+	if extracted == "" then return nil end
+	if #extracted > 140 then
+		extracted = extracted:sub(1, 140) .. "…"
+	end
+	return extracted
+end
+
+local AWG_KEY_MAP = {
+	jc = "jc", jmin = "jmin", jmax = "jmax",
+	s1 = "s1", s2 = "s2", s3 = "s3", s4 = "s4",
+	h1 = "h1", h2 = "h2", h3 = "h3", h4 = "h4",
+	i1 = "i1", i2 = "i2", i3 = "i3", i4 = "i4", i5 = "i5",
+}
+
+function detect_wg_quick_format(raw)
+	local s = tostring(raw or "")
+	if s == "" then return false end
+	local low = "\n" .. s:lower() .. "\n"
+	if not low:find("[\r\n]%s*%[interface%]%s*[\r\n]") then return false end
+	if not low:find("[\r\n]%s*%[peer%]%s*[\r\n]") then return false end
+	if not low:find("[\r\n]%s*privatekey%s*=") then return false end
+	if not low:find("[\r\n]%s*publickey%s*=") then return false end
+	return true
+end
+
+local function normalize_wg_reserved_val(raw_res)
+	local v = api.trim(tostring(raw_res or ""))
+	if v == "" then return nil end
+	local inner = v:match("^%[(.-)%]$") or v
+	local nums = {}
+	for n in inner:gmatch("%d+") do
+		local iv = tonumber(n)
+		if iv and iv >= 0 and iv <= 255 then
+			nums[#nums + 1] = tostring(iv)
+		end
+	end
+	if #nums == 3 and inner:match("^[%d%s,]+$") then
+		return table.concat(nums, ",")
+	end
+	if v:match("^[A-Za-z0-9%+/=]+$") and #v <= 12 then
+		return v
+	end
+	return nil
+end
+
+function parse_wg_quick_to_links(raw_text, default_remark, push_skip)
+	local text = tostring(raw_text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+	local docs = {}
+	local cur_doc = nil
+	local cur_sec = ""
+	local pending_comment_name = nil
+	local pending_comment_reserved = nil
+
+	local function flush_doc()
+		if cur_doc and cur_doc.iface and #cur_doc.peers > 0 then
+			docs[#docs + 1] = cur_doc
+		end
+		cur_doc = nil
+	end
+
+	for raw_ln in text:gmatch("[^\n]+") do
+		local ln = api.trim(raw_ln)
+		if ln == "" then
+			-- skip empty
+		elseif ln:sub(1, 1) == "#" or ln:sub(1, 1) == ";" then
+			local cbody = api.trim(ln:sub(2))
+			local cname = cbody:match("^[Nn]ame%s*[:=]%s*(.+)$")
+				or cbody:match("^[Pp]rofile%s*[:=]%s*(.+)$")
+				or cbody:match("^[Rr]emark[s]?%s*[:=]%s*(.+)$")
+			if cname and api.trim(cname) ~= "" then
+				if cur_doc and not cur_doc.name then
+					cur_doc.name = api.trim(cname)
+				else
+					pending_comment_name = api.trim(cname)
+				end
+			end
+			local cres = cbody:match("^[Rr]eserved%s*[:=]%s*(.+)$")
+			if cres then
+				local nres = normalize_wg_reserved_val(cres)
+				if nres then
+					if cur_doc and cur_doc.iface and not cur_doc.iface.reserved then
+						cur_doc.iface.reserved = nres
+					else
+						pending_comment_reserved = nres
+					end
+				end
+			end
+		else
+			local sec_hdr = ln:match("^%[([%w_%-]+)%]$")
+			if sec_hdr then
+				local slow = sec_hdr:lower()
+				if slow == "interface" then
+					flush_doc()
+					cur_doc = {
+						name = pending_comment_name,
+						iface = { addresses = {}, awg = {}, reserved = pending_comment_reserved },
+						peers = {},
+					}
+					pending_comment_name = nil
+					pending_comment_reserved = nil
+					cur_sec = "interface"
+				elseif slow == "peer" then
+					if not cur_doc then
+						cur_doc = { iface = { addresses = {}, awg = {} }, peers = {} }
+					end
+					cur_doc.peers[#cur_doc.peers + 1] = {}
+					cur_sec = "peer"
+				else
+					cur_sec = slow
+				end
+			elseif cur_doc then
+				-- Strip inline trailing comment outside base64 keys (only after whitespace + #/;)
+				local clean_kv = ln:gsub("%s+[#;].*$", "")
+				local k, v = clean_kv:match("^([%w_%-]+)%s*=%s*(.+)$")
+				if k and v then
+					local klow = api.trim(k):lower()
+					local val = api.trim(v):gsub("^['\"](.-)['\"]$", "%1")
+					if cur_sec == "interface" then
+						if klow == "privatekey" then
+							cur_doc.iface.private_key = val
+						elseif klow == "address" then
+							for tok in val:gmatch("[^,%s]+") do
+								local at = api.trim(tok)
+								if at ~= "" then
+									cur_doc.iface.addresses[#cur_doc.iface.addresses + 1] = at
+								end
+							end
+						elseif klow == "mtu" then
+							local mnum = tonumber(val)
+							if mnum and mnum >= 576 and mnum <= 9000 then
+								cur_doc.iface.mtu = tostring(math.floor(mnum))
+							end
+						elseif klow == "reserved" then
+							cur_doc.iface.reserved = normalize_wg_reserved_val(val) or cur_doc.iface.reserved
+						elseif AWG_KEY_MAP[klow] and val ~= "" then
+							cur_doc.iface.awg[AWG_KEY_MAP[klow]] = val
+						end
+					elseif cur_sec == "peer" and #cur_doc.peers > 0 then
+						local peer = cur_doc.peers[#cur_doc.peers]
+						if klow == "publickey" then
+							peer.public_key = val
+						elseif klow == "presharedkey" then
+							peer.preshared_key = val
+						elseif klow == "endpoint" then
+							peer.endpoint = val
+						elseif klow == "persistentkeepalive" then
+							local ka = tonumber(val)
+							if ka and ka > 0 and ka <= 3600 then
+								peer.keepalive = tostring(math.floor(ka))
+							end
+						elseif klow == "reserved" and not cur_doc.iface.reserved then
+							cur_doc.iface.reserved = normalize_wg_reserved_val(val)
+						end
+					end
+				end
+			end
+		end
+	end
+	flush_doc()
+
+	local links = {}
+	local total_peers = 0
+	for _, d in ipairs(docs) do
+		total_peers = total_peers + #d.peers
+	end
+
+	local peer_seq = 0
+	for d_idx, doc in ipairs(docs) do
+		local iface = doc.iface or {}
+		local priv = api.trim(tostring(iface.private_key or ""))
+		for p_idx, peer in ipairs(doc.peers or {}) do
+			peer_seq = peer_seq + 1
+			local pub = api.trim(tostring(peer.public_key or ""))
+			local ep = api.trim(tostring(peer.endpoint or ""))
+			local host, port = nil, nil
+			if ep:sub(1, 1) == "[" then
+				host, port = ep:match("^%[([^%]]+)%]:(%d+)$")
+			else
+				host, port = ep:match("^([^:]+):(%d+)$")
+			end
+			if priv == "" or pub == "" or not host or host == "" or not port then
+				if type(push_skip) == "function" then
+					push_skip(doc.name or ("WG-" .. tostring(peer_seq)), "WireGuard .conf 缺少 PrivateKey / PublicKey / Endpoint:Port")
+				end
+			else
+				local addrs = (#iface.addresses > 0) and table.concat(iface.addresses, ",") or "172.16.0.2/32"
+				local q = {
+					"publicKey=" .. urlencode(pub),
+					"address=" .. urlencode(addrs),
+					"mtu=" .. urlencode(iface.mtu or "1420"),
+				}
+				if peer.preshared_key and peer.preshared_key ~= "" then
+					q[#q + 1] = "presharedKey=" .. urlencode(peer.preshared_key)
+				end
+				if peer.keepalive and peer.keepalive ~= "" then
+					q[#q + 1] = "persistent-keepalive=" .. urlencode(peer.keepalive)
+				end
+				if iface.reserved and iface.reserved ~= "" then
+					q[#q + 1] = "reserved=" .. urlencode(iface.reserved)
+				end
+				local has_awg = false
+				for _ in pairs(iface.awg or {}) do has_awg = true; break end
+				if has_awg then
+					q[#q + 1] = "awg=1"
+					for _, ak in ipairs({ "jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5" }) do
+						if iface.awg[ak] and iface.awg[ak] ~= "" then
+							q[#q + 1] = ak .. "=" .. urlencode(iface.awg[ak])
+						end
+					end
+				end
+				local base_rmk = api.trim(tostring(default_remark or ""))
+				local rmk
+				if base_rmk ~= "" and base_rmk ~= "default" then
+					rmk = (total_peers > 1) and (base_rmk .. "-" .. tostring(peer_seq)) or base_rmk
+				elseif doc.name and doc.name ~= "" then
+					rmk = (#doc.peers > 1) and (doc.name .. "-" .. tostring(p_idx)) or doc.name
+				else
+					local is_warp = host:lower():find("cloudflareclient%.com") or (addrs:find("172%.16%.0%.2", 1, false) ~= nil)
+					local prefix = is_warp and "WARP-" or "WireGuard-"
+					rmk = prefix .. host .. ((total_peers > 1) and ("-" .. tostring(peer_seq)) or "")
+				end
+				local fmt_host = host:find(":", 1, true) and ("[" .. host .. "]") or host
+				links[#links + 1] = string.format(
+					"wireguard://%s@%s:%s?%s#%s",
+					urlencode(priv), fmt_host, tostring(port), table.concat(q, "&"), urlencode(rmk)
+				)
+			end
+		end
+	end
+	return links
+end
+
 function detect_structured_sub_format(raw)
 	local trimmed = api.trim(tostring(raw or ""))
 	local c1 = trimmed:sub(1, 1)
@@ -2747,6 +3107,9 @@ function detect_structured_sub_format(raw)
 			end
 		end
 	end
+	if detect_wg_quick_format(trimmed) then
+		return "WireGuard .conf", "wg_quick_conf", { _raw_wg = trimmed }
+	end
 	if detect_surge_surfboard_format(trimmed) then
 		return "Surge / Surfboard", "surge_conf", { _raw_surge = trimmed }
 	end
@@ -2756,6 +3119,7 @@ end
 function parseClashNode(raw, remark, auto_dns, fetch_fn)
 	if not raw then return "" end
 	domain_redir = {}
+	raw = unwrap_subscription_payload(raw)
 	local trimmed = api.trim(raw)
 	local json_kind = nil
 	local data = nil
@@ -2831,6 +3195,10 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 				}
 			end
 		end
+	elseif json_kind == "wg_quick_conf" then
+		api.log('    - 检测到标准 WireGuard / WARP .conf 配置文件，正在进行无损转换 ...')
+		local wg_links = parse_wg_quick_to_links(data._raw_wg, remark, push_skip)
+		return table.concat(wg_links, "\n"), {}, skipped
 	elseif json_kind == "surge_conf" then
 		api.log('    - 检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
 		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
@@ -3244,10 +3612,12 @@ function classify_sub_download_failure(curl_rc, http_code, body_head, access_mod
 			tip = "请登录机场官网重新复制最新订阅链接并替换。",
 		}
 	elseif hc == 401 or hc == 403 then
+		local pmsg = extract_sub_provider_error_msg(body_head)
 		return {
 			stage = 2, code = "HTTP_" .. tostring(hc), may_pass = false,
-			title = "订阅令牌被拒绝或套餐已过期 (HTTP " .. tostring(hc) .. ")",
-			why = "机场服务器拒绝了此次拉取（常见于套餐到期、流量耗尽或被重置订阅 Token / WAF 拦截）。",
+			provider_msg = pmsg,
+			title = pmsg and ("机场拒绝拉取 (HTTP " .. tostring(hc) .. ")：" .. pmsg) or ("订阅令牌被拒绝或套餐已过期 (HTTP " .. tostring(hc) .. ")"),
+			why = pmsg and ("机场面板明确返回原因：「" .. pmsg .. "」。") or "机场服务器拒绝了此次拉取（常见于套餐到期、流量耗尽或被重置订阅 Token / WAF 拦截）。",
 			tip = "请检查机场套餐状态或在官网重置并更新订阅链接。",
 		}
 	elseif hc == 429 then
@@ -3315,6 +3685,16 @@ function classify_sub_download_failure(curl_rc, http_code, body_head, access_mod
 			tip = "请检查路由器 WAN 联网状态及订阅端口号。",
 		}
 	elseif hc == 200 then
+		local pmsg = extract_sub_provider_error_msg(body_head)
+		if pmsg then
+			return {
+				stage = 2, code = "PROVIDER_MSG", may_pass = false,
+				provider_msg = pmsg,
+				title = "机场面板返回提示：" .. pmsg,
+				why = "订阅接口返回 HTTP 200，但正文为机场业务报错而非节点列表：「" .. pmsg .. "」。",
+				tip = "请根据上述机场提示检查套餐到期时间、剩余流量、IP 限制或重置订阅链接。",
+			}
+		end
 		return {
 			stage = 2, code = "EMPTY_NODES", may_pass = false,
 			title = "订阅下载成功但未解析出任何可用节点",

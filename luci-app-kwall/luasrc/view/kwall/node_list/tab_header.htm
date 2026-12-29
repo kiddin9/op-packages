@@ -141,18 +141,65 @@ local sub_count = tonumber(self.sub_count) or 0
 		});
 	}
 
+	var PW_OV_SWR_KEY = "kwl_swr_node_ov";
+	var PW_OV_SWR_TTL_MS = 45000;
+
+	function pwReadNodeOvSwr() {
+		try {
+			if (!window.sessionStorage) return null;
+			var raw = sessionStorage.getItem(PW_OV_SWR_KEY);
+			if (!raw) return null;
+			var obj = JSON.parse(raw);
+			var curRev = (typeof window.pwGetStateRev === "function") ? window.pwGetStateRev() : "1";
+			if (!obj || obj.rev !== curRev || !obj.data || (Date.now() - (obj.ts || 0)) > PW_OV_SWR_TTL_MS) {
+				return null;
+			}
+			return obj.data;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function pwWriteNodeOvSwr(data) {
+		try {
+			if (!window.sessionStorage || !data || !data.ok) return;
+			var curRev = (typeof window.pwGetStateRev === "function") ? window.pwGetStateRev() : "1";
+			sessionStorage.setItem(PW_OV_SWR_KEY, JSON.stringify({
+				rev: curRev,
+				ts: Date.now(),
+				data: data
+			}));
+		} catch (e) {}
+	}
+
 	window.pwLoadNodeOverview = function(force) {
 		if (pwOvLoaded && !force) return;
 		var box = document.getElementById("pw_nm_overview_body");
 		if (!box) return;
-		if (force) {
+		var swrPainted = false;
+		if (!force && !pwOvLoaded) {
+			var cachedOv = pwReadNodeOvSwr();
+			if (cachedOv) {
+				swrPainted = true;
+				pwApplyNodeOverviewPayload(box, cachedOv);
+			}
+		}
+		if (force && !swrPainted) {
 			box.innerHTML = '<div style="padding:10px 0;opacity:0.72;font-size:13px;"><%:Loading subscription health & regional pool matrix...%></div>';
 		}
 		XHR.get('<%=api.url("node_overview_data")%>', null, function(x, data) {
 			if (!x || x.status !== 200 || !data || !data.ok) {
-				box.innerHTML = '<div class="pw-text-danger"><%:Failed to load node overview data.%></div>';
+				if (!swrPainted) {
+					box.innerHTML = '<div class="pw-text-danger"><%:Failed to load node overview data.%></div>';
+				}
 				return;
 			}
+			pwWriteNodeOvSwr(data);
+			pwApplyNodeOverviewPayload(box, data);
+		});
+	};
+
+	function pwApplyNodeOverviewPayload(box, data) {
 			pwOvLoaded = true;
 			window._pwNodeOverviewMeta = {
 				delays: data.delays_cache || {},
@@ -375,8 +422,8 @@ local sub_count = tonumber(self.sub_count) or 0
 			box.innerHTML = html;
 			var sb = document.getElementById('pw_nm_sub_badge'); if (sb) sb.textContent = String(subs.length);
 			var nb = document.getElementById('pw_nm_node_badge'); if (nb && typeof data.total_nodes === 'number') nb.textContent = String(data.total_nodes);
-		});
-	};
+	}
+
 
 	window.pwRepairDanglingRefs = function(btn) {
 		if (btn && btn.disabled) return;
@@ -392,7 +439,7 @@ local sub_count = tonumber(self.sub_count) or 0
 				if (btn) btn.disabled = false;
 				if (res && res.ok) {
 					if (window.pwToast) window.pwToast('✓ <%:Repaired dangling node references%>: ' + (res.repaired || 0), 'ok');
-					window.pwLoadNodeOverview(true);
+					if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); window.pwLoadNodeOverview(true);
 				}
 			})
 			.catch(function() { if (btn) btn.disabled = false; });
@@ -421,7 +468,7 @@ local sub_count = tonumber(self.sub_count) or 0
 					msg = "✓ " + "<%:Verified %d AI candidate node(s): all exits are clean supported regions.%>".replace("%d", res.checked_count || 0);
 					if (window.pwToast) window.pwToast(msg, "ok");
 				}
-				window.pwLoadNodeOverview(true);
+				if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); window.pwLoadNodeOverview(true);
 			})
 			.catch(function() {
 				if (window.pwToast) window.pwToast("<%:Network Error%>", "err");
@@ -676,7 +723,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						if (typeof window.pwWatchManualSubProgress === "function") {
 							window.pwWatchManualSubProgress();
 						} else {
-							setTimeout(function() { window.pwLoadNodeOverview(true); }, 3500);
+							setTimeout(function() { if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); window.pwLoadNodeOverview(true); }, 3500);
 						}
 					}
 				})
@@ -709,7 +756,7 @@ local sub_count = tonumber(self.sub_count) or 0
 					if (typeof window.pwWatchManualSubProgress === "function") {
 						window.pwWatchManualSubProgress();
 					} else {
-						setTimeout(function() { window.pwLoadNodeOverview(true); }, 3500);
+						setTimeout(function() { if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); window.pwLoadNodeOverview(true); }, 3500);
 					}
 				}
 			})
@@ -774,8 +821,24 @@ local sub_count = tonumber(self.sub_count) or 0
 				<input id="pw_sd_sub_remark" type="text" class="cbi-input-text" placeholder="<%:e.g. Main Airport (leave blank to auto-extract)%>" />
 			</div>
 			<div class="pw-sd-field">
-				<label for="pw_sd_sub_url"><%:Subscribe URL%></label>
+				<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px;">
+					<label for="pw_sd_sub_url" style="margin:0 !important;"><%:Subscribe URL%></label>
+					<button type="button" class="btn cbi-button cbi-button-action" id="pw_sd_sub_test_btn" style="margin:0 !important;padding:1px 9px;font-size:11.5px;" onclick="window.pwPreviewSubDrawerUrl(null, this)">🔍 <%:Test & Preview%></button>
+				</div>
 				<textarea id="pw_sd_sub_url" class="cbi-input-textarea" rows="3" placeholder="https://example.com/api/v1/client/subscribe?token=... (<%:supports clash:// & sing-box:// links%>)"></textarea>
+				<div id="pw_sd_sub_preview_box" style="display:none;margin-top:7px;padding:8px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.24);background:rgba(127,127,127,0.05);font-size:12px;line-height:1.45;"></div>
+			</div>
+			<div class="pw-sd-field">
+				<label for="pw_sd_sub_access_mode"><%:Fetch Network Path%></label>
+				<select id="pw_sd_sub_access_mode" class="cbi-input-select">
+					<option value=""><%:Auto (Proxy First, Direct Fallback)%></option>
+					<option value="direct"><%:Direct WAN Only%></option>
+					<option value="proxy"><%:Via Current Proxy%></option>
+				</select>
+			</div>
+			<div class="pw-sd-field">
+				<label for="pw_sd_sub_homepage"><%:Provider Portal / Official Website%></label>
+				<input id="pw_sd_sub_homepage" type="text" class="cbi-input-text" placeholder="https://panel.example.com" />
 			</div>
 			<div class="pw-sd-grid2">
 				<div class="pw-sd-field">
@@ -874,6 +937,11 @@ local sub_count = tonumber(self.sub_count) or 0
 		document.getElementById("pw_sd_sub_title").textContent = isNew ? "<%:Add Subscription%>" : ("<%:Edit Subscription%> · " + ((sub && sub.remark) || sid));
 		document.getElementById("pw_sd_sub_remark").value = sub ? (sub.remark || "") : "";
 		document.getElementById("pw_sd_sub_url").value = sub ? (sub.url || "") : "";
+		var amSel = document.getElementById("pw_sd_sub_access_mode");
+		if (amSel) amSel.value = (sub && (sub.access_mode === "direct" || sub.access_mode === "proxy")) ? sub.access_mode : "";
+		var pBox = document.getElementById("pw_sd_sub_preview_box");
+		if (pBox) { pBox.style.display = "none"; pBox.innerHTML = ""; }
+		document.getElementById("pw_sd_sub_homepage").value = sub ? (sub.homepage_url || sub.web_page_url || "") : "";
 		document.getElementById("pw_sd_sub_week").value = sub ? (sub.update_week_mode || "") : "7";
 		document.getElementById("pw_sd_sub_time").value = sub ? (sub.update_time_mode || "04:30") : "04:30";
 		document.getElementById("pw_sd_sub_iv").value = sub ? (sub.update_interval_mode || "12") : "12";
@@ -914,11 +982,77 @@ local sub_count = tonumber(self.sub_count) or 0
 		if (m) m.classList.remove("is-open");
 	};
 
+	window.pwPreviewSubDrawerUrl = function(forceMode, btn) {
+		var uEl = document.getElementById("pw_sd_sub_url");
+		var amEl = document.getElementById("pw_sd_sub_access_mode");
+		var box = document.getElementById("pw_sd_sub_preview_box");
+		var tBtn = btn || document.getElementById("pw_sd_sub_test_btn");
+		if (!uEl || !box) return;
+		var rawUrl = uEl.value.trim();
+		if (!rawUrl) {
+			box.style.display = "block";
+			box.innerHTML = '<span style="color:#d97706;font-weight:600;">⚠ <%:Subscribe URL cannot be empty.%></span>';
+			uEl.focus();
+			return;
+		}
+		if (forceMode === "proxy" && amEl) {
+			amEl.value = "proxy";
+		}
+		var useMode = forceMode || (amEl ? amEl.value : "");
+		if (tBtn) tBtn.disabled = true;
+		box.style.display = "block";
+		box.innerHTML = '<span style="opacity:0.78;">⏳ <%:Testing subscription fetch & parsing in memory (zero config changes)...%></span>';
+		var fd = new FormData();
+		fd.append("url", rawUrl);
+		fd.append("access_mode", useMode);
+		fetch('<%=api.url("preview_subscribe_url")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) {
+					var msg = (res && res.message) || "<%:Subscription fetch failed.%>";
+					var adv = (res && res.advice) ? ('<div style="opacity:0.82;margin-top:3px;">💡 ' + pwOvEsc(res.advice) + '</div>') : '';
+					var proxyBtn = (res && res.suggest_proxy)
+						? ('<div style="margin-top:6px;"><button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:1px 9px;font-size:11.5px;" onclick="window.pwPreviewSubDrawerUrl(\'proxy\', this)">⚡ <%:Switch to Via-Proxy & Retest%></button></div>')
+						: '';
+					box.innerHTML = '<div style="color:#c5221f;font-weight:600;">✕ ' + pwOvEsc(msg) + '</div>' + adv + proxyBtn;
+					return;
+				}
+				if (res.normalized_url && res.normalized_url !== rawUrl) {
+					uEl.value = res.normalized_url;
+				}
+				var rInp = document.getElementById("pw_sd_sub_remark");
+				if (rInp && !rInp.value.trim() && res.suggested_name) {
+					rInp.value = res.suggested_name;
+				}
+				var pills = [
+					'<span class="pw-pill pw-pill-green">✓ ' + (res.count || 0) + ' <%:Nodes%></span>',
+					'<span class="pw-pill pw-pill-blue">' + pwOvEsc(res.format || "URI") + '</span>'
+				];
+				if (res.quota_summary) {
+					pills.push('<span class="pw-pill pw-pill-slate">📊 ' + pwOvEsc(res.quota_summary) + '</span>');
+				}
+				var protoTxt = (Array.isArray(res.protocols) && res.protocols.length)
+					? ('<div style="margin-top:5px;opacity:0.88;"><b><%:Protocols%>:</b> ' + pwOvEsc(res.protocols.join(" · ")) + '</div>')
+					: '';
+				var sampleTxt = (Array.isArray(res.samples) && res.samples.length)
+					? ('<div style="margin-top:3px;opacity:0.78;word-break:break-all;"><b><%:Sample Nodes%>:</b> ' + pwOvEsc(res.samples.join(" / ")) + '</div>')
+					: '';
+				box.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">' + pills.join(" ") + '</div>' + protoTxt + sampleTxt;
+			})
+			.catch(function() {
+				box.innerHTML = '<span style="color:#c5221f;font-weight:600;">✕ <%:Network Error%></span>';
+			})
+			.finally(function() { if (tBtn) tBtn.disabled = false; });
+	};
+
 	window.pwSaveSubDrawer = function(fetchNow, btn) {
 		var fd = new FormData();
 		fd.append("id", document.getElementById("pw_sd_sub_id").value);
 		fd.append("remark", document.getElementById("pw_sd_sub_remark").value.trim());
 		fd.append("url", document.getElementById("pw_sd_sub_url").value.trim());
+		var amEl = document.getElementById("pw_sd_sub_access_mode");
+		if (amEl) fd.append("access_mode", amEl.value);
+		fd.append("homepage_url", document.getElementById("pw_sd_sub_homepage").value.trim());
 		fd.append("update_week_mode", document.getElementById("pw_sd_sub_week").value);
 		fd.append("update_time_mode", document.getElementById("pw_sd_sub_time").value.trim());
 		fd.append("update_interval_mode", document.getElementById("pw_sd_sub_iv").value);
@@ -956,6 +1090,11 @@ local sub_count = tonumber(self.sub_count) or 0
 					if (window._pwOvSubsCache[i].id === res.id) {
 						window._pwOvSubsCache[i].remark = res.remark;
 						window._pwOvSubsCache[i].url = res.url;
+						var savedAmEl = document.getElementById("pw_sd_sub_access_mode");
+						if (savedAmEl) window._pwOvSubsCache[i].access_mode = savedAmEl.value;
+						var hpv = document.getElementById("pw_sd_sub_homepage").value.trim();
+						window._pwOvSubsCache[i].homepage_url = hpv;
+						if (hpv) window._pwOvSubsCache[i].web_page_url = hpv;
 						window._pwOvSubsCache[i].update_week_mode = savedWeek;
 						window._pwOvSubsCache[i].update_time_mode = savedTime;
 						window._pwOvSubsCache[i].update_interval_mode = savedIv;
@@ -983,7 +1122,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						filter_keep_list: savedKeep
 					});
 				}
-				window.pwLoadNodeOverview(true);
+				if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); window.pwLoadNodeOverview(true);
 				if (window._pwNodeListLoaded && typeof window.pwRefreshNodeListInPlace === "function") {
 					window.pwRefreshNodeListInPlace();
 				}
@@ -1024,7 +1163,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						.then(function(res) {
 							if (res && res.ok) {
 								if (window.pwToast) window.pwToast("<%:Subscription deleted.%>", "ok");
-								window.pwLoadNodeOverview(true);
+								if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev(); window.pwLoadNodeOverview(true);
 								if (window._pwNodeListLoaded && typeof window.pwRefreshNodeListInPlace === "function") {
 									window.pwRefreshNodeListInPlace();
 								}

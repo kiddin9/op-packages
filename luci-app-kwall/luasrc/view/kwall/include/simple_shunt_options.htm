@@ -11,6 +11,8 @@ local copy_rule_url = self.copy_rule_url or ""
 local extedit_base = self.extedit_base or api.url("simple_shunt_rules")
 local from_query = self.from_query or "from=simple_shunt"
 local is_active_shunt = self.is_active_shunt and true or false
+local block_browser_doh = self.block_browser_doh and true or false
+local is_returnhome = self.is_returnhome and true or false
 local drawer_node_opts = self.drawer_node_opts or {}
 -%>
 <style>
@@ -27,6 +29,23 @@ local drawer_node_opts = self.drawer_node_opts or {}
 
 #cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td {
 	vertical-align: middle;
+}
+.pw-shunt-sys-anchor {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 12px;
+	padding: 7px 12px;
+	margin: 6px 0;
+	border-radius: 7px;
+	border: 1px dashed var(--pw-sub-border, rgba(127, 127, 127, 0.30));
+	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.045));
+	font-size: 12px;
+	line-height: 1.45;
+}
+.pw-shunt-sys-anchor.is-post {
+	margin-top: 8px;
 }
 #cbi-<%=config%>-<%=section_type%>.pw-fakedns-off th.cbi-section-table-cell[data-field="fakedns"],
 #cbi-<%=config%>-<%=section_type%>.pw-fakedns-off .cbi-section-table-titles > .th:nth-last-child(2).pw-fakedns-col,
@@ -214,6 +233,65 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		flex: 1 1 calc(100% - 6rem);
 	}
 }
+
+.pw-row-gap-slot {
+	display: none;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > td:nth-child(2),
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-name="remarks"] {
+		position: relative;
+		overflow: visible !important;
+	}
+	.pw-row-gap-slot {
+		display: block;
+		position: absolute;
+		top: -11px;
+		left: 6px;
+		height: 22px;
+		z-index: 8;
+		pointer-events: none;
+	}
+	.pw-row-insert-btn {
+		pointer-events: auto;
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		height: 20px;
+		padding: 0 8px !important;
+		border-radius: 999px !important;
+		font-size: 11px !important;
+		font-weight: 600 !important;
+		line-height: 1 !important;
+		white-space: nowrap;
+		cursor: pointer;
+		border: 1px dashed rgba(59, 130, 246, 0.45) !important;
+		background: var(--pw-card-bg, #ffffff) !important;
+		color: var(--pw-probed-accent, #2563eb) !important;
+		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+		opacity: 0;
+		transform: translateY(2px) scale(0.96);
+		transition: opacity 0.14s ease, transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+	}
+	html[data-darkmode="true"] .pw-row-insert-btn,
+	html[data-pw-dark="1"] .pw-row-insert-btn {
+		background: #1e242e !important;
+		color: #60a5fa !important;
+		border-color: rgba(96, 165, 250, 0.45) !important;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+	}
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row:hover .pw-row-insert-btn {
+		opacity: 0.72;
+		transform: translateY(0) scale(1);
+	}
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row .pw-row-insert-btn:hover,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row .pw-row-insert-btn:focus-visible {
+		opacity: 1 !important;
+		border-style: solid !important;
+		border-color: var(--pw-probed-accent, #2563eb) !important;
+		transform: translateY(0) scale(1.02);
+	}
+}
 </style>
 
 <div id="pw_shunt_drawer_mask" class="pw-drawer-mask" onclick="if(event.target===this)pwCloseShuntDrawer()">
@@ -256,6 +334,10 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				<label id="pw_dr_top_wrap" style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
 					<input id="pw_dr_place_top" type="checkbox" /> <span><%:Place at Top Priority%></span>
 				</label>
+				<span id="pw_dr_insert_slot_pill" class="pw-pill pw-pill-blue" style="display:none;align-items:center;gap:5px;font-size:11.5px;padding:2px 8px;">
+					<span id="pw_dr_insert_slot_txt"></span>
+					<button type="button" class="pw-bare-btn" style="cursor:pointer;font-weight:700;opacity:0.8;padding:0 2px;" title="<%:Clear insertion slot%>" onclick="window.pwClearDrawerInsertSlot()">×</button>
+				</span>
 				<a id="pw_dr_full_link" href="#" style="margin-left:auto;font-size:12px;text-decoration:underline;display:none;"><%:Advanced Full Page (Preproxy / Fallbacks)%> →</a>
 			</div>
 
@@ -394,6 +476,8 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		let drCurrentId = "";
 		let drCurrentRev = "";
+		let drInsertBeforeId = "";
+		let drInsertBeforeName = "";
 		let drCatalog = [];
 		let drSelectedRs = new Set();
 		let drLanDevices = [];
@@ -554,11 +638,40 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			}
 		};
 
-		window.pwOpenShuntDrawer = function(rid, focusDevice) {
+		function syncDrawerInsertSlotUi() {
+			const topWrap = document.getElementById("pw_dr_top_wrap");
+			const slotPill = document.getElementById("pw_dr_insert_slot_pill");
+			const slotTxt = document.getElementById("pw_dr_insert_slot_txt");
+			if (drCurrentId) {
+				if (topWrap) topWrap.style.display = "none";
+				if (slotPill) slotPill.style.display = "none";
+				return;
+			}
+			if (drInsertBeforeId) {
+				if (topWrap) topWrap.style.display = "none";
+				document.getElementById("pw_dr_place_top").checked = false;
+				if (slotTxt) slotTxt.textContent = "📍 <%:Insert above%>: 「" + (drInsertBeforeName || drInsertBeforeId) + "」";
+				if (slotPill) slotPill.style.display = "inline-flex";
+			} else {
+				if (slotPill) slotPill.style.display = "none";
+				if (topWrap) topWrap.style.display = "inline-flex";
+			}
+		}
+
+		window.pwClearDrawerInsertSlot = function() {
+			drInsertBeforeId = "";
+			drInsertBeforeName = "";
+			document.getElementById("pw_dr_place_top").checked = true;
+			syncDrawerInsertSlotUi();
+		};
+
+		window.pwOpenShuntDrawer = function(rid, focusDevice, opts) {
 			const mask = document.getElementById("pw_shunt_drawer_mask");
 			if (!mask) return;
 			syncDrawerThemeSurface();
 			drCurrentId = (rid && rid !== "__new__") ? rid : "";
+			drInsertBeforeId = (!drCurrentId && opts && opts.insertBeforeId) ? String(opts.insertBeforeId) : "";
+			drInsertBeforeName = (!drCurrentId && opts && opts.insertBeforeName) ? String(opts.insertBeforeName) : "";
 			mask.classList.add("is-open");
 
 			document.getElementById("pw_dr_title").textContent = drCurrentId
@@ -570,9 +683,8 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 			const delBtn = document.getElementById("pw_dr_del_btn");
 			if (delBtn) delBtn.style.display = drCurrentId ? "" : "none";
-			const topWrap = document.getElementById("pw_dr_top_wrap");
-			if (topWrap) topWrap.style.display = drCurrentId ? "none" : "inline-flex";
-			document.getElementById("pw_dr_place_top").checked = !drCurrentId;
+			document.getElementById("pw_dr_place_top").checked = (!drCurrentId && !drInsertBeforeId);
+			syncDrawerInsertSlotUi();
 			const rsSearchInp = document.getElementById("pw_dr_rs_search");
 			if (rsSearchInp) rsSearchInp.value = "";
 			const dLintBox = document.getElementById("pw_dr_domains_lint");
@@ -783,6 +895,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				invert: document.getElementById("pw_dr_invert").checked ? "1" : "0",
 				warp_exit: document.getElementById("pw_dr_warp_exit")?.checked ? "1" : "0",
 				place_top: document.getElementById("pw_dr_place_top").checked,
+				insert_before_rid: drCurrentId ? "" : drInsertBeforeId,
 				rule_sets: Array.from(drSelectedRs),
 				rule_set_urls: document.getElementById("pw_dr_rs_urls").value || "",
 				domains: document.getElementById("pw_dr_domains").value || "",
@@ -1086,6 +1199,24 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				if (!row.id) return;
 				const sid = row.id.replace("cbi-<%=config%>-", "");
 				if (!sid) return;
+				const rmkCell = row.querySelector('.td[data-name="remarks"], td.cbi-value-field:nth-child(2)');
+				if (rmkCell && !rmkCell.querySelector(".pw-row-gap-slot")) {
+					const metaRmk = (RULE_SHADOW_META[sid] && RULE_SHADOW_META[sid].remarks) || sid;
+					const slot = document.createElement("div");
+					slot.className = "pw-row-gap-slot";
+					const insBtn = document.createElement("button");
+					insBtn.type = "button";
+					insBtn.className = "pw-bare-btn pw-row-insert-btn";
+					insBtn.textContent = "+ <%:Insert rule here%>";
+					insBtn.title = "<%:Insert above%>: " + metaRmk;
+					insBtn.addEventListener("click", function(ev) {
+						ev.preventDefault();
+						ev.stopPropagation();
+						window.pwOpenShuntDrawer("__new__", false, { insertBeforeId: sid, insertBeforeName: metaRmk });
+					});
+					slot.appendChild(insBtn);
+					rmkCell.insertBefore(slot, rmkCell.firstChild);
+				}
 				const editBtn = row.querySelector(".cbi-section-actions .cbi-button-edit, td.cbi-section-actions input.cbi-button-edit");
 				const rmBtn = row.querySelector(".cbi-section-actions .cbi-button-remove");
 				const anchor = editBtn || rmBtn;
@@ -1309,10 +1440,53 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			}
 		};
 
+		function ensureSystemGuardAnchors(secEl, isFakeOn) {
+			if (!secEl) return;
+			const tableEl = secEl.querySelector("table.cbi-section-table");
+			if (!tableEl || !tableEl.parentNode) return;
+			let preBar = secEl.querySelector(".pw-shunt-sys-anchor.is-pre");
+			if (!preBar) {
+				preBar = document.createElement("div");
+				preBar.className = "pw-shunt-sys-anchor is-pre";
+				tableEl.parentNode.insertBefore(preBar, tableEl);
+			}
+			const hasDohGuard = <%=block_browser_doh and "true" or "false"%>;
+			const isRhMode = <%=is_returnhome and "true" or "false"%>;
+			let preGuards = '<span class="pw-pill pw-pill-slate" style="font-size:11px;">① <%:Protocol Sniffing (TLS/HTTP/QUIC)%></span>'
+				+ ' <span style="opacity:0.55;">➔</span> <span class="pw-pill pw-pill-slate" style="font-size:11px;">② <%:DNS Hijack & Leak Guard%></span>';
+			if (hasDohGuard) {
+				preGuards += ' <span style="opacity:0.55;">➔</span> <span class="pw-pill pw-pill-blue" style="font-size:11px;">③ <%:LAN Private DoH Anti-Bypass%></span>';
+			}
+			if (isFakeOn) {
+				preGuards += ' <span class="pw-pill pw-pill-amber" style="font-size:11px;">⚡ FakeIP</span>';
+			}
+			preBar.innerHTML = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;">'
+				+ '<b>🛡 <%:System Pre-Guards%>:</b> ' + preGuards + '</div>'
+				+ '<span style="font-size:11.5px;opacity:0.78;">⬇ <%:Custom shunt channels below match top-to-bottom%></span>';
+
+			let postBar = secEl.querySelector(".pw-shunt-sys-anchor.is-post");
+			if (!postBar) {
+				postBar = document.createElement("div");
+				postBar.className = "pw-shunt-sys-anchor is-post";
+				if (tableEl.nextSibling) {
+					tableEl.parentNode.insertBefore(postBar, tableEl.nextSibling);
+				} else {
+					tableEl.parentNode.appendChild(postBar);
+				}
+			}
+			const postFlow = isRhMode
+				? '<%:LAN Private Direct%> ➔ <%:Overseas Local Direct / Default Outbound Fallback%>'
+				: '<%:LAN Private Direct%> ➔ <%:Default Outbound Final Fallback%>';
+			postBar.innerHTML = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+				+ '<b>⚓ <%:System Post-Fallback%>:</b> <span style="opacity:0.86;">' + postFlow + '</span></div>'
+				+ '<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="font-size:11px;cursor:pointer;" onclick="if(window.pwScrollToDefaultOutbound)window.pwScrollToDefaultOutbound()">↑ <%:Locate Default Outbound%></button>';
+		}
+
 		function refreshAllSimple() {
 			const isFakeOn = syncSimpleHeaderDepends();
 			const tbl = document.getElementById("cbi-<%=config%>-<%=section_type%>");
 			if (!tbl) return;
+			ensureSystemGuardAnchors(tbl, isFakeOn);
 			injectRuleActionButtons(tbl);
 			tagFakeDnsColumn(tbl);
 			tbl.classList.toggle("pw-fakedns-off", !isFakeOn);

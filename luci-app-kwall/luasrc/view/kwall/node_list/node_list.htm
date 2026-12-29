@@ -66,9 +66,9 @@ end
 <% if need_sort then -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
 <% end -%>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r73"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r78"></script>
 <script src="<%=resource%>/view/<%=appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r73"></script>
+<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r78"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */
@@ -231,6 +231,9 @@ html[data-pw-dark="1"] ._now_use_bg .pw-node-name {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	min-width: 66px;
+	box-sizing: border-box;
+	text-align: center;
 	padding: 2px 8px;
 	border-radius: 999px;
 	font-size: 12px;
@@ -743,7 +746,8 @@ tr.pw-row-hidden {
 		color: var(--pw-accent, #2563eb);
 		animation: pwSpin360 0.85s linear infinite;
 	}
-	#node_list tr.pw-focus-pulse {
+	#node_list trtable.pw-drag-locked .drag-handle { opacity: 0.26 !important; cursor: not-allowed !important; }
+	.pw-focus-pulse {
 		animation: pwLocatePulseRing 1.3s ease-out 1;
 	}
 	.pw-nl-view-seg {
@@ -1449,6 +1453,13 @@ tr.pw-row-hidden {
 				onClick: function() { window.pwOpenNodeShareModal(nid); }
 			});
 		}
+		if (String(proto) !== "_shunt") {
+			items.push({
+				icon: "{ }",
+				label: "<%:Inspect Sing-Box JSON%>",
+				onClick: function() { window.pwOpenNodeJsonModal(nid); }
+			});
+		}
 		if (!isVirtual) {
 			items.push({
 				icon: "🎮",
@@ -1501,16 +1512,23 @@ tr.pw-row-hidden {
 		}
 		oldPill.style.fontSize = "10.5px";
 		oldPill.style.opacity = isCached ? "0.68" : "1";
+		oldPill.style.fontVariantNumeric = "tabular-nums";
 		if (srec.busy) {
 			oldPill.className = "pw-pill pw-pill-slate pw-speed-pill";
 			oldPill.style.opacity = "1";
 			oldPill.textContent = "↓ ...";
-			oldPill.title = "<%:Running 2MB / 5s on-demand throughput micro-test...%>";
+			oldPill.title = "<%:Running <=4MB / 5s steady-state throughput & 4-sample jitter micro-test...%>";
 		} else if (srec.ok && srec.mbps_str) {
 			var cls = srec.tier === "green" ? "pw-pill-green" : (srec.tier === "amber" ? "pw-pill-amber" : "pw-pill-red");
 			oldPill.className = "pw-pill " + cls + " pw-speed-pill";
-			oldPill.textContent = "↓ " + srec.mbps_str + " Mbps";
-			oldPill.title = "<%:Measured post-handshake throughput (2MB micro-probe)%>" + (isCached ? " · <%:Cached%>" : "");
+			var hasJit = (typeof srec.jitter_ms === "number" && srec.jitter_ms >= 0);
+			var hasMed = (typeof srec.median_ms === "number" && srec.median_ms > 0);
+			oldPill.textContent = "↓ " + srec.mbps_str + " Mbps" + (hasJit ? (" · ±" + srec.jitter_ms + "ms") : "");
+			var tipLines = ["<%:Steady-state post-handshake throughput (<=4MB / 5s micro-probe)%>" + (isCached ? " · <%:Cached%>" : "")];
+			if (hasMed || hasJit) {
+				tipLines.push("<%:4-sample median RTT%>: " + (hasMed ? (srec.median_ms + " ms") : "--") + (hasJit ? (" · <%:Jitter%>: ±" + srec.jitter_ms + " ms") : ""));
+			}
+			oldPill.title = tipLines.join("\n");
 		} else {
 			oldPill.className = "pw-pill pw-pill-red pw-speed-pill";
 			oldPill.textContent = "↓ ✕";
@@ -1518,8 +1536,10 @@ tr.pw-row-hidden {
 		}
 	};
 
+	var _inFlightSpeedMap = {};
 	window.pwProbeNodeSpeedMicro = function(nid, triggerBtn) {
-		if (!nid) return;
+		if (!nid || _inFlightSpeedMap[nid]) return;
+		_inFlightSpeedMap[nid] = true;
 		window._pwNodeOverviewMeta = window._pwNodeOverviewMeta || { delays: {}, detects: {}, udps: {}, speeds: {}, security: {}, loc: {}, locked: {}, unlocks: {} };
 		window._pwNodeOverviewMeta.speeds = window._pwNodeOverviewMeta.speeds || {};
 		var row = document.getElementById("cbi-<%=appname%>-" + nid);
@@ -1534,7 +1554,10 @@ tr.pw-row-hidden {
 				var rEl = document.getElementById("cbi-<%=appname%>-" + nid);
 				if (rEl) window.pwRenderRowSpeedBadge(rEl, res, false);
 				if (res && res.ok) {
-					pwShowNodeToast("🚀 " + res.mbps_str + " Mbps", false);
+					var jitSuffix = (typeof res.median_ms === "number" && res.median_ms > 0)
+						? (" · " + res.median_ms + "ms" + (typeof res.jitter_ms === "number" ? (" ±" + res.jitter_ms + "ms") : ""))
+						: ((typeof res.jitter_ms === "number") ? (" · ±" + res.jitter_ms + "ms") : "");
+					pwShowNodeToast("🚀 " + res.mbps_str + " Mbps" + jitSuffix, false);
 				} else {
 					pwShowNodeToast("⚠ " + ((res && res.error) || "<%:Throughput test timed out or blocked%>"), true);
 				}
@@ -1544,6 +1567,7 @@ tr.pw-row-hidden {
 				if (rEl) window.pwRenderRowSpeedBadge(rEl, { ok: false }, false);
 			})
 			.finally(function() {
+				delete _inFlightSpeedMap[nid];
 				if (triggerBtn) triggerBtn.disabled = false;
 			});
 	};
@@ -1851,11 +1875,17 @@ tr.pw-row-hidden {
 		});
 	};
 
+	var _inFlightUrlTestCbs = {};
 	function urltest_node(cbi_id, dom, onDone) {
-		if (dom.dataset.busy == "1" || !cbi_id) {
+		if (!cbi_id || !dom) {
 			if (typeof onDone === "function") onDone();
 			return;
 		}
+		if (_inFlightUrlTestCbs[cbi_id]) {
+			if (typeof onDone === "function") _inFlightUrlTestCbs[cbi_id].push(onDone);
+			return;
+		}
+		_inFlightUrlTestCbs[cbi_id] = (typeof onDone === "function") ? [onDone] : [];
 		dom.dataset.busy = "1";
 		dom.title = "<%:HTTP request latency, for reference only%>";
 		pwSetLatencyPill(dom, "<%:Check...%>", "");
@@ -1894,7 +1924,11 @@ tr.pw-row-hidden {
 				pwSetLatencyPill(dom, text, state);
 				dom.style.opacity = "";
 				dom.dataset.busy = "0";
-				if (typeof onDone === "function") onDone();
+				var cbs = _inFlightUrlTestCbs[cbi_id] || [];
+				delete _inFlightUrlTestCbs[cbi_id];
+				for (var ci = 0; ci < cbs.length; ci++) {
+					try { cbs[ci](); } catch (e) {}
+				}
 			}
 		);
 	}
@@ -2099,8 +2133,9 @@ tr.pw-row-hidden {
 		} catch (e) {}
 	}
 
+	var _inFlightPingCbs = {};
 	function ping_node(cbi_id, dom, type, onDone) {
-		if (!dom || dom.dataset.busy == "1" || !cbi_id) {
+		if (!dom || !cbi_id) {
 			if (typeof onDone === "function") onDone();
 			return;
 		}
@@ -2109,10 +2144,16 @@ tr.pw-row-hidden {
 			var uDom = trRow && trRow.querySelector("td.pw-urltest a.pw-lat-link");
 			return urltest_node(cbi_id, uDom || dom, onDone);
 		}
+		var inflightKey = String(type || "tcping") + ":" + cbi_id;
+		if (_inFlightPingCbs[inflightKey]) {
+			if (typeof onDone === "function") _inFlightPingCbs[inflightKey].push(onDone);
+			return;
+		}
 		const full = get_address_full(cbi_id);
 		const nObj = window._pwNodeByIdMap && window._pwNodeByIdMap[cbi_id];
 		const hasNodeRef = !!(nObj && (nObj.address || nObj.protocol === "warp" || nObj.protocol === "masque"));
 		if ((type == "icmp" && full.address != "") || (type == "tcping" && ((full.address != "" && full.port != "") || hasNodeRef))) {
+			_inFlightPingCbs[inflightKey] = (typeof onDone === "function") ? [onDone] : [];
 			dom.dataset.busy = "1";
 			dom.style.opacity = "";
 			pwSetLatencyPill(dom, "<%:Check...%>", "");
@@ -2172,7 +2213,11 @@ tr.pw-row-hidden {
 					}
 					pwSetLatencyPill(dom, text, state);
 					dom.dataset.busy = "0";
-					if (typeof onDone === "function") onDone();
+					var cbs = _inFlightPingCbs[inflightKey] || [];
+					delete _inFlightPingCbs[inflightKey];
+					for (var ci = 0; ci < cbs.length; ci++) {
+						try { cbs[ci](); } catch (e) {}
+					}
 				}
 			);
 		} else {
@@ -2438,7 +2483,9 @@ tr.pw-row-hidden {
 			fallbackOnBody: true,
 			forceFallback: false,
 			swapThreshold: 0.65,
+			disabled: !!table._pwDragLocked,
 			onEnd: function (evt) {
+				if (table._pwDragLocked) return;
 				set_order(group);
 			}
 		};
@@ -3257,8 +3304,15 @@ tr.pw-row-hidden {
 	<span data-k="favOnlyHint"><%:Show only ★ starred favorite nodes in this group%></span>
 	<span data-k="hideTmo"><%:Hide Timeout%></span>
 	<span data-k="hideTmoHint"><%:Hide nodes whose Ping / TCPing / URL Test timed out%></span>
+	<span data-k="viewSort"><%:Delay Preview%></span>
+	<span data-k="viewSortHint"><%:Preview nodes sorted by latency without modifying saved router order%></span>
+	<span data-k="locateActive"><%:Locate Active%></span>
+	<span data-k="locateActiveHint"><%:Jump to the currently active or selected node across groups%></span>
+	<span data-k="dragLockedHint"><%:Drag reorder is locked while filter or preview sort is active%></span>
+	<span data-k="dragNormalHint"><%:Drag to reorder%></span>
 	<span data-k="regexHint"><%:Regex filter (.*): case-insensitive regular expression%></span>
 	<span data-k="regexInvalid"><%:Invalid regular expression%></span>
+	<span data-k="regexFallback"><%:Incomplete regex syntax; smoothly matching literal text%></span>
 	<span data-k="reset"><%:Reset%></span>
 	<span data-k="resetHint"><%:Show all rows%></span>
 	<span data-k="filterHint"><%:The filter only hides rows on this page and changes nothing on the router. Select all skips hidden rows.%></span>
@@ -4078,7 +4132,7 @@ tr.pw-row-hidden {
 				<div class="pw-cbi-fullwidth-inner">
 					<textarea id="nodes_link" class="cbi-input-textarea" rows="7" oninput="add_link_div.schedulePreview()" placeholder="https://example.com/sub?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?...#HK-01 (<%:or drag & drop Clash YAML / Sing-Box JSON%>)"></textarea>
 					<div id="pw_omni_preview_bar" style="display:none;margin-top:7px;padding:6px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12px;"></div>
-					<div class="cbi-value-description" style="margin-top:6px;"><%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON.%></div>
+					<div class="cbi-value-description" style="margin-top:6px;"><%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, WireGuard / WARP .conf, Clash YAML (with proxy-providers), or Sing-Box JSON.%></div>
 				</div>
 			</div>
 			<div class="cbi-value" id="pw_omni_sub_remark_row" style="display:none;">
@@ -4257,10 +4311,28 @@ tr.pw-row-hidden {
 			<div style="display:inline-flex;flex-wrap:wrap;gap:6px;">
 				<a id="pw_nqd_full_link" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;text-decoration:none;" href="#"><%:Full Protocol Settings%> →</a>
 				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;" onclick="if(window._pwCurrentNqdId)window.pwOpenNodeShareModal(window._pwCurrentNqdId);">📱 <%:Share / QR%></button>
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;" onclick="if(window._pwCurrentNqdId)window.pwOpenNodeJsonModal(window._pwCurrentNqdId);">{ } <%:Sing-Box JSON%></button>
 			</div>
 			<div style="display:inline-flex;gap:8px;">
 				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="window.pwCloseNodeQuickDrawer()"><%:Cancel%></button>
 				<button type="button" class="btn cbi-button cbi-button-save" style="margin:0 !important;" onclick="window.pwSaveNodeQuickDrawer(this)"><%:Save%></button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<div id="pw_node_json_modal_mask" class="pw-modal-mask" onclick="if(event.target===this)window.pwCloseNodeJsonModal();">
+	<div class="cbi-section pw-modal-card" style="width:min(560px, 100%);">
+		<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px 4px 16px;">
+			<h3 id="pw_njson_title" style="margin:0 !important;padding:0 !important;font-size:15px;"><%:Inspect Sing-Box Outbound JSON%></h3>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;" onclick="window.pwCloseNodeJsonModal()">✕</button>
+		</div>
+		<div class="cbi-section-node pw-pad-node" style="display:flex;flex-direction:column;gap:9px;padding-top:8px;">
+			<div id="pw_njson_meta" style="font-size:12px;opacity:0.82;"></div>
+			<textarea id="pw_njson_box" class="cbi-input-textarea" readonly="readonly" rows="14" wrap="off" style="width:100% !important;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.48;margin:0;"></textarea>
+			<div class="pw-modal-footer" style="margin-top:2px;">
+				<button type="button" class="btn cbi-button cbi-button-neutral" onclick="window.pwCloseNodeJsonModal()"><%:Close%></button>
+				<button type="button" id="pw_njson_copy_btn" class="btn cbi-button cbi-button-apply" onclick="window.pwCopyNodeJsonModal()"><%:Copy Outbound JSON%></button>
 			</div>
 		</div>
 	</div>
@@ -4288,6 +4360,55 @@ tr.pw-row-hidden {
 
 <script type="text/javascript">
 	//<![CDATA[
+	window.pwCloseNodeJsonModal = function() {
+		var m = document.getElementById("pw_node_json_modal_mask");
+		if (m) m.classList.remove("is-open");
+	};
+
+	window.pwOpenNodeJsonModal = function(nid) {
+		if (!nid) return;
+		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		var obj = window._pwNodeByIdMap && window._pwNodeByIdMap[nid];
+		var mask = document.getElementById("pw_node_json_modal_mask");
+		var ttl = document.getElementById("pw_njson_title");
+		var meta = document.getElementById("pw_njson_meta");
+		var box = document.getElementById("pw_njson_box");
+		if (!mask || !box) return;
+		var label = (obj && (obj.remarks || obj.remark)) || nid;
+		if (ttl) ttl.textContent = "<%:Inspect Sing-Box Outbound JSON%> · " + label;
+		if (meta) meta.textContent = "⏳ <%:Generating live Sing-Box outbound JSON on demand...%>";
+		box.value = "";
+		mask.classList.add("is-open");
+		var fd = new FormData();
+		fd.append("id", nid);
+		fetch('<%=api.url("preview_node_outbound")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok && res.json) {
+					box.value = res.json;
+					var advTxt = (res.chain_advisory && res.chain_advisory.summary) ? (" · " + res.chain_advisory.summary) : "";
+					if (meta) meta.textContent = "✓ Sing-Box Outbound / Endpoint JSON" + advTxt;
+				} else {
+					box.value = (res && res.message) ? String(res.message) : "<%:Incomplete node parameters for outbound generation.%>";
+					if (meta) meta.textContent = "⚠ <%:Unable to compile outbound JSON for this node%>";
+				}
+			})
+			.catch(function() {
+				box.value = "<%:Network Error%>";
+				if (meta) meta.textContent = "✕ <%:Network Error%>";
+			});
+	};
+
+	window.pwCopyNodeJsonModal = function() {
+		var box = document.getElementById("pw_njson_box");
+		if (!box || !box.value) return;
+		if (window.pwCopyTextFallback) {
+			window.pwCopyTextFallback(box.value, function(ok) {
+				if (ok && window.pwToast) window.pwToast("✓ <%:Copied Sing-Box outbound JSON to clipboard%>", "ok");
+			});
+		}
+	};
+
 	window.pwCloseNodeShareModal = function() {
 		var m = document.getElementById("pw_node_share_modal_mask");
 		if (m) m.classList.remove("is-open");
