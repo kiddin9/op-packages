@@ -6,15 +6,18 @@ local core_label = has_singbox and "Sing-Box" or translate("Node")
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
-<% local _pw_ver = pcdata(api.get_version()) .. ".r65" -%>
+<% local _pw_ver = pcdata(api.get_version()) .. ".r67" -%>
 <script type="text/javascript">
 	window.KW_GSEARCH_I18N = {
 		btn: "<%:Search Settings%>",
 		btn_tip: "<%:Quickly search & jump to any KWall setting (Ctrl+K or /)%>",
 		title: "<%:Global Settings Quick Jump%>",
-		placeholder: "<%:Search any feature or keyword (e.g. FakeDNS, TUN, QUIC, Side-Router, AdGuard, Fragment, QR)...%>",
+		placeholder: "<%:Search any setting or keyword (e.g. FakeDNS, TUN, QUIC, AdGuard, WARP, QR)...%>",
 		nav_hint: "<%:Navigate · Enter to jump & auto-expand · Esc to close%>",
-		empty: "<%:No matching settings found. Try keywords like DNS, TUN, QUIC, or Shunt.%>"
+		empty: "<%:No matching settings found. Try keywords like DNS, TUN, QUIC, or Shunt.%>",
+		draft_found: "<%:Unsaved edit draft found in current session%>",
+		draft_restore: "<%:Restore Draft%>",
+		draft_discard: "<%:Discard%>"
 	};
 </script>
 <link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css?v=<%=_pw_ver%>" />
@@ -217,12 +220,20 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.26));
 		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.045));
 		overflow-y: auto;
-		overflow-x: auto;
-		white-space: pre;
+		overflow-x: hidden;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		word-break: break-word;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 12.5px;
 		line-height: 1.56;
 		user-select: text;
+	}
+	#log_textarea.pw-log-viewer.is-nowrap {
+		overflow-x: auto;
+		white-space: pre;
+		overflow-wrap: normal;
+		word-break: normal;
 	}
 	.pw-log-ln {
 		padding: 1px 6px;
@@ -772,6 +783,13 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 					<button type="button" id="pw_log_freeze_pill" class="pw-bare-btn pw-pill pw-pill-amber" style="display:none;cursor:pointer;" onclick="pwResumeFrozenLog()">⏸ <%:Selection Paused%></button>
 					<span class="pw-log-path" id="pw_log_path_txt">/tmp/log/kwall.log</span>
 					<span class="pw-ver-chip" id="pw_log_lines_badge">0</span>
+					<span class="pw-inline-check">
+						<span class="cbi-checkbox">
+							<input class="cbi-input-checkbox" type="checkbox" id="pw_log_wrap_chk" checked="checked" onchange="var t=document.getElementById('log_textarea');if(t)t.classList.toggle('is-nowrap',!this.checked);" />
+							<label for="pw_log_wrap_chk"></label>
+						</span>
+						<label for="pw_log_wrap_chk"><%:Auto Wrap%></label>
+					</span>
 					<span class="pw-inline-check">
 						<span class="cbi-checkbox">
 							<input class="cbi-input-checkbox" type="checkbox" id="pw_autoscroll_chk" checked="checked" />
@@ -2514,6 +2532,15 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		} else if (pwConnVerdictFilter === "direct") {
 			rows = rows.filter(function(r) { return r.verdict === "direct"; });
 		}
+		if (pwConnRegionFilter && pwConnRegionFilter !== "all") {
+			rows = rows.filter(function(r) {
+				var rg = r.dst_region || "";
+				if (pwConnRegionFilter === "Global") {
+					return rg !== "" && rg !== "CN" && rg !== "LAN";
+				}
+				return rg === pwConnRegionFilter;
+			});
+		}
 		if (pwFacetDeviceIp) {
 			rows = rows.filter(function(r) { return (r.src_ip || "") === pwFacetDeviceIp; });
 		}
@@ -2755,6 +2782,9 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		tbody.innerHTML = html;
 	}
 
+	var pwConnInFlight = false;
+	var pwConnInFlightTs = 0;
+
 	function pwFetchConnections() {
 		if (pwCurLogType !== "conns" || document.visibilityState === "hidden" || pwConnActionHover) return;
 		if (pwConnPaused) {
@@ -2781,8 +2811,13 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			}
 			return;
 		}
+		var nowMs = Date.now();
+		if (pwConnInFlight && (nowMs - pwConnInFlightTs) < 8000) return;
+		pwConnInFlight = true;
+		pwConnInFlightTs = nowMs;
 		var reqParams = pwCaptureDirectOn ? { capture_hb: "1" } : null;
 		XHR.get('<%=api.url("connections_data")%>', reqParams, function(x, data) {
+			pwConnInFlight = false;
 			if (!x || x.status !== 200 || !data || pwCurLogType !== "conns") return;
 			pwConnBackend = data.backend || "clash_api";
 			pwConnCache = Array.isArray(data.connections) ? data.connections : [];
@@ -2793,6 +2828,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			pwCanCaptureDirect = !!data.can_capture_direct;
 			pwCaptureDirectOn = !!data.capture_direct;
 			pwSyncCaptureDirectUI();
+			pwUpdateRegionFilterBar(pwConnCache);
 			pwUpdateSessionRouteBreakdown(pwConnCache, pwConnBackend);
 			var cntEl = document.getElementById("pw_conn_cnt_pill");
 			var dlEl = document.getElementById("pw_conn_dl_pill");

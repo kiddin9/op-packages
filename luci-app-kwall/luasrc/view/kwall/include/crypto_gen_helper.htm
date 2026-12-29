@@ -302,19 +302,22 @@ local cg_i18n = {
 			});
 		}
 
-		// 7. Server WireGuard Private Key -> auto-fill paired Server Public Key + copy banner
-		var sWgPriv = findFieldBySuffix("singbox_wireguard_private_key");
-		if (sWgPriv) {
-			attachGenerator(sWgPriv, {
-				kind: "wg_keypair",
-				label: T.gen_pair,
-				onPaired: function(res, wrap) {
-					var sPub = findFieldBySuffix("singbox_wireguard_public_key");
-					if (sPub && res.public_key) setFieldValue(sPub, res.public_key);
-					if (res.public_key) showPairedBox(wrap, T.paired_wg_pub, res.public_key, false);
-				}
-			});
-		}
+		// 7. Server / User WireGuard Private Key -> auto-fill paired Public Key + copy banner
+		["singbox_wireguard_private_key", "wireguard_private_key"].forEach(function(sfx) {
+			var sWgPriv = findFieldBySuffix(sfx);
+			if (sWgPriv) {
+				attachGenerator(sWgPriv, {
+					kind: "wg_keypair",
+					label: T.gen_pair,
+					onPaired: function(res, wrap) {
+						var pubSfx = (sfx === "wireguard_private_key") ? "wireguard_public_key" : "singbox_wireguard_public_key";
+						var sPub = findFieldBySuffix(pubSfx);
+						if (sPub && res.public_key) setFieldValue(sPub, res.public_key);
+						if (res.public_key) showPairedBox(wrap, T.paired_wg_pub, res.public_key, false);
+					}
+				});
+			}
+		});
 
 		// 8. WireGuard Pre-Shared Key
 		["singbox_wireguard_preSharedKey", "wireguard_pre_shared_key"].forEach(function(sfx) {

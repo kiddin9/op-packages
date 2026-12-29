@@ -4,7 +4,7 @@ local api = map.api
 local appname = map.config
 local section_tag = api.is_js_luci() and "div" or "fieldset"
 local raw_tab = tostring(self.init_tab or "list")
-local init_tab = (raw_tab == "overview" or raw_tab == "subscribe") and "overview" or ((raw_tab == "prefs") and "prefs" or "list")
+local init_tab = (raw_tab == "overview" or raw_tab == "subscribe" or raw_tab == "prefs") and "overview" or "list"
 local node_count = tonumber(self.node_count) or 0
 local sub_count = tonumber(self.sub_count) or 0
 -%>
@@ -498,6 +498,10 @@ local sub_count = tonumber(self.sub_count) or 0
 				window.pwEnsureNodeListLoaded(targetGroup);
 			}
 		}
+		if (typeof window.pwEvaluatePureActionTab === "function") {
+			setTimeout(window.pwEvaluatePureActionTab, 10);
+		}
+		try { window.dispatchEvent(new Event("resize")); } catch (e) {}
 		return false;
 	};
 

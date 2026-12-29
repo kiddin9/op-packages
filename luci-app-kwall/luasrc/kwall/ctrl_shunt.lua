@@ -439,7 +439,9 @@ local function sync_runtime_singbox_selector_default(selector_tag, desired_tag)
 	if updated then
 		local serialized = api.json_stringify(parsed, 1)
 		if serialized and serialized ~= "" then
-			fs.writefile(cfg_path, serialized)
+			local tmp_cfg = cfg_path .. ".tmp." .. tostring(nixio.getpid and nixio.getpid() or os.time())
+			fs.writefile(tmp_cfg, serialized)
+			os.rename(tmp_cfg, cfg_path)
 		end
 	end
 	return updated
@@ -468,6 +470,8 @@ end
 local function live_switch_outbound()
 	pcall(api.remove, api.TMP_PATH .. "/unlock_cache.json")
 	local scope = api.trim(http.formvalue("scope") or "global")
+	if scope == "default" then scope = "shunt_default"
+	elseif scope == "rule" then scope = "shunt_rule" end
 	local target = api.trim(http.formvalue("target") or "")
 	local rule_id = api.trim(http.formvalue("rule_id") or "")
 
@@ -1009,15 +1013,7 @@ end
 
 local function local_bypass_save()
 	local raw = api.trim(http.formvalue("svcs") or "")
-	local clean, seen = {}, {}
-	if raw ~= "" and raw ~= "none" then
-		for tok in raw:gmatch("[^%s,;]+") do
-			if #tok <= 32 and tok:match("^[A-Za-z0-9_.%-]+$") and tok ~= "kwall" and tok ~= "none" and not seen[tok] then
-				seen[tok] = true
-				clean[#clean + 1] = tok
-			end
-		end
-	end
+	local clean = (raw == "" or raw == "none") and {} or api.get_effective_local_bypass_svcs(raw)
 	local store_val = (#clean == 0) and "none" or table.concat(clean, " ")
 	uci_set("@global[0]", "local_bypass_svcs", store_val)
 	local rem = persist_uci_without_procd_reload()
@@ -2175,58 +2171,60 @@ local function shunt_dryrun()
 		use_block = takeover or (uci_get("@global[0]", "use_block_list") ~= "0"),
 	}))
 
-	-- 2) Device-scoped shunt rules (when a LAN source device is selected)
+	-- 2) Request network/port & WebRTC STUN guard (UDP 3478/5349 ahead of device/direct rules)
 	local req_net = api.trim(http.formvalue("network") or "tcp"):lower()
 	if req_net ~= "udp" then req_net = "tcp" end
 	local req_port = tonumber(http.formvalue("port")) or 443
 	if req_port < 1 or req_port > 65535 then req_port = 443 end
 	local sniff_proto = (req_net == "udp" and req_port == 443 and "quic")
 		or (req_port == 53 and "dns")
-		or (req_net == "udp" and (req_port == 3478 or req_port == 19302) and "stun")
+		or (req_net == "udp" and (req_port == 3478 or req_port == 5349 or req_port == 19302) and "stun")
 		or (req_net == "tcp" and req_port == 443 and "tls")
 		or (req_net == "tcp" and req_port == 80 and "http") or ""
-	if req_net == "udp" and req_port == 443 then
-		local udp_drop = tostring(uci_get("@global_singbox[0]", "udp_proxy_drop_ports") or uci_get("@global_forwarding[0]", "udp_proxy_drop_ports") or "")
-		if udp_drop:find("443", 1, true) or snode.block_quic == "1" then
-			http_write_json({
-				ok = true,
-				target = clean_target,
-				network = req_net,
-				port = req_port,
-				sniff_protocol = "QUIC",
-				stage = 1,
-				matched_rule_id = "",
-				matched_rule = "🛡 " .. i18n.translate("QUIC Anti-Censorship Reject (UDP 443 -> HTTPS TCP Fallback)"),
-				matched_detail = "UDP:443 (Sniff: QUIC)",
-				verdict = "block",
-				outbound = i18n.translate("Reject UDP 443 (Browser Auto-Fallbacks to TCP 443)"),
-				outbound_chain = { "UDP:443 (QUIC)", i18n.translate("Reject -> Force TCP/TLS") },
-			})
-			return
-		end
+	local udp_drop = tostring(uci_get("@global_singbox[0]", "udp_proxy_drop_ports") or uci_get("@global_forwarding[0]", "udp_proxy_drop_ports") or "")
+	local quic_drop_enabled = (udp_drop:find("443", 1, true) ~= nil) or (snode.block_quic == "1")
+
+	if matched_rule == "" and not is_rh and req_net == "udp" and (req_port == 3478 or req_port == 5349)
+		and uci_get("@global_forwarding[0]", "webrtc_leak_guard") ~= "0" and def_v_dry == "proxy" then
+		matched_rule = "🛡 " .. i18n.translate("WebRTC Real-IP Leak Protection")
+		matched_detail = "UDP:" .. tostring(req_port) .. " (STUN)"
+		stage = 1
+		verdict = def_v_dry
+		outbound_lbl = def_lbl_dry
 	end
 
 	local matched_node_id = eff_def
 	local matched_warp_exit = (snode.default_warp_exit == "1")
 	local indexed_rules = {}
+	local deferred_geoip_rules = {}
 	local r_seq = 0
 	uci_foreach("simple_shunt_rule", function(r)
 		if r.enabled == "0" or not r.node or r.node == "" then return end
 		r_seq = r_seq + 1
 		local r_srcs = simple_util.to_array(r.sources)
-		indexed_rules[#indexed_rules + 1] = { r = r, pos = r_seq, r_srcs = r_srcs, has_src = (#r_srcs > 0) }
+		local r_doms = simple_util.to_array(r.domains)
+		local r_rs = simple_util.to_array(r.rule_sets)
+		local has_dom_or_geosite = (#r_doms > 0)
+		local has_geoip = false
+		for _, rs in ipairs(r_rs) do
+			local rl = tostring(rs or ""):lower()
+			if rl:find("^geoip") then has_geoip = true else has_dom_or_geosite = true end
+		end
+		local defer_geoip = (r.invert ~= "1") and has_dom_or_geosite and has_geoip and (#r_srcs == 0)
+		local entry = { r = r, pos = r_seq, r_srcs = r_srcs, has_src = (#r_srcs > 0), defer_geoip = defer_geoip }
+		indexed_rules[#indexed_rules + 1] = entry
+		if defer_geoip then deferred_geoip_rules[#deferred_geoip_rules + 1] = entry end
 	end)
 
-	local function eval_rule_group(want_src)
-		for _, item in ipairs(indexed_rules) do
+	local function eval_rule_group(want_src, deferred_only)
+		local list = deferred_only and deferred_geoip_rules or indexed_rules
+		for _, item in ipairs(list) do
 			if matched_rule ~= "" then return end
-			if item.has_src == want_src then
+			if deferred_only or item.has_src == want_src then
 				local r = item.r
 				local src_hit_tok = nil
 				if item.has_src then
-					if raw_src_dev == "" then
-						src_hit_tok = nil
-					else
+					if raw_src_dev ~= "" then
 						for _, sl in ipairs(item.r_srcs) do
 							for tk in tostring(sl):gmatch("%S+") do
 								local tl = tk:lower()
@@ -2245,11 +2243,21 @@ local function shunt_dryrun()
 						or (#simple_util.to_array(r.domains) > 0)
 						or (#simple_util.to_array(r.ip_cidrs) > 0)
 					local ok, why = false, nil
-					if item.has_src and not has_dest_cond then
+					if deferred_only then
+						if is_ip_target and is_ip_in_chnroute(ip_u32 or clean_target) then
+							ok, why = true, "geoip/cn (deferred)"
+						end
+					elseif item.has_src and not has_dest_cond then
 						ok = true
 						why = "device: " .. src_hit_tok
 					else
-						ok, why = match_simple_rule_for_target(r, not is_ip_target and clean_target or nil, ip_u32)
+						ok, why = match_simple_rule_for_target(
+							r,
+							not is_ip_target and clean_target or nil,
+							ip_u32,
+							is_ip_target and clean_target or nil,
+							item.defer_geoip
+						)
 						if ok and src_hit_tok then
 							why = "device: " .. src_hit_tok .. " + " .. (why or "")
 						end
@@ -2284,7 +2292,7 @@ local function shunt_dryrun()
 	end
 
 	if matched_rule == "" and takeover then
-		eval_rule_group(true)
+		eval_rule_group(true, false)
 	end
 
 	-- 3) Pre-Match direct_host/ip & user proxy_host/ip (or all custom lists in Hybrid Mode)
@@ -2301,8 +2309,8 @@ local function shunt_dryrun()
 
 	-- 4) General scenario shunt channels (+ device rules in Hybrid Mode)
 	if matched_rule == "" then
-		if not takeover then eval_rule_group(true) end
-		eval_rule_group(false)
+		if not takeover then eval_rule_group(true, false) end
+		eval_rule_group(false, false)
 	end
 
 	-- 5) Stock proxy_host/ip fallback in Full Takeover
@@ -2310,9 +2318,14 @@ local function shunt_dryrun()
 		apply_dry_cl(match_custom_rule_lists(clean_target, is_ip_target, nil, { is_returnhome = is_rh, phase = "post_shunt" }))
 	end
 
+	-- 6) Deferred GeoIP rules (evaluated after all domain & stock proxy rules, matching Sing-Box Phase 8)
+	if matched_rule == "" and #deferred_geoip_rules > 0 then
+		eval_rule_group(false, true)
+	end
+
 	if matched_rule == "" then
 		stage = 4
-		local is_chn_ip = is_ip_target and is_ip_in_chnroute(clean_target) or false
+		local is_chn_ip = is_ip_target and is_ip_in_chnroute(ip_u32 or clean_target) or false
 		local is_cn_dom = (not is_ip_target) and simple_util.is_cn_dns_fallback_enabled(snode)
 			and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist"))
 		if not is_rh and (is_chn_ip or is_cn_dom) then
@@ -2328,6 +2341,25 @@ local function shunt_dryrun()
 			matched_rule = "Final (" .. i18n.translate("Default Outbound") .. ")"
 			outbound_lbl, verdict = resolve_disp(eff_def, nil)
 		end
+	end
+
+	-- 7) Apply QUIC UDP 443 reject ONLY when traffic is proxy-bound (domestic Direct HTTP/3 QUIC stays untouched!)
+	if req_net == "udp" and req_port == 443 and quic_drop_enabled and verdict == "proxy" then
+		http_write_json({
+			ok = true,
+			target = clean_target,
+			network = req_net,
+			port = req_port,
+			sniff_protocol = "QUIC",
+			stage = stage,
+			matched_rule_id = matched_rule_id,
+			matched_rule = "🛡 " .. i18n.translate("QUIC Anti-Censorship Reject (UDP 443 -> HTTPS TCP Fallback)"),
+			matched_detail = matched_rule ~= "" and (matched_rule .. " · UDP:443") or "UDP:443 (Sniff: QUIC)",
+			verdict = "block",
+			outbound = i18n.translate("Reject UDP 443 (Browser Auto-Fallbacks to TCP 443)"),
+			outbound_chain = { "UDP:443 (QUIC)", i18n.translate("Reject -> Force TCP/TLS") },
+		})
+		return
 	end
 
 	local hop_chain = {}
@@ -2398,8 +2430,14 @@ local function add_overlay_direct()
 	end
 	local sep = (cur == "" or cur:sub(-1) == "\n") and "" or "\n"
 	fs.writefile(lan_file, cur .. sep .. cidr .. "\n")
-	uci_save()
-	http_write_json({ ok = true, cidr = cidr })
+	local hot = false
+	if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" then
+		hot = (luci.sys.call(string.format("nft add element inet %s kwl_lan { %s } >/dev/null 2>&1", appname, cidr)) == 0)
+	end
+	if api.sync_hot_reload_firewall_snapshot then
+		pcall(api.sync_hot_reload_firewall_snapshot, true)
+	end
+	http_write_json({ ok = true, cidr = cidr, hot = hot })
 end
 
 -- =============================================================================

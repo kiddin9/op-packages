@@ -37,6 +37,78 @@ body.pw-overlay-open #argon-appearance {
 	pointer-events: none !important;
 }
 
+/* Hide sticky bottom Save & Apply bar whenever any KWall modal or drawer overlay is open */
+body:has(.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open, .pw-drawer-mask.is-open) .cbi-page-actions,
+body.pw-overlay-open .cbi-page-actions {
+	display: none !important;
+}
+
+/* Ensure bottom form rows have clearance above sticky .cbi-page-actions */
+body:not(.pw-pure-action-tab) form[name="cbi"] #cbi-kwall,
+body:not(.pw-pure-action-tab) form[name="cbi"] #cbi-kwall_server,
+body.pw-form-is-dirty form[name="cbi"] #cbi-kwall {
+	padding-bottom: 64px;
+}
+
+/* Unfold vantage-theme help-description clamping & prevent ResizeObserver loops inside KWall maps */
+#cbi-kwall .vt-help-text,
+#cbi-kwall_server .vt-help-text,
+#cbi-kwall-log .vt-help-text,
+#cbi-kwall .cbi-value[data-v-help="fold"] > .cbi-value-field > .vt-help-text,
+#cbi-kwall_server .cbi-value[data-v-help="fold"] > .cbi-value-field > .vt-help-text,
+#cbi-kwall :is(.cbi-map-descr, .cbi-section-descr)[data-v-help],
+#cbi-kwall_server :is(.cbi-map-descr, .cbi-section-descr)[data-v-help],
+#cbi-kwall .cbi-value-description[data-v-help],
+#cbi-kwall_server .cbi-value-description[data-v-help] {
+	max-height: none !important;
+	height: auto !important;
+	overflow: visible !important;
+	-webkit-line-clamp: unset !important;
+	mask-image: none !important;
+	-webkit-mask-image: none !important;
+	clip-path: none !important;
+}
+
+#cbi-kwall .cbi-value:has(> .vt-help:not([hidden])) > .cbi-value-title,
+#cbi-kwall_server .cbi-value:has(> .vt-help:not([hidden])) > .cbi-value-title {
+	padding-right: 0 !important;
+}
+
+#cbi-kwall table.cbi-section-table tr.placeholder > td,
+#cbi-kwall_server table.cbi-section-table tr.placeholder > td {
+	white-space: normal !important;
+	word-break: normal !important;
+}
+
+#node_list .cbi-button.pw-btn-inuse {
+	background: rgba(22, 163, 74, 0.13) !important;
+	border-color: rgba(22, 163, 74, 0.36) !important;
+	color: #15803d !important;
+	box-shadow: none !important;
+	font-weight: 600 !important;
+}
+
+html[data-darkmode="true"] #node_list .cbi-button.pw-btn-inuse,
+html[data-pw-dark="1"] #node_list .cbi-button.pw-btn-inuse {
+	background: rgba(74, 222, 128, 0.18) !important;
+	border-color: rgba(74, 222, 128, 0.38) !important;
+	color: #4ade80 !important;
+}
+
+#cbi-kwall .vt-help,
+#cbi-kwall_server .vt-help,
+#cbi-kwall-log .vt-help,
+#cbi-kwall button.vt-help-toggle,
+#cbi-kwall_server button.vt-help-toggle {
+	display: none !important;
+}
+
+/* Stabilize cbi-tabmenu horizontal metrics across active/inactive states so sliding underline indicators never drift */
+#cbi-kwall ul.cbi-tabmenu > li > a,
+#cbi-kwall_server ul.cbi-tabmenu > li > a {
+	font-weight: 600;
+}
+
 /* Restore crisp button foreground contrast on anchor buttons under Argon (where a:link 0,1,1 overrides .cbi-button-neutral 0,1,0) */
 html[data-argon-mode] a.btn.cbi-button.cbi-button-neutral:link,
 html[data-argon-mode] a.btn.cbi-button.cbi-button-neutral:visited {

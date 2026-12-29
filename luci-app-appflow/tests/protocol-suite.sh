@@ -641,7 +641,7 @@ test_bounds() {
 	# AGG_MAX is 384 per class. 500 distinct application ids, each with a live
 	# flow, so nothing is evictable: every entry has cur.flows > 0.
 	#
-	# This is the LAN-attacker case the 2026-08-25 security panel converged on,
+	# This is the LAN-attacker case the 2026-08-25 security review found,
 	# reproduced deterministically. The right behaviour is the one already
 	# shipped: refuse to grow rather than drop a device that is actively
 	# transferring. What this checks is that the refusal is VISIBLE, because a
@@ -795,7 +795,7 @@ test_hostile() {
 	feed_and_settle || return
 
 	# THIS RUNTIME CHECK BINDS NOTHING TODAY, AND THE STATIC ONE BELOW IS THE
-	# REAL GUARD. Reviewers converged on this and they were right.
+	# REAL GUARD, as a code review pointed out.
 	#
 	# The canary cannot be turned red by any edit that leaves appflowd doing
 	# what it does, because appflowd never invokes a shell. The only edits that

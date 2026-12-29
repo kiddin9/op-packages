@@ -62,13 +62,16 @@
 		}
 	}
 
-	function is_json(str) {
-		try {
-			const result = JSON.parse(str);
-			return typeof result === 'object' && result !== null;
-		} catch (e) {
-			return false;
-		}
+	if (typeof window.is_json !== "function") {
+		window.is_json = function(str) {
+			if (str == null) return false;
+			try {
+				const result = JSON.parse(String(str));
+				return typeof result === 'object' && result !== null;
+			} catch (e) {
+				return false;
+			}
+		};
 	}
 
 	function parseNodeUrl(url) {

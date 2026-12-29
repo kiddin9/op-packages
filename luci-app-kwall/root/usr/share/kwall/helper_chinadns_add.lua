@@ -80,23 +80,6 @@ local function insert_array_after(array1, array2, target)
 	merge_array(array1, array2)
 end
 
-local function load_stock_domain_set(rule_basename)
-	local set = {}
-	local f = io.open(RULES_PATH .. "/" .. rule_basename, "r")
-	if not f then return set end
-	for line in f:lines() do
-		line = api.trim(line or "")
-		if line ~= "" and not line:find("^#") and not line:find("^geosite[/:]") then
-			local d = api.get_std_domain(line)
-			if d ~= "" and not d:find("#") and not d:find(":") then
-				set[d:lower()] = true
-			end
-		end
-	end
-	f:close()
-	return set
-end
-
 local function get_geosite_dat_path()
 	local dir = api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
 	if dir:sub(-1) ~= "/" then dir = dir .. "/" end
@@ -298,10 +281,16 @@ local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out
 			for _, r in ipairs(reqs) do
 				if not r.matched then
 					local candidates = {}
-					if r.attr and r.attr ~= "" and not r.attr_neg then
-						candidates[#candidates + 1] = (code .. "@" .. r.attr):gsub("[^%w%.%_%-!@]", "_")
-					end
-					if not r.attr or r.attr == "" then
+					if r.attr and r.attr ~= "" then
+						if r.attr_neg then
+							candidates[#candidates + 1] = (code .. "@!" .. r.attr):gsub("[^%w%.%_%-!@]", "_")
+							if r.attr == "cn" then
+								candidates[#candidates + 1] = (code .. "-!cn"):gsub("[^%w%.%_%-!@]", "_")
+							end
+						else
+							candidates[#candidates + 1] = (code .. "@" .. r.attr):gsub("[^%w%.%_%-!@]", "_")
+						end
+					else
 						candidates[#candidates + 1] = code:gsub("[^%w%.%_%-!@]", "_")
 					end
 					for _, cname in ipairs(candidates) do
@@ -423,12 +412,12 @@ local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 		end
 	end
 	fs.writefile(sig_path, cur_sig)
-	sys.call("touch " .. ok_path)
+	fs.writefile(ok_path, "1")
 	return cache_base
 end
 
-sys.call("mkdir -p %s" % FLAG_PATH)
-sys.call("mkdir -p %s" % CACHE_RULES_PATH)
+fs.mkdirr(FLAG_PATH)
+fs.mkdirr(CACHE_RULES_PATH)
 
 local setflag = "inet@kwall@"
 
@@ -719,7 +708,7 @@ if IS_SHUNT_NODE and not only_global then
 	local need_rebuild = (cache_md5 == "" or new_md5 == "" or cache_md5 ~= new_md5)
 	if need_rebuild then
 		api.remove(CACHE_FLAG_PATH)
-		sys.call("mkdir -p %s" % CACHE_FLAG_PATH)
+		fs.mkdirr(CACHE_FLAG_PATH)
 		local gs_expanded = {}
 		if #all_gs > 0 then
 			expand_geosite_tags(all_gs, nil, nil, gs_expanded)
@@ -811,6 +800,15 @@ if IS_SHUNT_NODE and not only_global then
 	end
 
 	if is_file_nonzero(shunt_direct_host) then
+		if not compiled_direct_set then compiled_direct_set = {} end
+		local fsd = io.open(shunt_direct_host, "r")
+		if fsd then
+			for dline in fsd:lines() do
+				local dl = api.trim(dline or ""):lower()
+				if dl ~= "" then compiled_direct_set[dl] = true end
+			end
+			fsd:close()
+		end
 		local direct_sets = {
 			setflag .. "kwl_white",
 			setflag .. "kwl_white6"
@@ -837,6 +835,42 @@ if IS_SHUNT_NODE and not only_global then
 		}
 		if NO_IPV6_TRUST == "1" then table.insert(tmp_lines, "no-ipv6 tag:shuntlist") end
 		insert_array_after(config_lines, tmp_lines, "#--2")
+
+		if compiled_direct_set then
+			local shunt_sub_domains = {}
+			local fsp = io.open(shunt_proxy_host, "r")
+			if fsp then
+				for pline in fsp:lines() do
+					local pl = api.trim(pline or ""):lower()
+					if pl ~= "" and not compiled_direct_set[pl] then
+						local dot = pl:find(".", 1, true)
+						while dot do
+							local parent = pl:sub(dot + 1)
+							if parent ~= "" and compiled_direct_set[parent] then
+								shunt_sub_domains[#shunt_sub_domains + 1] = pl
+								break
+							end
+							dot = pl:find(".", dot + 1, true)
+						end
+					end
+				end
+				fsp:close()
+			end
+			local file_shunt_sub = CACHE_FLAG_PATH .. "/shunt_proxy_specific"
+			if #shunt_sub_domains > 0 then
+				fs.writefile(file_shunt_sub, table.concat(shunt_sub_domains, "\n") .. "\n")
+				local sub_lines = {
+					"group shuntlist_sub",
+					"group-dnl " .. file_shunt_sub,
+					"group-upstream " .. DNS_TRUST,
+					"group-ipset " .. table.concat(sets, ",")
+				}
+				if NO_IPV6_TRUST == "1" then table.insert(sub_lines, "no-ipv6 tag:shuntlist_sub") end
+				insert_array_after(config_lines, sub_lines, "#--5")
+			else
+				api.remove(file_shunt_sub)
+			end
+		end
 	end
 end
 

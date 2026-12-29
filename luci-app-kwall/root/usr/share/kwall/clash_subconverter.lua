@@ -175,10 +175,6 @@ local function build_common(node)
 	if net == "raw" then net = "tcp" end
 	o.transport.type = net
 
-	local function get_first(v)
-		if type(v) == "table" then return v[1] end
-		return v
-	end
 	local function join_list(v)
 		if type(v) == "table" then
 			local res = {}
@@ -452,7 +448,7 @@ local function encode_vmess(node)
 		scy = node.cipher,
 		type = o.transport.headerType or "none",
 		host = o.transport.host or "",
-		path = urlencode(o.transport.path or ""),
+		path = o.transport.path or "",
 		tls = o.tls.security == "tls" and "tls" or "",
 		sni = o.tls.sni,
 		alpn = o.tls.alpn,
@@ -481,7 +477,7 @@ local function encode_vmess(node)
 	}
 
 	if o.transport.type == "grpc" then
-		obj.path = urlencode(o.transport.serviceName or "")
+		obj.path = o.transport.serviceName or ""
 	end
 
 	return 0, "vmess://" .. base64(json.stringify(obj))
@@ -708,6 +704,7 @@ local function encode_anytls(node)
 	add_param(p, "fp", o.tls.fp)
 	add_param(p, "ech", o.tls.ech)
 	add_param(p, "pcs", o.tls.pcs)
+	add_param(p, "spki", o.tls.spki)
 	add_param(p, "vcn", o.tls.vcn)
 	add_param(p, "insecure", o.tls.insecure)
 
@@ -1009,15 +1006,6 @@ local function encode_node(node)
 		if node.udp == false then
 			extra_q[#extra_q + 1] = "no_udp=1"
 		end
-		if node.udp == false then
-			extra_q[#extra_q + 1] = "no_udp=1"
-		end
-		if node.udp == false then
-			extra_q[#extra_q + 1] = "no_udp=1"
-		end
-		if node.udp == false then
-			extra_q[#extra_q + 1] = "no_udp=1"
-		end
 		if #extra_q > 0 then
 			local pre, frag = res:match("^(.-)#(.*)$")
 			pre = pre or res
@@ -1125,7 +1113,7 @@ local function extract_clash_dns(data, nodes)
 		if not resolver then return end
 		local address = resolver.domain_resolver_dns_https or resolver.domain_resolver .. "://" .. resolver.domain_resolver_dns
 		if not logged[address] then
-			api.log("订阅转换 → 已提取节点域名 DNS：" .. address)
+			api.log("    - 订阅转换 → 已提取节点域名 DNS：" .. address)
 			logged[address] = true
 		end
 	end
@@ -2053,7 +2041,6 @@ local function match_clash_regex_filter(name, pattern_str)
 	return false
 end
 
-local SHARE_URI_PREFIX_PAT = "^[%s]*(vmess|vless|trojan|ss|hysteria2|hy2|hysteria|tuic|anytls|wireguard|wg|socks|socks5|http|https|snell|naive%+https)://"
 local function looks_like_share_uris(txt)
 	local first = txt:match("^[^\r\n]+") or ""
 	local scheme = first:lower():match("^%s*([%w%+%-]+)://")
@@ -2526,7 +2513,7 @@ local function _parse_surge_proxy_line(name, rhs, wg_sections, push_skip)
 		end
 		local obfs_pw = kv["gecko-password"] or kv["salamander-password"]
 		if obfs_pw and obfs_pw ~= "" then
-			node.obfs = "salamander"
+			node.obfs = kv["gecko-password"] and "gecko" or "salamander"
 			node["obfs-password"] = obfs_pw
 		end
 	elseif proto == "tuic-v5" or proto == "tuic" then
@@ -2790,7 +2777,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 		if not ok then return raw end
 		local parsed, y_tbl = pcall(lyaml.load, raw)
 		if not parsed then
-			api.log('订阅转换 → YAML 解析失败：' .. tostring(remark or ""))
+			api.log('    - 订阅转换 → YAML 解析失败：' .. tostring(remark or ""))
 			return ""
 		end
 		if not y_tbl or type(y_tbl) ~= "table" then return raw end
@@ -2815,7 +2802,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 
 	local proxy_entries = {}
 	if json_kind and json_kind:find("^xray") then
-		api.log('检测到原生 Xray JSON 配置/订阅，正在进行无损转换 ...')
+		api.log('    - 检测到原生 Xray JSON 配置/订阅，正在进行无损转换 ...')
 		if json_kind == "xray_array" then
 			for idx, item in ipairs(data) do
 				for _, cnode in ipairs(extract_xray_config_entries(item, idx, push_skip)) do
@@ -2828,7 +2815,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 			end
 		end
 	elseif json_kind == "sip008" then
-		api.log('检测到 SIP008 Shadowsocks JSON 订阅，正在进行转换 ...')
+		api.log('    - 检测到 SIP008 Shadowsocks JSON 订阅，正在进行转换 ...')
 		for idx, sv in ipairs(data.servers or {}) do
 			if type(sv) == "table" then
 				proxy_entries[#proxy_entries + 1] = {
@@ -2845,34 +2832,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 			end
 		end
 	elseif json_kind == "surge_conf" then
-		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
-		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
-		for hk, hv in pairs(s_res.hosts or {}) do
-			domain_redir[hk] = hv
-		end
-		for _, pn in ipairs(s_res.proxies or {}) do
-			proxy_entries[#proxy_entries + 1] = pn
-		end
-	elseif json_kind == "surge_conf" then
-		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
-		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
-		for hk, hv in pairs(s_res.hosts or {}) do
-			domain_redir[hk] = hv
-		end
-		for _, pn in ipairs(s_res.proxies or {}) do
-			proxy_entries[#proxy_entries + 1] = pn
-		end
-	elseif json_kind == "surge_conf" then
-		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
-		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
-		for hk, hv in pairs(s_res.hosts or {}) do
-			domain_redir[hk] = hv
-		end
-		for _, pn in ipairs(s_res.proxies or {}) do
-			proxy_entries[#proxy_entries + 1] = pn
-		end
-	elseif json_kind == "surge_conf" then
-		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
+		api.log('    - 检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
 		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
 		for hk, hv in pairs(s_res.hosts or {}) do
 			domain_redir[hk] = hv
@@ -2881,7 +2841,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 			proxy_entries[#proxy_entries + 1] = pn
 		end
 	elseif json_kind and json_kind:find("^singbox") then
-		api.log('检测到 Sing-Box JSON 订阅，正在进行转换 ...')
+		api.log('    - 检测到 Sing-Box JSON 订阅，正在进行转换 ...')
 		local sb_configs = {}
 		if json_kind == "singbox_array" then
 			sb_configs = data
@@ -2914,7 +2874,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 			end
 		end
 	else
-		api.log('检测到 Clash 订阅，正在进行转换 ...')
+		api.log('    - 检测到 Clash 订阅，正在进行转换 ...')
 		for k, v in pairs(type(data.hosts) == "table" and data.hosts or {}) do
 			if type(k) == "string" and type(v) == "string" then
 				if api.datatypes.hostname(k) and api.datatypes.hostname(v) then

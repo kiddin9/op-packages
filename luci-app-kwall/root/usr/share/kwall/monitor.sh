@@ -113,9 +113,10 @@ while [ "$ENABLED" -eq 1 ]; do
 				if [ ! -f "${TMP_PATH}/core_emergency_fallback" ]; then
 					case "$cmd" in
 						*"/acl/default/global.json"*|*"dnsmasq_default"*|*"/acl/default/chinadns_ng.conf"*)
-							if ( exec 7>"${LOCK_PATH}/${CONFIG}.lock" && flock -n 7 ) 2>/dev/null; then
+							exec 7>"${LOCK_PATH}/${CONFIG}.lock" 2>/dev/null
+							if flock -n 7 2>/dev/null; then
 								printf '%s|%s\n' "$(date +%s 2>/dev/null || echo 1)" "$filename" > "${TMP_PATH}/core_emergency_fallback"
-								[ -f "/usr/share/${CONFIG}/nftables.sh" ] && sh "/usr/share/${CONFIG}/nftables.sh" stop >/dev/null 2>&1
+								[ -f "/usr/share/${CONFIG}/nftables.sh" ] && sh "/usr/share/${CONFIG}/nftables.sh" stop 7>&- >/dev/null 2>&1
 								nft delete table inet kwall >/dev/null 2>&1 || true
 								for _dconf in /tmp/dnsmasq.d/dnsmasq-${CONFIG}.conf /tmp/dnsmasq.*.d/dnsmasq-${CONFIG}.conf "${TMP_PATH}/acl/default/dnsmasq.conf"; do
 									[ -e "$_dconf" ] && rm -rf "$_dconf" 2>/dev/null
@@ -126,9 +127,11 @@ while [ "$ENABLED" -eq 1 ]; do
 									uci -q commit dhcp
 								fi
 								rm -rf "$_g_dpath" 2>/dev/null
-								/etc/init.d/dnsmasq reload >/dev/null 2>&1 || killall -HUP dnsmasq 2>/dev/null || true
+								/etc/init.d/dnsmasq reload 7>&- >/dev/null 2>&1 || killall -HUP dnsmasq 2>/dev/null || true
 								echolog "故障自愈保护：核心进程 [${filename}] 连续崩溃(${rapid_count}次快速崩溃/累计${restart_count}次)，已秒级熔断旁路 DNS 与透明转发劫持，保障局域网基础直连不断网！"
+								flock -u 7 2>/dev/null || true
 							fi
+							exec 7>&- 2>/dev/null || true
 							;;
 					esac
 				fi
@@ -141,11 +144,11 @@ while [ "$ENABLED" -eq 1 ]; do
 			echo "$rapid_count" > "$rapid_file"
 			echolog "进程守护：检测到进程 [${filename}] 异常退出，正在执行第 ${restart_count}/${MAX_RESTART_COUNT} 次自动拉起 (连续快速恢复 ${rapid_count}/${FAST_FAIL_THRESHOLD})..."
 			if command -v nohup >/dev/null 2>&1; then
-				pid=$(sh -c "nohup ${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
+				pid=$(sh -c "nohup ${cmd} </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
 			elif command -v setsid >/dev/null 2>&1; then
-				pid=$(sh -c "setsid ${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
+				pid=$(sh -c "setsid ${cmd} </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
 			else
-				pid=$(sh -c "${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
+				pid=$(sh -c "${cmd} </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
 			fi
 			sleep 0.05 2>/dev/null || true
 			{
@@ -160,10 +163,10 @@ while [ "$ENABLED" -eq 1 ]; do
 		fi
 	done
 
-	# 每天清理一次统计文件（跨天后执行一次）
+	# 每天清理一次统计文件（跨天后执行一次；若已进入熔断降级态则保持现场直到用户重启修复）
 	current_date=$(date +%Y%m%d)
 	if [ "$current_date" != "$last_cleanup_date" ]; then
-		rm -f "${RESTART_STATS_DIR:?}"/* 2>/dev/null
+		[ ! -f "${TMP_PATH}/core_emergency_fallback" ] && rm -f "${RESTART_STATS_DIR:?}"/* 2>/dev/null
 		last_cleanup_date="$current_date"
 	fi
 

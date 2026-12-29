@@ -80,10 +80,6 @@ local function apply_node_group_reorder(map_obj)
 	end
 end
 
-if luci.http.formvalue("cbi.submit") == "1" then
-	apply_node_group_reorder(m)
-end
-
 function m.on_before_save(self)
 	apply_node_group_reorder(self)
 	local d_val = self:get(gsub_sec_id, "filter_discard_list")

@@ -2,7 +2,6 @@ local api = require "luci.kwall.api"
 api.set_default_cbi()
 
 m = Map(api.s_config, translate("Server-Side"))
-m.redirect = api.url("server")
 
 t = m:section(NamedSection, "global", "global", translate("Server-Side"),
 	(api.get_singbox_version_alert_html() or "") ..
@@ -43,15 +42,10 @@ function s_server.create(self, section)
 	luci.http.redirect(self.extedit:format(uid))
 end
 function s_server.remove(self, section)
-	local o = m:get(section) or {}
-	if o[".type"] == self.sectiontype then
-		m:del(section)
-		m.uci:save(m.config)
-	end
+	return TypedSection.remove(self, section)
 end
 
 e = s_server:option(Flag, "enable", translate("Enable"))
-e.width = "5%"
 e.rmempty = false
 
 e = s_server:option(DummyValue, "status", translate("Status"))
@@ -65,13 +59,15 @@ e.width = "15%"
 
 e = s_server:option(DummyValue, "type", translate("Type"))
 e.width = "20%"
-e.rawhtml = true
 e.cfgvalue = function(t, n)
 	local str = ""
 	local type = m:get(n, "type") or ""
 	if type == "sing-box" then
 		local protocol = m:get(n, "protocol") or ""
-		if protocol == "vmess" then
+		local custom = m:get(n, "custom") or "0"
+		if custom == "1" then
+			protocol = translate("Custom Config")
+		elseif protocol == "vmess" then
 			protocol = "VMess"
 		elseif protocol == "vless" then
 			protocol = "VLESS"
@@ -86,14 +82,9 @@ e.cfgvalue = function(t, n)
 		elseif protocol == "anytls" then
 			protocol = "AnyTLS"
 		else
-			protocol = protocol:gsub("^%l",string.upper)
-			local custom = m:get(n, "custom") or "0"
-			if custom == "1" then
-				protocol = translate("Custom Config")
-			end
+			protocol = protocol:gsub("^%l", string.upper)
 		end
-		if type == "sing-box" then type = "Sing-Box" end
-		type = type .. " " .. protocol
+		type = "Sing-Box " .. protocol
 	end
 	str = str .. translate(type)
 	return str
@@ -122,27 +113,34 @@ s_user.create = function(e, section)
 	luci.http.redirect(e.extedit:format(uid))
 end
 s_user.remove = function(self, section)
-	local o = m:get(section) or {}
-	if o[".type"] == self.sectiontype then
-		m:foreach("server", function(o)
-			if o.user and section == o.user then
-				m:set(o[".name"], "user", "")
+	local sec = m:get(section) or {}
+	if sec[".type"] == self.sectiontype then
+		m:foreach("server", function(sv)
+			if sv.user and section == sv.user then
+				m:del(sv[".name"], "user")
 			end
-			local changed = false
-			local users = o.users or {}
-			for i = #users, 1, -1 do
-				if section == users[i] then
-					table.remove(users, i)
-					changed = true
+			local raw_users = sv.users
+			if raw_users then
+				local list = (type(raw_users) == "table") and raw_users or { raw_users }
+				local remaining = {}
+				local changed = false
+				for _, u in ipairs(list) do
+					if u == section then
+						changed = true
+					elseif u and u ~= "" then
+						remaining[#remaining + 1] = u
+					end
+				end
+				if changed then
+					if #remaining > 0 then
+						m:set(sv[".name"], "users", remaining)
+					else
+						m:del(sv[".name"], "users")
+					end
 				end
 			end
-			if changed then
-				m:set(o[".name"], "users", users)
-			end
 		end)
-		m:del(section)
-		m.uci:save(m.config)
-		luci.http.redirect(api.url("server"))
+		return TypedSection.remove(self, section)
 	end
 end
 
@@ -151,6 +149,10 @@ e.width = "25%"
 
 e = s_user:option(DummyValue, "password", translate("Password"))
 e.width = "25%"
+e.cfgvalue = function(self, section)
+	local v = m:get(section, "password")
+	return (v and v ~= "") and "••••••" or "-"
+end
 
 e = s_user:option(DummyValue, "uuid", "UUID")
 e.width = "25%"

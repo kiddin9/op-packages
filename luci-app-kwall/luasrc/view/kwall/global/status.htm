@@ -709,7 +709,7 @@ end
 		gap: 8px;
 	}
 	.pw-ls-search {
-		width: 200px !important;
+		width: min(260px, 100%) !important;
 		min-width: 140px !important;
 		max-width: 100% !important;
 		margin: 0 !important;
@@ -1850,19 +1850,13 @@ end
 				var rbtn = document.getElementById("pw_unlock_refresh_btn");
 				if (!box) return;
 				if (!window._pwGlobalEnabled) {
-					box.innerHTML = '<span style="opacity:0.78;"><%:KWall is currently stopped. Start the service first to test unlock status.%></span>';
+					var offMsg = "<%:Turn on KWall main switch first to check streaming & AI unlock status.%>";
+					box.innerHTML = '<span style="opacity:0.78;">⚠ ' + escHtml(offMsg) + '</span>';
+					if (force && window.pwToast) window.pwToast(offMsg, "warn");
 					return;
 				}
 				unlockBusy = true;
 				if (rbtn) rbtn.disabled = true;
-				if (!window._pwGlobalEnabled) {
-					unlockBusy = false;
-					if (rbtn) rbtn.disabled = false;
-					var offMsg = "<%:Turn on KWall main switch first to check streaming & AI unlock status.%>";
-					box.innerHTML = '<span style="opacity:0.78;">⚠ ' + escHtml(offMsg) + '</span>';
-					if (window.pwToast) window.pwToast(offMsg, "warn");
-					return;
-				}
 				box.innerHTML = '<span style="opacity:0.78;">🎬 <%:Probing streaming & AI regional unlock status...%></span>';
 				XHR.get(UNLOCK_PROBE_URL, force ? { force: "1" } : null, function(x, res) {
 					unlockBusy = false;
@@ -1948,7 +1942,6 @@ end
 					if (probeAlertDismissedSig === curSig) { box.style.display = "none"; return; }
 					if (tEl) tEl.textContent = "<%:Both Domestic & Overseas Connectivity Timed Out%>";
 					if (aEl) aEl.textContent = "<%:All HTTP probes timed out. Check upstream WAN / PPPoE broadband connectivity or local DNS port conflicts first.%>";
-					if (srBtn) srBtn.style.display = "none";
 					if (swBtn) swBtn.style.display = "none";
 					if (exBtn) exBtn.style.display = "";
 					if (dmBtn) dmBtn.style.display = "";

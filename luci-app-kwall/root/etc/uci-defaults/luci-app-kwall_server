@@ -17,7 +17,9 @@ if [ -e "/etc/config/ucitrack" ]; then
 EOF
 fi
 
+_fresh_srv_cfg=0
 if [ ! -s "/etc/config/kwall_server" ]; then
+	_fresh_srv_cfg=1
 	printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
 fi
 
@@ -42,9 +44,9 @@ rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache
 
 if [ -z "$IPKG_INSTROOT" ]; then
-	[ -x "/etc/init.d/kwall_server" ] && {
+	if [ "$_fresh_srv_cfg" = "1" ] && [ -x "/etc/init.d/kwall_server" ]; then
 		/etc/init.d/kwall_server enabled >/dev/null 2>&1 || /etc/init.d/kwall_server enable >/dev/null 2>&1
-	}
+	fi
 	( /etc/init.d/rpcd reload || killall -HUP rpcd ) </dev/null >/dev/null 2>&1
 fi
 

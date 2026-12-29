@@ -22,9 +22,6 @@ end
 m:appendTemplate("/cbi/nodes_dynamiclist_com")
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
-function m.on_before_save(self)
-end
-
 m.description = (m.description or "") .. "\n" .. [[
 	<style>
 		div[id^="cbid.kwall."] .cbi-value-field {
@@ -270,6 +267,14 @@ if not is_rh_rule then
 		translate("Match subscription nodes whose remarks contain any keyword (use '|' to separate multiple keywords, e.g. IEPL|专线|家宽). Automatically updates when subscriptions refresh."))
 	r_kw.placeholder = "IEPL|专线|新加坡"
 	r_kw:depends("node", "_auto_keyword")
+	api.preserve_when_hidden(r_kw, "node", "_auto_keyword")
+	r_kw.validate = function(self, value, section)
+		local kw = api.trim(tostring(value or ""))
+		if (r_node:formvalue(section) or "") == "_auto_keyword" and kw == "" then
+			return nil, translate("Dynamic Match Keywords cannot be empty when Custom Keyword Auto-Pool is selected.")
+		end
+		return kw
+	end
 end
 
 local r_fb = s:option(DynamicList, "fallback_nodes", translate("Fallback Nodes"),
@@ -306,7 +311,7 @@ r_pre.template = m:template_path("/cbi/nodes_listvalue")
 r_pre.group = { "" }
 r_pre:value("", translate("Close (Not use)"))
 
-for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do
+for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do
 		r_node:value(v.id, v.remark)
 		r_node.group[#r_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
@@ -369,6 +374,29 @@ net.default = "tcp,udp"
 
 o = s:option(Value, "port", translate("Port"),
 	translate("Optional target ports or ranges separated by commas, e.g. 80,443,1000:2000."))
+o.validate = function(self, value)
+	local v = api.normalize_net_token(value or "", "ports")
+	if v == "" then
+		return ""
+	end
+	for part in v:gmatch("[^,]+") do
+		local p1, p2 = part:match("^(%d+):(%d+)$")
+		if p1 and p2 then
+			local n1, n2 = tonumber(p1), tonumber(p2)
+			if not (n1 and n2 and n1 >= 1 and n2 <= 65535 and n1 <= n2) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		elseif part:match("^%d+$") then
+			local n = tonumber(part)
+			if not (n and n >= 1 and n <= 65535) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		else
+			return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+		end
+	end
+	return v
+end
 
 o = s:option(Flag, "invert", translate("Invert"),
 	translate("Match traffic NOT hitting the conditions above (Sing-Box only)."))

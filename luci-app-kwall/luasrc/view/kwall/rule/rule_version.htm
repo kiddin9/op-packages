@@ -332,9 +332,6 @@ end
 		</div>
 		<div class="pw-rule-actions">
 			<input class="btn cbi-button cbi-button-apply" type="button" id="update_rules_btn" onclick="update_rules(this)" value="<%:Update Selected%>" />
-			<% if has_old_geoip then %>
-			<input class="btn cbi-button cbi-button-reset" type="button" onclick="rollback_rules(this, 'geoip')" value="<%:Rollback%> GeoIP" />
-			<% end %>
 			<% if has_old_geosite then %>
 			<input class="btn cbi-button cbi-button-reset" type="button" onclick="rollback_rules(this, 'geosite')" value="<%:Rollback%> Geosite" />
 			<% end %>

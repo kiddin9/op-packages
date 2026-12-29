@@ -889,8 +889,7 @@ local function inspect_global_core_proc(allow_pgrep_fallback)
 						local rss_kb, proc_st = read_proc_rss_and_start(pid_s)
 						if proc_st ~= nil and (rec_st == "" or proc_st == "" or rec_st == proc_st) then
 							local inst = pid_s .. ":" .. (proc_st ~= "" and proc_st or rec_st)
-							local is_naive = cmd_s:find("naive", 1, true) ~= nil
-							return tonumber(pid_s), inst, rss_kb, is_naive
+							return tonumber(pid_s), inst, rss_kb
 						end
 					end
 				end
@@ -906,12 +905,11 @@ local function inspect_global_core_proc(allow_pgrep_fallback)
 		if pid_s then
 			local rss_kb, proc_st = read_proc_rss_and_start(pid_s)
 			if proc_st ~= nil then
-				local is_naive = p_out:find("naive", 1, true) ~= nil
-				return tonumber(pid_s), pid_s .. ":" .. proc_st, rss_kb, is_naive
+				return tonumber(pid_s), pid_s .. ":" .. proc_st, rss_kb
 			end
 		end
 	end
-	return nil, nil, nil, false
+	return nil, nil, nil
 end
 
 local function fast_clash_connections_summary()
@@ -1062,10 +1060,10 @@ local function index_status()
 			has_tproxy = (mods:find("TPROXY") or mods:find("nft_tproxy")) and "1" or "0"
 			api.set_cache_var("HAS_TPROXY", has_tproxy)
 		end
-		local core_pid, core_inst, core_rss, is_naive = inspect_global_core_proc(true)
+		local core_pid, core_inst, core_rss = inspect_global_core_proc(true)
 		if core_pid then
 			e["tcp_status"] = true
-			if has_tproxy == "1" and not is_naive then
+			if has_tproxy == "1" then
 				e["udp_status"] = true
 			end
 			e.core_pid = core_pid
@@ -1074,7 +1072,7 @@ local function index_status()
 		else
 			e["tcp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
 			if has_tproxy == "1" then
-				e["udp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v 'naive' | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
+				e["udp_status"] = e["tcp_status"]
 			end
 		end
 	end
@@ -1132,7 +1130,7 @@ local function index_status()
 		local raw_p = api.trim(tostring(sec.protocol or "")):lower()
 		if raw_p == "" then
 			local raw_t = api.trim(tostring(sec.type or "")):lower()
-			if raw_t ~= "sing-box" and raw_t ~= "xray" and raw_t ~= "v2ray" then
+			if raw_t ~= "sing-box" then
 				raw_p = raw_t
 			end
 		end
@@ -1269,42 +1267,12 @@ local function index_status()
 		end
 	end
 	local has_shunt_node = false
-	uci_foreach("nodes", function(s) if s.protocol == "_shunt" then has_shunt_node = true end end)
-	e.has_shunt_node = has_shunt_node
-	if api.check_system_clock_skew then
-		e.clock_skew = api.check_system_clock_skew(false)
-	end
-	if api.read_mode_override then
-		local mo = api.read_mode_override()
-		e.mode_override = mo
-		if mo and mo.active then
-			e.active_mode_key = mo.mode
-			if mo.mode == "global" then
-				e.mode_badge = "⚡ " .. i18n.translate("Global Proxy") .. " (" .. i18n.translate("Temp") .. ")"
-			elseif mo.mode == "direct" then
-				e.mode_badge = "⚡ " .. i18n.translate("Global Direct") .. " (" .. i18n.translate("Temp") .. ")"
-			elseif mo.mode == "gfwlist" then
-				e.mode_badge = "⚡ " .. i18n.translate("GFW List Only") .. " (" .. i18n.translate("Temp") .. ")"
-			elseif mo.mode == "chnroute" then
-				e.mode_badge = "⚡ " .. i18n.translate("Bypass Mainland China") .. " (" .. i18n.translate("Temp") .. ")"
-			end
-		else
-			if e.is_shunt then
-				e.active_mode_key = "shunt"
-				if not e.mode_badge or e.mode_badge == "" then
-					e.mode_badge = i18n.translate("Rule Shunt")
-				end
-			else
-				local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
-				local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
-				if chn_m == "0" and tcp_m == "disable" then e.active_mode_key = "gfwlist"
-				elseif chn_m == "0" and tcp_m ~= "disable" then e.active_mode_key = "global"
-				else e.active_mode_key = "chnroute" end
-			end
+	uci_foreach("nodes", function(s)
+		if s.protocol == "_shunt" then
+			has_shunt_node = true
+			return false
 		end
-	end
-	local has_shunt_node = false
-	uci_foreach("nodes", function(s) if s.protocol == "_shunt" then has_shunt_node = true end end)
+	end)
 	e.has_shunt_node = has_shunt_node
 	if api.check_system_clock_skew then
 		e.clock_skew = api.check_system_clock_skew(false)
@@ -1321,13 +1289,13 @@ local function socks_status()
 	local id = http.formvalue("id")
 	e.index = index
 	local valid_id = (type(id) == "string" and id:match("^[%w_%-]+$") ~= nil)
-	e.socks_status = valid_id and (luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q -E '/%s(\.json|\+http\.json|_http\.json)'", appname, id)) == 0) or false
+	e.socks_status = valid_id and (luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q -E '/%s(\\.json|\\+http\\.json|_http\\.json)'", appname, id)) == 0) or false
 	local use_http = valid_id and uci_get(id, "http_port") or 0
 	e.use_http = 0
 	e.http_status = false
 	if valid_id and (tonumber(use_http) or 0) > 0 then
 		e.use_http = 1
-		e.http_status = luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q -E '/%s(\+http\.json|_http\.json)'", appname, id)) == 0
+		e.http_status = luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q -E '/%s(\\+http\\.json|_http\\.json)'", appname, id)) == 0
 	end
 	http_write_json(e)
 end
@@ -1426,7 +1394,7 @@ end
 local _has_tcping_cached = nil
 local function has_tcping_bin()
 	if _has_tcping_cached == nil then
-		_has_tcping_cached = (fs.access("/usr/bin/tcping") or fs.access("/bin/tcping") or api.finded_com("tcping")) and true or false
+		_has_tcping_cached = (fs.access("/usr/bin/tcping") or fs.access("/bin/tcping") or api.is_finded("tcping")) and true or false
 	end
 	return _has_tcping_cached
 end
@@ -2035,7 +2003,7 @@ local function self_heal_switch()
 		return
 	end
 
-	-- 2) Try Clash API zero-reload hot selector switch if live selector exists (`proxy` or `spl-default`)
+	-- 2) Try Clash API zero-reload hot selector switch if live selector exists (`kwl-live` or `kwl-spl-def`)
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = api.get_cache_var("ACL_GLOBAL_node") or cfg_node
 	local nsec = (run_node ~= "") and uci_get(run_node) or nil
@@ -2045,12 +2013,12 @@ local function self_heal_switch()
 		local pdata = clash_api_request("GET", "/proxies")
 		local pmap = pdata and pdata.proxies or nil
 		if type(pmap) == "table" then
-			local sel_name = is_shunt and "spl-default" or "proxy"
+			local sel_name = is_shunt and "kwl-spl-def" or "kwl-live"
 			local cand_tag = is_shunt and ("spl-" .. target_id) or ("kwl-live-" .. target_id)
 			local sel_obj = pmap[sel_name]
 			if type(sel_obj) == "table" and type(sel_obj.all) == "table" then
 				for _, item in ipairs(sel_obj.all) do
-					if item == cand_tag or item == target_id then
+					if item == cand_tag or item == target_id or item:sub(1, #cand_tag + 1) == (cand_tag .. ":") then
 						local _, code = clash_api_request("PUT", "/proxies/" .. api.UrlEncode(sel_name), { name = item })
 						if code == 204 or code == 200 then
 							hot_ok = true
@@ -2068,7 +2036,12 @@ local function self_heal_switch()
 		uci_set("@global[0]", "node", target_id)
 	end
 	persist_uci_without_procd_reload()
-	if not hot_ok and uci_get("@global[0]", "enabled") == "1" then
+	if hot_ok then
+		if not is_shunt then
+			api.set_cache_var("ACL_GLOBAL_node", target_id)
+		end
+		pcall(api.sync_hot_reload_snapshot_target, is_shunt and "shunt_default" or "global", target_id, "")
+	elseif uci_get("@global[0]", "enabled") == "1" then
 		trigger_background_service_reload()
 	end
 	http_write_json({ ok = true, hot = hot_ok, target_id = target_id, remark = rmk })
@@ -2207,9 +2180,8 @@ local function compound_node_check()
 				local xsec = uci_get(x)
 				if type(xsec) ~= "table" then return end
 				local xproto = tostring(xsec.protocol or "")
-				if xproto == "_urltest" or xproto == "_balancing" then
+				if xproto == "_urltest" then
 					local members = simple_util.to_array(xsec.urltest_node)
-					if #members == 0 then members = simple_util.to_array(xsec.balancing_node) end
 					for i = 1, math.min(#members, 6) do
 						local mid = api.trim(tostring(members[i] or ""))
 						if mid ~= "" and not seen[mid] and reg_probe_node(mid) then
@@ -2487,8 +2459,22 @@ local function cmdk_context()
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
 	local running = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
 	local cur_node = uci_get("@global[0]", "node") or ""
-	local mode_info = api.get_active_route_mode_summary and api.get_active_route_mode_summary() or {}
-	local tr_info = api.get_trace_session_state and api.get_trace_session_state() or { active = false }
+	local mo = api.read_mode_override and api.read_mode_override() or nil
+	local active_route_mode = "chnroute"
+	local override_active = (mo and mo.active) and true or false
+	if override_active and mo.mode and mo.mode ~= "" then
+		active_route_mode = mo.mode
+	elseif cur_node ~= "" and uci_get(cur_node, "protocol") == "_shunt" then
+		active_route_mode = "shunt"
+	else
+		local is_rh = api.is_returnhome_mode()
+		local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+		local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
+		if chn_m == "0" and tcp_m == "disable" then active_route_mode = "gfwlist"
+		elseif chn_m == "0" and tcp_m ~= "disable" then active_route_mode = "global"
+		else active_route_mode = "chnroute" end
+	end
+	local tr_info = api.read_trace_session and api.read_trace_session() or { active = false }
 	local warp_sup = api.is_singbox_extended() and ((api.get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil)
 	local warp_on = (uci_get("@global[0]", "warp_clean_exit") == "1")
 	local dcache = api.read_delays_cache()
@@ -2533,8 +2519,8 @@ local function cmdk_context()
 		enabled = g_enabled,
 		running = running,
 		current_node = cur_node,
-		route_mode = mode_info.active_key or "chnroute",
-		override_active = mode_info.override_active or false,
+		route_mode = active_route_mode,
+		override_active = override_active,
 		trace_active = tr_info.active or false,
 		warp_supported = warp_sup,
 		warp_active = warp_on,

@@ -22,14 +22,26 @@ local http_write_json, http_write_json_ok, http_write_json_error, get_node_short
 
 local M = {}
 
+local ALLOWED_CLIENT_UPDATE_KEYS = {
+	remarks = true, group = true, type = true, protocol = true, enabled = true,
+}
+
 local function update_config()
-	local id = http.formvalue("id") -- Node id
+	local id = api.trim(http.formvalue("id") or "") -- Node id
 	local data = http.formvalue("data") -- json new Data
-	if id and data then
+	if id ~= "" and id:match("^[%w_%-]+$") and uci_get(id) and data then
 		local data_t = jsonParse(data) or {}
+		local wrote = false
 		if next(data_t) then
 			for k, v in pairs(data_t) do
-				uci_set(id, k, v)
+				if ALLOWED_CLIENT_UPDATE_KEYS[k] and type(v) == "string" then
+					uci_set(id, k, v)
+					wrote = true
+				end
+			end
+			if not wrote then
+				http_write_json_error()
+				return
 			end
 			if uci_get("@global[0]", "node") == id and uci_get(id, "protocol") == "_shunt" then
 				if uci_get("@global[0]", "dns_mode") ~= "sing-box" then
@@ -143,14 +155,26 @@ local function rollback_rules()
 	http_write_json_ok()
 end
 
+local ALLOWED_SERVER_UPDATE_KEYS = {
+	enable = true, remarks = true, type = true, protocol = true, custom = true,
+}
+
 local function server_update_config()
-	local id = http.formvalue("id") -- Node id
+	local id = api.trim(http.formvalue("id") or "") -- Node id
 	local data = http.formvalue("data") -- json new Data
-	if id and data then
+	if id ~= "" and id:match("^[%w_%-]+$") and api.uci_get_s(id) and data then
 		local data_t = jsonParse(data) or {}
+		local wrote = false
 		if next(data_t) then
 			for k, v in pairs(data_t) do
-				api.uci_set_s(id, k, v)
+				if ALLOWED_SERVER_UPDATE_KEYS[k] and type(v) == "string" then
+					api.uci_set_s(id, k, v)
+					wrote = true
+				end
+			end
+			if not wrote then
+				http_write_json_error()
+				return
 			end
 			api.uci_save_s()
 			http_write_json_ok()
@@ -189,11 +213,6 @@ end
 
 local function server_clear_log()
 	luci.sys.call("echo '' > /tmp/log/kwall_server.log")
-end
-
-local function com_version(comname)
-	local version = api.get_app_version(comname)
-	http_write_json_ok(version)
 end
 
 local backup_files = {
@@ -1018,9 +1037,10 @@ local function flush_set()
 		api.sh_uci_set(c_config, "@global[0]", "flush_set", "1", true)
 	end
 	if redirect == "1" then
-		local ref = http.getenv("HTTP_REFERER") or ""
+		local ref = (http.getenv("HTTP_REFERER") or ""):gsub("[\r\n]", "")
 		local ref_path = ref:match("^https?://[^/]+(/.*)$") or ref
-		if ref_path ~= "" and ref_path:find("/" .. appname, 1, true) and not ref_path:find("/" .. appname .. "/log", 1, true) then
+		if ref_path ~= "" and ref_path:sub(1, 1) == "/" and ref_path:sub(2, 2) ~= "/"
+			and ref_path:find("/" .. appname, 1, true) and not ref_path:find("/" .. appname .. "/log", 1, true) then
 			http.redirect(ref_path)
 		else
 			http.redirect(api.url("settings"))
@@ -1030,28 +1050,6 @@ end
 
 M.update_config = update_config
 M.update_rules = update_rules
-
-local function ipv4_to_u32(ip)
-	local a, b, c, d = tostring(ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
-	a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
-	if not (a and b and c and d and a <= 255 and b <= 255 and c <= 255 and d <= 255) then return nil end
-	return ((a * 256 + b) * 256 + c) * 256 + d
-end
-
-local function ipv4_in_cidr(ip_u32, cidr)
-	if not ip_u32 then return false end
-	local net_s, pfx_s = tostring(cidr or ""):match("^([^/]+)/(%d+)$")
-	if not net_s then
-		local single = ipv4_to_u32(cidr)
-		return single ~= nil and single == ip_u32
-	end
-	local pfx = tonumber(pfx_s)
-	local net_u32 = ipv4_to_u32(net_s)
-	if not net_u32 or not pfx or pfx < 0 or pfx > 32 then return false end
-	if pfx == 0 then return true end
-	local step = 2 ^ (32 - pfx)
-	return math.floor(ip_u32 / step) == math.floor(net_u32 / step)
-end
 
 local function expand_ipv6_groups(ip6)
 	local s = tostring(ip6 or ""):lower():gsub("^%[", ""):gsub("%]$", "")
@@ -1165,12 +1163,12 @@ local function fetch_srs_on_demand(ident)
 	else
 		urls = { jsd, ghp, raw_gh }
 	end
-	local socks_p = api.get_cache_var("GLOBAL_SOCKS_port")
+	local socks_srv = api.get_cache_var("GLOBAL_SOCKS_server")
 	for _, u in ipairs(urls) do
 		local cmd
-		if socks_p and socks_p ~= "" and u == raw_gh then
-			cmd = string.format("curl -fsSL --connect-timeout 6 --max-time 20 -x socks5h://127.0.0.1:%s %s -o %s >/dev/null 2>&1",
-				util.shellquote(socks_p), util.shellquote(u), util.shellquote(tmp))
+		if socks_srv and socks_srv ~= "" and u == raw_gh then
+			cmd = string.format("curl -fsSL --connect-timeout 6 --max-time 20 -x %s %s -o %s >/dev/null 2>&1",
+				util.shellquote("socks5h://" .. socks_srv), util.shellquote(u), util.shellquote(tmp))
 		else
 			cmd = string.format("curl -fsSL --connect-timeout 6 --max-time 20 %s -o %s >/dev/null 2>&1",
 				util.shellquote(u), util.shellquote(tmp))
@@ -1224,21 +1222,30 @@ local function srs_inspector()
 		if type(iter) ~= "function" then
 			return orphans, 0
 		end
-		-- Collect geosite:<tag> references from user custom lists & simple_shunt_rule inline domain_list
+		-- Collect geosite:<tag> and geoip:<tag> references from user custom lists & simple_shunt_rule inline domains/ip_cidrs
 		local active_geosite_tags = { cn = true }
 		local active_geoip_tags = { cn = true, private = true }
 		for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
 			local txt = fs.readfile("/etc/kwall/rules/" .. fn) or ""
-			for tag in txt:gmatch("geosite:([%w!@%.%_%-]+)") do
+			for tag in txt:gmatch("geosite[/:]([%w!@%.%_%-]+)") do
 				active_geosite_tags[tag:lower()] = true
+			end
+		end
+		for _, fn in ipairs({ "direct_ip", "proxy_ip", "block_ip" }) do
+			local txt = fs.readfile("/etc/kwall/rules/" .. fn) or ""
+			for tag in txt:gmatch("geoip[/:]([%w!@%.%_%-]+)") do
+				active_geoip_tags[tag:lower()] = true
 			end
 		end
 		local active_clash_stems = {}
 		uci_foreach("simple_shunt_rule", function(r)
-			local dl = r.domain_list
-			if type(dl) == "table" then dl = table.concat(dl, "\n") end
-			for tag in tostring(dl or ""):gmatch("geosite:([%w!@%.%_%-]+)") do
-				active_geosite_tags[tag:lower()] = true
+			for _, dtok in ipairs(simple_util.to_array(r.domains)) do
+				local tag = tostring(dtok or ""):match("^%s*geosite[/:]([%w!@%.%_%-]+)")
+				if tag then active_geosite_tags[tag:lower()] = true end
+			end
+			for _, itok in ipairs(simple_util.to_array(r.ip_cidrs)) do
+				local tag = tostring(itok or ""):match("^%s*geoip[/:]([%w!@%.%_%-]+)")
+				if tag then active_geoip_tags[tag:lower()] = true end
 			end
 			for _, rsu in ipairs(simple_util.to_array(r.rule_set_urls)) do
 				local cu = api.trim(rsu)
@@ -1875,7 +1882,6 @@ M.server_status = server_status
 M.server_log = server_log
 M.server_get_log = server_get_log
 M.server_clear_log = server_clear_log
-M.com_version = com_version
 M.create_backup = create_backup
 M.inspect_backup = inspect_backup
 M.restore_backup = restore_backup

@@ -11,11 +11,12 @@ function index()
 			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall')
 		else return end
 	end
-	luci.sys.call("mkdir -p /etc/kwall/rules")
+	if not nixio.fs.access("/etc/kwall/rules") then
+		nixio.fs.mkdirr("/etc/kwall/rules")
+	end
 	local api = require "luci.kwall.api"
 	local appname = api.appname		-- global definitions not available
-	local fs = api.fs
-	entry({"admin", "services", appname}).dependent = true
+	local has_singbox = api.finded_com("sing-box")
 	entry({"admin", "services", appname, "show"}, call("show_menu")).leaf = true
 	entry({"admin", "services", appname, "hide"}, call("hide_menu")).leaf = true
 	entry({"admin", "services", appname, "flush_menu_cache"}, call("flush_menu_cache")).leaf = true
@@ -32,7 +33,7 @@ function index()
 	--[[ Client (5-Domain Workspace Architecture) ]]
 	entry({"admin", "services", appname, "settings"}, cbi(appname .. "/client/global"), _("Overview & Basic"), 1).dependent = true
 	entry({"admin", "services", appname, "node_list"}, cbi(appname .. "/client/node_list"), _("Nodes & Subscriptions"), 2).dependent = true
-	if api.finded_com("sing-box") then
+	if has_singbox then
 		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Shunt & Devices"), 3).dependent = true
 	else
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Shunt & Devices"), 3).leaf = true
@@ -40,7 +41,7 @@ function index()
 	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("System & Advanced"), 4).leaf = true
 	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Connections & Diagnostics"), 5).leaf = true
 	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover")).leaf = true
-	if api.finded_com("sing-box") then
+	if has_singbox then
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule")).leaf = true
 	end
 	entry({"admin", "services", appname, "node_subscribe_config"}, cbi(appname .. "/client/node_subscribe_config")).leaf = true
@@ -168,13 +169,6 @@ function index()
 	entry({"admin", "services", appname, "probe_warp_endpoints"}, call("probe_warp_endpoints")).leaf = true
 	entry({"admin", "services", appname, "toggle_warp_clean_exit"}, call("toggle_warp_clean_exit")).leaf = true
 
-	--[[Components version]]
-	local coms = require "luci.kwall.com"
-	local com
-	for _, com in ipairs(coms.order) do
-		entry({"admin", "services", appname, "version_" .. com}, call("com_version", com)).leaf = true
-	end
-
 	--[[Backup]]
 	entry({"admin", "services", appname, "create_backup"}, call("create_backup")).leaf = true
 	entry({"admin", "services", appname, "restore_backup"}, call("restore_backup")).leaf = true
@@ -182,16 +176,15 @@ function index()
 
 	entry({"admin", "services", appname, "fetch_certsha256"}, call("fetch_certsha256")).leaf = true
 	entry({"admin", "services", appname, "fetch_cert_info"}, call("fetch_cert_info")).leaf = true
-	entry({"admin", "services", appname, "gen_wireguard_key"}, call("gen_wireguard_key")).leaf = true
 	entry({"admin", "services", appname, "gen_crypto_key"}, call("gen_crypto_key")).leaf = true
 end
 
 local _M = getfenv(1)
 local _LAZY_ROUTES = {
 	ctrl_status = { "show_menu", "hide_menu", "flush_menu_cache", "get_now_use_node", "failover_status", "failover_action", "get_socks_log", "clear_log", "log_center_data", "runtime_config_data", "log_center_toggle", "check_ip", "index_status", "socks_status", "connect_status", "ping_node", "urltest_node", "batch_urltest", "udp_test_nodes", "node_speed_microtest", "self_heal_switch", "trace_session_action", "quick_switch_route_mode", "sync_router_clock", "dismiss_config_rejected", "compound_node_check", "urltest_runtime_action", "cmdk_context" },
-	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "fetch_cert_info", "gen_wireguard_key", "gen_crypto_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region", "toggle_node_fav", "clean_timeout_nodes", "preview_batch_group", "sub_retry_via_proxy", "dangling_refs_action", "probe_warp_endpoints" },
+	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "fetch_cert_info", "gen_crypto_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region", "toggle_node_fav", "clean_timeout_nodes", "preview_batch_group", "sub_retry_via_proxy", "dangling_refs_action", "probe_warp_endpoints" },
 	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "topology_data", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_ifaces_save", "local_bypass_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "undo_quick_pin", "quick_pin_rule", "shunt_dryrun", "add_overlay_direct", "toggle_warp_clean_exit" },
-	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "srs_inspector", "external_rulesets_action", "pkg_update_action", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "com_version", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "webdav_action", "reset_config", "flush_set" },
+	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "srs_inspector", "external_rulesets_action", "pkg_update_action", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "webdav_action", "reset_config", "flush_set" },
 	ctrl_diag = { "connections_data", "connections_close", "connections_capture", "diag_domain", "export_diagnostics", "unlock_probe", "ip_quality_probe", "fault_selfcheck", "route_matrix_check", "nat_probe", "fix_dnsmasq", "dns_auto_tune", "leak_shield_test", "underlay_wan_check", "quick_enable_block_quic", "google_area_check", "pcap_capture_action" },
 }
 

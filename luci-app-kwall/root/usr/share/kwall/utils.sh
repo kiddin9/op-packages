@@ -495,11 +495,11 @@ get_ip_port_from() {
 
 parse_doh() {
 	local __doh=$1 __url_var=$2 __host_var=$3 __port_var=$4 __bootstrap_var=$5
-	__doh=$(printf '%s' "$__doh" | tr -d ' \t\n')
+	__doh=$(printf '%s' "$__doh" | tr -d ' \t\r\n')
 	local __url=${__doh%%,*}
 	local __bootstrap=${__doh#*,}
 	[ "$__bootstrap" = "$__doh" ] && __bootstrap=""
-	local __host_port=$(lua_api "get_domain_from_url(\"${__url}\")")
+	local __host_port=$(KWALL_DOH_URL="$__url" lua -e "local api = require 'luci.kwall.api'; print(api.get_domain_from_url(os.getenv('KWALL_DOH_URL') or '') or '')" 2>/dev/null)
 	local __host __port
 	if echo "${__host_port}" | grep -q '^\[.*\]:[0-9]\+$'; then
 		__host=${__host_port%%]:*}]
@@ -513,33 +513,15 @@ parse_doh() {
 	fi
 	__host=${__host#[}
 	__host=${__host%]}
-	if [ "$(lua_api "is_ip(\"${__host}\")")" = "true" ]; then
+	local __is_ip=$(KWALL_DOH_HOST="$__host" lua -e "local api = require 'luci.kwall.api'; print(api.is_ip(os.getenv('KWALL_DOH_HOST') or '') and 'true' or 'false')" 2>/dev/null)
+	if [ "$__is_ip" = "true" ]; then
 		__bootstrap=${__host}
 	elif [ -z "${__bootstrap}" ] && [ -n "${__host}" ]; then
-		local __host_lc=$(printf '%s' "${__host}" | tr 'A-Z' 'a-z')
-		case "${__host_lc}" in
-			cloudflare-dns.com|one.one.one.one|mozilla.cloudflare-dns.com|chrome.cloudflare-dns.com) __bootstrap="1.1.1.1" ;;
-			security.cloudflare-dns.com) __bootstrap="1.1.1.2" ;;
-			family.cloudflare-dns.com) __bootstrap="1.1.1.3" ;;
-			dns.google|dns.google.com|dns64.dns.google) __bootstrap="8.8.8.8" ;;
-			dns.quad9.net|dns9.quad9.net) __bootstrap="9.9.9.9" ;;
-			dns10.quad9.net) __bootstrap="149.112.112.10" ;;
-			dns11.quad9.net) __bootstrap="9.9.9.11" ;;
-			doh.opendns.com) __bootstrap="146.112.41.2" ;;
-			dns.opendns.com) __bootstrap="208.67.222.222" ;;
-			dns.adguard-dns.com|dns.adguard.com) __bootstrap="94.140.14.14" ;;
-			unfiltered.adguard-dns.com) __bootstrap="94.140.14.140" ;;
-			family.adguard-dns.com) __bootstrap="94.140.14.15" ;;
-			freedns.controld.com|p0.freedns.controld.com|p1.freedns.controld.com|p2.freedns.controld.com|p3.freedns.controld.com) __bootstrap="76.76.2.11" ;;
-			dns.mullvad.net) __bootstrap="194.242.2.2" ;;
-			dns.alidns.com) __bootstrap="223.5.5.5" ;;
-			doh.pub|dot.pub) __bootstrap="1.12.12.12" ;;
-			doh.360.cn|dot.360.cn) __bootstrap="101.226.4.6" ;;
-		esac
+		__bootstrap=$(KWALL_DOH_HOST="$__host" lua -e "local api = require 'luci.kwall.api'; print(api.resolve_known_dns_static_ip(os.getenv('KWALL_DOH_HOST') or '') or '')" 2>/dev/null)
 	fi
 	__bootstrap=${__bootstrap#[}
 	__bootstrap=${__bootstrap%]}
-	eval "${__url_var}='${__url}' ${__host_var}='${__host}' ${__port_var}='${__port}' ${__bootstrap_var}='${__bootstrap}'"
+	eval "${__url_var}=$(shell_quote "$__url") ${__host_var}=$(shell_quote "$__host") ${__port_var}=$(shell_quote "$__port") ${__bootstrap_var}=$(shell_quote "$__bootstrap")"
 }
 
 
@@ -551,10 +533,11 @@ hosts_foreach() {
 	local __ret=1
 
 	[ -z "${__hosts}" ] && return 0
-	local __ip __port
-	for __host in $(echo $__hosts | sed 's/[ ,]/\n/g'); do
+	local __ip __port __host
+	for __host in $(printf '%s' "$__hosts" | tr ' ,' '\n\n'); do
+		[ -n "$__host" ] || continue
 		get_ip_port_from "$__host" "__ip" "__port"
-		eval "$__func \"${__host}\" \"\${__ip}\" \"\${__port:-${__default_port}}\" \"$@\""
+		"$__func" "$__host" "$__ip" "${__port:-$__default_port}" "$@"
 		__ret=$?
 		[ ${__ret} -ge ${ERROR_NO_CATCH:-1} ] && return ${__ret}
 	done
@@ -562,11 +545,11 @@ hosts_foreach() {
 }
 
 check_host() {
-	local f=${1}
-	a=$(echo $f | grep "\/")
-	[ -n "$a" ] && return 1
-	# 判断是否包含汉字~
-	local tmp=$(echo -n $f | awk '{print gensub(/[!-~]/,"","g",$0)}')
+	local f="${1}"
+	case "$f" in
+		""|*/*) return 1 ;;
+	esac
+	local tmp="$(printf '%s' "$f" | LC_ALL=C tr -d '!-~')"
 	[ -n "$tmp" ] && return 1
 	return 0
 }
@@ -739,21 +722,19 @@ check_ver() {
 }
 
 has_1_65535() {
-	local val="$1"
-	val=${val//:/-}
-	case ",$val," in
-		*,1-65535,*) return 0 ;;
+	case ",$1," in
+		*,1-65535,*|*,1:65535,*) return 0 ;;
 		*) return 1 ;;
 	esac
 }
 
 
 delete_ip2route() {
-	ip rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
-	ip rule del fwmark 0x4b005732 table 106 2>/dev/null
+	while ip rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null; do :; done
+	while ip rule del fwmark 0x4b005732 table 106 2>/dev/null; do :; done
 	ip route flush table 106 2>/dev/null
-	ip -6 rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
-	ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
+	while ip -6 rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null; do :; done
+	while ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null; do :; done
 	ip -6 route flush table 106 2>/dev/null
 }
 
@@ -792,22 +773,18 @@ ln_run() {
 
 	# Lua 5.1 only sets arg for scripts. Use exec to preserve the monitored PID.
 	case "$ln_name" in
-		sing-box*|naive|hysteria)
+		sing-box*)
 			local _go_memlimit=""
-			case "$ln_name" in
-				sing-box*)
-					if [ -z "${GOMEMLIMIT:-}" ] && [ -r /proc/meminfo ]; then
-						local _mem_kb
-						_mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
-						if [ -n "$_mem_kb" ] && [ "$_mem_kb" -gt 0 ] && [ "$_mem_kb" -le 560000 ] 2>/dev/null; then
-							local _mem_mib=$(( (_mem_kb * 45) / 102400 ))
-							[ "$_mem_mib" -lt 96 ] && _mem_mib=96
-							[ "$_mem_mib" -gt 240 ] && _mem_mib=240
-							_go_memlimit="${_mem_mib}MiB"
-						fi
-					fi
-					;;
-			esac
+			if [ -z "${GOMEMLIMIT:-}" ] && [ -r /proc/meminfo ]; then
+				local _mem_kb
+				_mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
+				if [ -n "$_mem_kb" ] && [ "$_mem_kb" -gt 0 ] && [ "$_mem_kb" -le 560000 ] 2>/dev/null; then
+					local _mem_mib=$(( (_mem_kb * 45) / 102400 ))
+					[ "$_mem_mib" -lt 96 ] && _mem_mib=96
+					[ "$_mem_mib" -gt 240 ] && _mem_mib=240
+					_go_memlimit="${_mem_mib}MiB"
+				fi
+			fi
 			local _go_tz=""
 			_go_tz="$(ensure_go_core_tz 2>/dev/null || true)"
 			set -- -c 'if [ -n "$1" ]; then GOMEMLIMIT="$1"; export GOMEMLIMIT; fi; if [ -n "$2" ]; then TZ="$2"; export TZ; fi; shift 2; exec lua - "$@" <<-"LUA"
@@ -827,7 +804,7 @@ ln_run() {
 	"$file_func" "$@" </dev/null >>"$output" 2>&1 6>&- 7>&- 8>&- 9>&- &
 	local pid=$!
 	case "$ln_name" in
-		sing-box*|chinadns_ng*|dnsmasq*|naive|hysteria)
+		sing-box*|chinadns_ng*|dnsmasq*)
 			if [ -n "$pid" ] && [ -w "/proc/$pid/oom_score_adj" ]; then
 				printf '%s' "-500" > "/proc/$pid/oom_score_adj" 2>/dev/null || true
 			fi
@@ -1107,7 +1084,7 @@ sync_wan_ip_cache_and_conntrack() {
 
 	local has_ct=0
 	command -v conntrack >/dev/null 2>&1 && has_ct=1
-	local old_ip flushed=0
+	local old_ip
 	for old_ip in $old_ips; do
 		case " $new_ips " in
 			*" $old_ip "*) ;;
@@ -1121,11 +1098,9 @@ sync_wan_ip_cache_and_conntrack() {
 						conntrack -D -p udp --reply-dst "$old_ip" >/dev/null 2>&1
 					fi
 				fi
-				flushed=1
 			;;
 		esac
 	done
-	[ "$flushed" = "1" ] && ip route flush cache >/dev/null 2>&1
 	return 0
 }
 
@@ -1153,71 +1128,8 @@ resolve_catchall_tcp_ports() {
 
 emit_builtin_ip_rules() {
 	case "$1" in
-		direct_ip)
-			cat <<-'EOF'
-				223.5.5.5
-				223.6.6.6
-				119.29.29.29
-				119.28.28.28
-				1.12.12.12
-				120.53.53.53
-				114.114.114.114
-				114.114.115.115
-				180.184.1.1
-				180.184.2.2
-				180.76.76.76
-				101.226.4.6
-				218.30.118.6
-				203.107.6.88
-				2400:3200::1
-				2400:3200:baba::1
-				2402:4e00::
-			EOF
-		;;
-		proxy_ip)
-			cat <<-'EOF'
-				149.154.160.0/20
-				95.161.64.0/20
-				91.108.0.0/22
-				91.108.4.0/22
-				91.108.8.0/22
-				91.108.12.0/22
-				91.108.16.0/22
-				91.108.20.0/22
-				91.108.56.0/22
-				91.105.192.0/23
-				185.76.151.0/24
-				109.239.140.0/24
-				67.198.55.0/24
-				2001:67c:4e8::/48
-				2001:b28:f23c::/47
-				2001:b28:f23f::/48
-				2001:b28:f242::/48
-				2a0a:f280::/32
-				1.1.1.1
-				1.0.0.1
-				1.1.1.2
-				1.0.0.2
-				8.8.8.8
-				8.8.4.4
-				9.9.9.9
-				149.112.112.112
-				208.67.222.222
-				208.67.220.220
-				146.112.41.2
-				94.140.14.14
-				94.140.15.15
-				94.140.14.140
-				94.140.14.141
-				2606:4700:4700::1111
-				2606:4700:4700::1001
-				2606:4700:4700::1112
-				2606:4700:4700::1002
-				2001:4860:4860::8888
-				2001:4860:4860::8844
-				2620:fe::fe
-				2620:fe::9
-			EOF
+		direct_ip|proxy_ip)
+			[ -f "${RULES_PATH}/$1" ] && sed 's/#.*//; /^[[:space:]]*$/d' "${RULES_PATH}/$1" 2>/dev/null
 		;;
 	esac
 }

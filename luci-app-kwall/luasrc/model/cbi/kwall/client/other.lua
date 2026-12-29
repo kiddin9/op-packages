@@ -66,11 +66,6 @@ api.ensure_singleton_sections()
 m = Map()
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
-local global_sec_id = "@global[0]"
-m:foreach("global", function(gs)
-	global_sec_id = gs[".name"]
-	return false
-end)
 local gother_sec_id = "@global_other[0]"
 m:foreach("global_other", function(go)
 	gother_sec_id = go[".name"]
@@ -112,9 +107,17 @@ if has_singbox then
 end
 s_global:tab("Socks", socks_tab_title)
 s_global:tab("maintain", translate("System & Maintain"))
-local _req_other_tab = luci.http.formvalue("tab")
+local _req_other_tab = tostring(luci.http.formvalue("tab") or ""):lower()
 if _req_other_tab == "app_update" or _req_other_tab == "maintain" then
 	s_global.selected_tab = "maintain"
+elseif _req_other_tab == "socks" then
+	s_global.selected_tab = "Socks"
+elseif _req_other_tab == "forwarding" then
+	s_global.selected_tab = "forwarding"
+elseif _req_other_tab == "core" and has_singbox then
+	s_global.selected_tab = "core"
+elseif _req_other_tab == "adv" then
+	s_global.selected_tab = "adv"
 end
 
 -- 1. Sub-Tab: Advanced DNS (adv)
@@ -360,6 +363,8 @@ o = s_global:taboption("adv", Value, "dns_coop_port", translate("Fixed Shunt DNS
 o.datatype = "port"
 o.default = "1253"
 o.placeholder = "1253"
+o:depends("dns_coop_enable", "1")
+api.preserve_when_hidden(o, "dns_coop_enable", "1")
 
 if has_singbox then
 	o = s_global:taboption("adv", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
@@ -672,8 +677,15 @@ if has_singbox then
 end
 
 -- 4. Sub-Tab: Local Socks (Socks)
+local o_socks_div = s_global:taboption("Socks", DummyValue, "_div_socks_main", "")
+o_socks_div.template = m:template_path("/cbi/section_divider")
+o_socks_div.divider_title = translate("Local SOCKS5 / HTTP Proxy Server")
+o_socks_div.divider_desc = translate("Expose independent local proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours")
+o_socks_div.is_first = true
+
 o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Main switch"),
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
+o.default = "0"
 o.rmempty = false
 if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
 	o.description = (o.description or "") .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
@@ -688,7 +700,7 @@ o = s_global:taboption("maintain", DummyValue, "_app_version_embed")
 o.template = m:template_path("/app_update/app_version")
 o.com = com
 
-o = s_global:taboption("maintain", DummyValue, "")
+o = s_global:taboption("maintain", DummyValue, "_backup_embed")
 o.template = m:template_path("/global/backup")
 
 -- [[ Mounted Sections for Categorized Sub-Tabs ]] --
@@ -758,7 +770,7 @@ local has_tproxy, has_ipv6_tproxy = has_tproxy_glob, has_ipv6_tproxy_glob
 if has_tproxy and has_ipv6_tproxy then
 	o = s:option(Flag, "ipv6_tproxy", translate("IPv6 TProxy"),
 		translate("Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."))
-	o.default = 0
+	o.default = "0"
 	o.rmempty = false
 end
 
@@ -965,7 +977,7 @@ end
 s = m:section(NamedSection, "@global_delay[0]", "global_delay", translate("Delay Settings"))
 
 o = s:option(Flag, "start_daemon", translate("Open and close Daemon"))
-o.default = 1
+o.default = "1"
 o.rmempty = false
 
 o = s:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
@@ -1001,6 +1013,9 @@ o.default = "04:00"
 o.placeholder = "04:00"
 o.datatype = "timehhmm"
 o.forcewrite = true
+o:depends("restart_week_mode", "7")
+o:depends("restart_week_mode", "1")
+api.preserve_when_hidden(o, "restart_week_mode", { "7", "1" })
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
 	if v == "" then return "04:00" end
@@ -1014,6 +1029,8 @@ o:value("12", translate("Every 12 hours"))
 o:value("24", translate("Every 24 hours"))
 o.default = "12"
 o.forcewrite = true
+o:depends("restart_week_mode", "8")
+api.preserve_when_hidden(o, "restart_week_mode", "8")
 o.cfgvalue = function(self, section)
 	local v = tostring(self.map:get(section, self.option) or "")
 	return (v == "6" or v == "12" or v == "24") and v or "12"
@@ -1055,7 +1072,8 @@ o.write = function(self, section, value)
 end
 
 -- E. Mounted into `Socks` Tab: Socks Server Table
-s2 = m:section(TypedSection, "socks")
+s2 = m:section(TypedSection, "socks", translate("Local Socks Instances"))
+s2.description = translate("Each instance listens on its own local port (Mixed SOCKS5 + HTTP by default) and can bind to any proxy node, URLTest group, or Follow Current Main Node.")
 s2.template = "cbi/tblsection"
 s2.sortable = true
 s2.anonymous = true
@@ -1177,7 +1195,7 @@ function s2.remove(e, t)
 end
 
 o = s2:option(Flag, "enabled", translate("Enable"))
-o.default = 1
+o.default = "1"
 o.rmempty = false
 
 local o_socks = s2:option(ListValue, "node", translate("Socks Node"))

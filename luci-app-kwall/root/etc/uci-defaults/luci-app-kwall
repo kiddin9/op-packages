@@ -22,6 +22,7 @@ uci -q batch <<-EOF
 	set firewall.kwall=include
 	set firewall.kwall.type='script'
 	set firewall.kwall.path='/var/etc/kwall.include'
+	set firewall.kwall.fw4_compatible='1'
 
 	set dhcp.@dnsmasq[0].localuse=1
 	commit dhcp

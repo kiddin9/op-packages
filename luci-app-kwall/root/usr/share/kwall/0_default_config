@@ -8,7 +8,7 @@ config global
 	option v2ray_dns_mode 'doh'
 	option remote_dns '1.1.1.1'
 	option remote_dns_doh 'https://cloudflare-dns.com/dns-query,1.1.1.1'
-	option chinadns_ng_default_tag 'none'
+	option chinadns_ng_default_tag 'smart'
 	option dns_redirect '1'
 	option dns_coop_enable '0'
 	option dns_coop_port '1253'
@@ -31,8 +31,8 @@ config global
 	option failover_comfort_rtt '130'
 	option failover_min_diff '60'
 	option failover_restore '1'
-	option log_node '0'
-	option loglevel 'error'
+	option log_node '1'
+	option loglevel 'warn'
 	option log_chinadns_ng '0'
 
 config global_delay

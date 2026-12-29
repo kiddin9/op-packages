@@ -1,3 +1,4 @@
+local api = api or require "luci.kwall.api"
 if not api.finded_com("sing-box") then
 	return
 end
@@ -25,7 +26,10 @@ o.rewrite_option = "protocol"
 o = s:option(Value, "address", translate("Address (Support Domain Name)"))
 o.validate = function(self, value)
 	local v = api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
-	return v
+	if v ~= "" and (api.datatypes.hostname(v) or api.datatypes.ipaddr(v)) then
+		return v
+	end
+	return nil, translate("Not valid domain name, please re-enter!")
 end
 
 o = s:option(Value, "port", translate("Port"))

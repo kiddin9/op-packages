@@ -92,7 +92,6 @@ local sub_total_cnt, sub_ok_cnt, sub_fail_cnt = 0, 0, 0
 -- [[ 逻辑锁 End ]] --
 
 local has_singbox = api.finded_com("sing-box")
-local has_hysteria2 = api.finded_com("hysteria")
 local DEFAULT_ALLOWINSECURE = true
 -- 展开 DynamicList 每行中的关键字，保留原有空格并忽略空项和重复项。
 local function split_filter_keywords(list)
@@ -126,17 +125,6 @@ local DEFAULT_FILTER_KEYWORD = {
 	mode = derive_keyword_mode(uci_get("@global_subscribe[0]", "filter_keyword_mode"), _g_discard, _g_keep),
 	discard_list = _g_discard,
 	keep_list = _g_keep
-}
--- 取节点使用core类型（节点订阅页面未设置时，自动取默认）
-local DEFAULT_SS_TYPE = has_singbox and "sing-box" or nil
-local DEFAULT_TROJAN_TYPE = has_singbox and "sing-box" or nil
-local DEFAULT_VMESS_TYPE = has_singbox and "sing-box" or nil
-local DEFAULT_VLESS_TYPE = has_singbox and "sing-box" or nil
-local DEFAULT_HYSTERIA2_TYPE = api.get_core("hysteria2_type", {{has_hysteria2,"hysteria2"},{has_singbox,"sing-box"}})
-local DEFAULT_OTHER_TYPE = has_singbox and "sing-box" or nil
-local core_has = {
-	["sing-box"] = has_singbox,
-	["hysteria2"] = has_hysteria2
 }
 -- 每个订阅只准备一次过滤配置，5 / 未设置时继承全局。
 
@@ -266,7 +254,7 @@ end
 
 -- 节点解析出备注后，再按当前订阅的配置判断是否丢弃。
 local function is_filter_keyword(filter, value)
-	if filter_cfg and filter_cfg.country_rules and not passes_country_rules(value, filter_cfg.country_rules) then return true end
+	if filter and filter.country_rules and not passes_country_rules(value, filter.country_rules) then return true end
 	if filter.mode == "1" then
 		return match_filter_keywords(value, filter.discard_list)
 	elseif filter.mode == "2" then
@@ -706,7 +694,7 @@ local function get_subscribe_info(cfgid, value)
 end
 
 -- 设置 ss 协议实现类型
-local function set_ss_implementation(_, result)
+local function set_ss_implementation(result)
 	if has_singbox then
 		result.type = 'sing-box'
 		result.protocol = 'shadowsocks'
@@ -725,7 +713,12 @@ local function parse_host_port(host_port, default_port)
 		address = authority:match("^%[([^%]]+)%]$")
 	end
 	if not address then
-		address, port = authority:match("^([^:]+):(.*)$")
+		local _, colons = authority:gsub(":", "")
+		if colons == 1 then
+			address, port = authority:match("^([^:]+):(.*)$")
+		else
+			address = authority
+		end
 	end
 	return address or authority, (port and port ~= "") and port or default_port
 end
@@ -734,6 +727,7 @@ local CRYPTO_PLUS_SAFE_PARAMS = {
 	pbk = true, ech = true, pqv = true, pcs = true, spki = true,
 	pinsha256 = true, encryption = true, extra = true, seed = true,
 	key = true, ["shadow-tls"] = true, fm = true,
+	publickey = true, presharedkey = true, ["obfs-password"] = true, obfs_password = true,
 }
 
 local function parse_uri_query_params(qs, lower_keys)
@@ -755,9 +749,9 @@ local function parse_uri_query_params(qs, lower_keys)
 end
 
 local function split_uri_userinfo_host_query(raw_part)
-	local s = tostring(raw_part or ""):gsub("/%?", "?")
+	local s = tostring(raw_part or "")
 	local qpos = s:find("?", 1, true)
-	local main_part = qpos and s:sub(1, qpos - 1) or s
+	local main_part = (qpos and s:sub(1, qpos - 1) or s):gsub("/+$", "")
 	local query_part = qpos and s:sub(qpos + 1) or ""
 	-- Split at the LAST '@' in main_part so passwords containing '@' are preserved intact
 	local user_part, host_part = main_part:match("^(.*)@([^@]+)$")
@@ -814,14 +808,7 @@ end
 
 -- 处理数据
 local function processData(szType, content, add_mode, group, sub_cfg)
-	--log(2, content, add_mode, group)
 	local sub_allowinsecure = DEFAULT_ALLOWINSECURE
-	local sub_ss_type = DEFAULT_SS_TYPE
-	local sub_trojan_type = DEFAULT_TROJAN_TYPE
-	local sub_vmess_type = DEFAULT_VMESS_TYPE
-	local sub_vless_type = DEFAULT_VLESS_TYPE
-	local sub_hysteria2_type = DEFAULT_HYSTERIA2_TYPE
-	local sub_other_type = DEFAULT_OTHER_TYPE
 	if sub_cfg then
 		sub_allowinsecure = (sub_cfg.allowInsecure == "1") and true or nil
 	end
@@ -887,7 +874,6 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					detour = qp.detour,
 					iface = qp.iface,
 					no_udp = qp.no_udp,
-					no_udp = qp.no_udp,
 				}
 			end
 		end
@@ -940,7 +926,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		-- result.mux = 1
 		-- result.mux_concurrency = 8
 
-		info.path = (info.path and info.path ~= "") and UrlDecode(info.path) or nil
+		info.path = (info.path and info.path ~= "") and info.path or nil
 
 		if not info.net then info.net = "tcp" end
 		info.net = string.lower(info.net)
@@ -1021,7 +1007,6 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.tls_serverName = (info.sni and info.sni ~= "") and info.sni or info.host
 			result.tls_pinSHA256 = info.pcs
 			result.tls_pubkeySHA256 = info.spki
-			result.tls_pubkeySHA256 = info.spki
 			result.tls_CertByName = info.vcn
 			local insecure = info.allowinsecure or info.allowInsecure or info.insecure
 			result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
@@ -1041,12 +1026,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.finalmask = (info.fm and info.fm ~= "") and api.base64Encode(info.fm) or nil
 		result._preproxy_tag = (info.detour and info.detour ~= "") and info.detour or nil
 		if tostring(info.no_udp or "") == "1" then result.udp_disabled = "1" end
-		if tostring(info.no_udp or "") == "1" then result.udp_disabled = "1" end
 		result._bind_iface = (info.iface and info.iface ~= "") and info.iface or nil
 
 
 	elseif szType == "ss" then
-		result = set_ss_implementation(sub_ss_type, result)
+		result = set_ss_implementation(result)
 		if not result then return nil end
 
 		--SS-URI = "ss://" userinfo "@" hostname ":" port [ "/" ] [ "?" plugin ] [ "#" tag ]
@@ -1252,7 +1236,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 
 			if params["shadow-tls"] then
 				if result.type ~= "sing-box" then
-					result.error_msg = sub_ss_type .. " 不支持 shadow-tls 插件。"
+					result.error_msg = tostring(result.type or "当前核心") .. " 不支持 shadow-tls 插件。"
 				else
 					-- 解析SS Shadow-TLS 专用参数
 					local function parseShadowTLSParams(b64str, out)
@@ -1322,7 +1306,6 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.reality_mldsa65Verify = params.pqv or nil
 					if params.rpq == "0" or params.rpq == "1" then result.reality_pq = params.rpq end
 				end
-				result.tls_pubkeySHA256 = result.tls_pubkeySHA256 or params.spki
 				if params.ech and params.ech ~= "" then
 					result.ech = "1"
 					result.ech_config = params.ech
@@ -1404,7 +1387,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		end
 
 	elseif szType == "ssd" then
-		result = set_ss_implementation(sub_ss_type, result)
+		result = set_ss_implementation(result)
 		if not result then return nil end
 		result.address = content.server
 		result.port = content.port
@@ -1412,6 +1395,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.method = content.encryption
 		result.plugin = content.plugin
 		result.plugin_opts = content.plugin_options
+		if result.plugin and result.plugin ~= "" then
+			result.plugin_enabled = "1"
+		end
 		result.group = content.airport
 		result.remarks = content.remarks
 	elseif szType == "vless" then
@@ -1590,21 +1576,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		local Info = content
-		if content:find("@") then
-			local contents = split(content, "@")
-			result.hysteria2_auth_password = UrlDecode(contents[1])
-			Info = (contents[2] or ""):gsub("/%?", "?")
+		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+		if u_part then
+			result.hysteria2_auth_password = UrlDecode(u_part:gsub("%+", "%%2B"))
 		end
-		local query = split(Info, "%?")
-		local host_port = query[1]
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[v:sub(1, s - 1):lower()] = UrlDecode(v:sub(s + 1))
-			end
-		end
+		local params = parse_uri_query_params(q_part, true)
 		result.address, result.port = parse_host_port(host_port, "443")
 		result.tls_serverName = params.sni
 		result.tls_pinSHA256 = params.pcs or params.pinsha256
@@ -1655,30 +1631,20 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		local Info = content
-		if content:find("@", 1, true) then
-			local contents = split(content, "@")
-			local auth = contents[1] or ""
+		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+		if u_part then
+			local auth = u_part
 			local idx = auth:find(":", 1, true)
 			if not idx then --修正某些链接会把uuid和password之间的:进行编码
-				auth = UrlDecode(auth)
+				auth = UrlDecode(auth:gsub("%+", "%%2B"))
 				idx = auth:find(":", 1, true)
 			end
 			if idx then
-				result.uuid = UrlDecode(auth:sub(1, idx - 1))
-				result.password = UrlDecode(auth:sub(idx + 1))
-			end
-			Info = (contents[2] or ""):gsub("/%?", "?")
-		end
-		local query = split(Info, "%?")
-		local host_port = query[1]
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[v:sub(1, s - 1):lower()] = UrlDecode(v:sub(s + 1))
+				result.uuid = UrlDecode(auth:sub(1, idx - 1):gsub("%+", "%%2B"))
+				result.password = UrlDecode(auth:sub(idx + 1):gsub("%+", "%%2B"))
 			end
 		end
+		local params = parse_uri_query_params(q_part, true)
 		result.address, result.port = parse_host_port(host_port, "443")
 		result.tls_serverName = params.sni
 		result.tls_disable_sni = params.disable_sni
@@ -1706,20 +1672,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		if content:find("@") then
-			local Info = split(content, "@")
-			result.password = UrlDecode(Info[1])
+		if content:find("@", 1, true) then
+			local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+			result.password = UrlDecode((u_part or ""):gsub("%+", "%%2B"))
 			local port = "443"
-			Info[2] = (Info[2] or ""):gsub("/%?", "?")
-			local query = split(Info[2], "%?")
-			local host_port = query[1]
-			local params = {}
-			for _, v in pairs(split(query[2], '&')) do
-				local s = v:find("=", 1, true)
-				if s and s > 1 then
-					params[v:sub(1, s - 1):lower()] = UrlDecode(v:sub(s + 1))
-				end
-			end
+			local params = parse_uri_query_params(q_part, true)
 			result.address, port = parse_host_port(host_port, port)
 			result.tls = "0"
 			if not params.security or params.security == "" then
@@ -1770,30 +1727,19 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		local Info = content
-		if content:find("@", 1, true) then
-			local contents = split(content, "@")
-			local auth = contents[1] or ""
-			local idx = auth:find(":", 1, true)
+		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+		if u_part then
+			local idx = u_part:find(":", 1, true)
 			-- 先按明文冒号拆分，再分别解码；没有分隔符时整个 userinfo 是密码。
 			if idx then
-				result.username = UrlDecode(auth:sub(1, idx - 1))
-				result.password = UrlDecode(auth:sub(idx + 1))
+				result.username = UrlDecode(u_part:sub(1, idx - 1):gsub("%+", "%%2B"))
+				result.password = UrlDecode(u_part:sub(idx + 1):gsub("%+", "%%2B"))
 			else
 				result.username = ""
-				result.password = UrlDecode(auth)
-			end
-			Info = (contents[2] or ""):gsub("/%?", "?")
-		end
-		local query = split(Info, "%?")
-		local host_port = query[1]
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[v:sub(1, s - 1)] = UrlDecode(v:sub(s + 1))
+				result.password = UrlDecode(u_part:gsub("%+", "%%2B"))
 			end
 		end
+		local params = parse_uri_query_params(q_part, false)
 		result.address, result.port = parse_host_port(host_port, "443")
 		result.tls_serverName = params.sni
 		result.uot = params.uot
@@ -1822,22 +1768,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		local Info = content
-		if content:find("@") then
-			local info = split(content, "@")
-			result.snell_psk = UrlDecode(info[1])
-			Info = info[2]
+		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+		if u_part then
+			result.snell_psk = UrlDecode(u_part:gsub("%+", "%%2B"))
 		end
-		Info = (Info or ""):gsub("/%?", "?")
-		local query = split(Info, "%?")
-		local host_port = query[1]
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1))
-			end
-		end
+		local params = parse_uri_query_params(q_part, true)
 		result.address, result.port = parse_host_port(host_port, "443")
 		result.snell_psk = params.psk or result.snell_psk
 		result.password = params.userkey
@@ -1869,17 +1804,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if not content:find("@", 1, true) then
 			return nil
 		end
-		local contents = split(content, "@")
-		result.wireguard_secret_key = UrlDecode((contents[1] or ""):gsub("%+", "%%2B"))
-		local query = split(contents[2] or "", "%?")
-		local host_port = query[1]
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
-			end
-		end
+		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+		result.wireguard_secret_key = UrlDecode((u_part or ""):gsub("%+", "%%2B"))
+		local params = parse_uri_query_params(q_part, true)
 		result.address, result.port = parse_host_port(host_port, "51820")
 		result.wireguard_public_key = params.publickey
 		result.wireguard_preSharedKey = params.presharedkey
@@ -2085,39 +2012,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				if params[ak] and params[ak] ~= "" then result["amnezia_" .. ak] = params[ak] end
 			end
 		end
-		-- Universal query fallback for detour= (chain proxy) and no_udp=1 (Surfboard udp-relay=false)
-	if szType ~= "vmess" and type(content) == "string" and content:find("?", 1, true) then
-		local q_raw = content:match("%?([^#]*)") or ""
-		if q_raw ~= "" then
-			if not result._preproxy_tag then
-				local d_val = q_raw:match("[%?&]detour=([^&#]+)") or q_raw:match("^detour=([^&#]+)")
-				if d_val and d_val ~= "" then result._preproxy_tag = UrlDecode(d_val) end
-			end
-			if q_raw:find("no_udp=1", 1, true) or q_raw:find("udp=0", 1, true) or q_raw:find("udp=false", 1, true) then
-				result.udp_disabled = "1"
-			end
-		end
-	end
-	if szType == "http" then
-		result.udp_disabled = "1"
-	end
-	-- Universal query fallback for detour= (chain proxy) and no_udp=1 (Surfboard udp-relay=false)
-	if szType ~= "vmess" and type(content) == "string" and content:find("?", 1, true) then
-		local q_raw = content:match("%?([^#]*)") or ""
-		if q_raw ~= "" then
-			if not result._preproxy_tag then
-				local d_val = q_raw:match("[%?&]detour=([^&#]+)") or q_raw:match("^detour=([^&#]+)")
-				if d_val and d_val ~= "" then result._preproxy_tag = UrlDecode(d_val) end
-			end
-			if q_raw:find("no_udp=1", 1, true) or q_raw:find("udp=0", 1, true) or q_raw:find("udp=false", 1, true) then
-				result.udp_disabled = "1"
-			end
-		end
-	end
-	if szType == "http" then
-		result.udp_disabled = "1"
-	end
-	if not result.remarks or result.remarks == "" then result.remarks = "Cloudflare WARP" end
+		if not result.remarks or result.remarks == "" then result.remarks = "Cloudflare WARP" end
 	elseif szType == "mieru" or szType == "mierus" then
 		if not (has_singbox and api.singbox_has_mieru()) then
 			log("跳过 Mieru 节点，因当前核心未启用 with_mieru 编译支持。")
@@ -2262,6 +2157,30 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		log("暂时不支持 " .. szType .. " 类型的节点订阅，跳过此节点。")
 		return nil
 	end
+	-- Universal query fallback for detour= (chain proxy) and no_udp=1 (Surfboard udp-relay=false)
+	if szType ~= "vmess" and type(content) == "string" and content:find("?", 1, true) then
+		local q_raw = content:match("%?([^#]*)") or ""
+		if q_raw ~= "" then
+			if not result._preproxy_tag then
+				local d_val = q_raw:match("[%?&]detour=([^&#]+)") or q_raw:match("^detour=([^&#]+)")
+				if d_val and d_val ~= "" then result._preproxy_tag = UrlDecode(d_val) end
+			end
+			if q_raw:find("no_udp=1", 1, true) or q_raw:find("udp=0", 1, true) or q_raw:find("udp=false", 1, true) then
+				result.udp_disabled = "1"
+			end
+		end
+	end
+	if szType == "http" or szType == "https" then
+		result.udp_disabled = "1"
+	end
+	if result.remarks and result.remarks ~= "" then
+		-- Normalize non-regional rainbow flag prefix sometimes emitted by panels on Taiwan nodes
+		if result.remarks:find("\240\159\143\179", 1, true) and result.remarks:find("\240\159\140\136", 1, true) then
+			result.remarks = result.remarks
+				:gsub("\240\159\143\179\239\184\143\226\128\141\240\159\140\136", "\240\159\135\185\240\159\135\188")
+				:gsub("\240\159\143\179\226\128\141\240\159\140\136", "\240\159\135\185\240\159\135\188")
+		end
+	end
 	if not result.remarks or result.remarks == "" then
 		if result.address and result.port then
 			result.remarks = result.address .. ':' .. result.port
@@ -2323,10 +2242,11 @@ local function curl(url, file, ua, mode, extra_headers)
 	elseif ua == "kwall" then
 		ua = pw_v2rayn_ua
 	end
-	curl_args[#curl_args + 1] = '--user-agent "' .. ua .. '"'
+	curl_args[#curl_args + 1] = "--user-agent " .. api.util.shellquote(ua)
 
 	local cookie_file = "/tmp/cookie_" .. api.gen_random_char(5)
-	curl_args[#curl_args + 1] = '-c "' .. cookie_file .. '" -b "' .. cookie_file .. '"'
+	local q_cookie = api.util.shellquote(cookie_file)
+	curl_args[#curl_args + 1] = "-c " .. q_cookie .. " -b " .. q_cookie
 
 	local return_code, result
 	if mode == "direct" then
@@ -2419,6 +2339,68 @@ local function truncate_nodes(group)
 	uci_save(true)
 end
 
+local function is_same_node_group(old, node)
+	if old.group == node.group then return true end
+	local old_grp = get_node_sub_group(old)
+	local new_grp = get_node_sub_group(node)
+	return old_grp ~= "" and new_grp ~= "" and old_grp:lower() == new_grp:lower()
+end
+
+local function match_priority(old, node)
+	if not is_same_node_group(old, node) then return end
+	local same_remarks = old.remarks and old.remarks ~= "" and old.remarks == node.remarks
+	if old.address and old.address ~= "" and old.address == node.address then
+		if old.port and node.port and tostring(old.port) == tostring(node.port) then
+			if old.type and old.type == node.type then
+				-- 第一匹配：类型 + 备注 + 地址 + 端口 + 分组
+				if same_remarks then return 1 end
+				-- 第二匹配：类型 + 地址 + 端口 + 分组
+				return 2
+			end
+			-- 第三匹配：地址 + 端口 + 分组
+			return 3
+		end
+		-- 第四匹配：地址 + 分组
+		return 4
+	end
+	-- 第五匹配：备注 + 分组
+	if same_remarks then return 5 end
+end
+
+-- 节点匹配字段及权重：同级候选仅比较身份、分流和协议特征。
+-- 匹配字段的权重累加，关键字段权重（5）严格大于所有辅助字段权重之和（4）。
+local match_fields = {
+	-- 用户及认证信息
+	uuid = 5, username = 5, password = 5, hysteria_auth_password = 5, hysteria2_auth_password = 5,
+	snell_psk = 5, wireguard_public_key = 5, reality_publicKey = 5,
+	masque_private_key = 5, warp_private_key = 5, shadowtls_password = 5,
+	sudoku_key = 5, quic_key = 5, mkcp_seed = 5,
+	-- 路径及服务名称
+	ws_path = 5, http_path = 5, xhttp_path = 5, httpupgrade_path = 5,
+	tcp_guise_http_path = 5, grpc_serviceName = 5, masque_path = 5, sudoku_path_root = 5,
+	-- 请求域名、SNI 及优选覆盖地址
+	ws_host = 5, http_host = 5, xhttp_host = 5, httpupgrade_host = 5,
+	tcp_guise_http_host = 5, tls_serverName = 5, shadowtls_serverName = 5,
+	snell_obfs_host = 5, sudoku_http_mask_host = 5, override_address = 5,
+	-- 协议及传输方式，仅作辅助
+	protocol = 1, transport = 1, method = 1, flow = 1
+}
+
+local function match_score(old, node)
+	local score = 0
+	for key, weight in pairs(match_fields) do
+		local a, b = old[key], node[key]
+		-- UCI 列表按内容比较。
+		if type(a) == "table" and type(b) == "table" then
+			a, b = table.concat(a, "\0"), table.concat(b, "\0")
+		end
+		if a and a ~= "" and a == b then score = score + weight end
+	end
+	return score
+end
+
+local MATCH_LEVEL_CN = { "一", "二", "三", "四", "五" }
+
 local function select_node(nodes, config, parentConfig)
 	if config.currentNode then
 		local server
@@ -2428,7 +2410,7 @@ local function select_node(nodes, config, parentConfig)
 		-- 已用于替换其他旧节点的候选节点，不再参与本列表的匹配。
 		if usedNodes then
 			local available_nodes = {}
-			for _, node in pairs(nodes) do
+			for _, node in ipairs(nodes) do
 				local used_by = usedNodes[node[".name"]]
 				if not used_by or used_by == current_id then
 					available_nodes[#available_nodes + 1] = node
@@ -2442,94 +2424,37 @@ local function select_node(nodes, config, parentConfig)
 		end
 		-- 特别优先级 cfgid
 		if config.currentNode[".name"] then
-			for index, node in pairs(nodes) do
+			for _, node in ipairs(nodes) do
 				if node[".name"] == config.currentNode[".name"] then
 					if config.log == nil or config.log == true then
-						log('更新【' .. config.remarks .. '】匹配节点：' .. node.remarks)
+						log('更新【' .. config.remarks .. '】匹配节点：' .. (node.remarks or node[".name"]))
 					end
 					server = node[".name"]
 					break
 				end
 			end
 		end
-		-- 第一优先级 类型 + 备注 + IP + 端口 + 分组
+		-- 优先级越小越优先；仅同级时评分，同分保留先匹配的节点。
 		if not server then
-			for index, node in pairs(nodes) do
-				if config.currentNode.type and config.currentNode.remarks and config.currentNode.address and config.currentNode.port then
-					if node.type and node.remarks and node.address and node.port then
-						if node.type == config.currentNode.type and node.remarks == config.currentNode.remarks and (node.address .. ':' .. node.port == config.currentNode.address .. ':' .. config.currentNode.port) and node.group == config.currentNode.group then
-							if config.log == nil or config.log == true then
-								log('更新【' .. config.remarks .. '】第一匹配节点：' .. node.remarks)
-							end
-							server = node[".name"]
-							break
-						end
+			local old = config.currentNode
+			local best, priority, score
+			for _, node in ipairs(nodes) do
+				local level = match_priority(old, node)
+				if level and (not priority or level < priority) then
+					best, priority, score = node, level, nil
+				elseif level and level == priority then
+					score = score or match_score(old, best)
+					local candidate_score = match_score(old, node)
+					if candidate_score > score then
+						best, score = node, candidate_score
 					end
 				end
 			end
-		end
-		-- 第二优先级 类型 + IP + 端口 + 分组
-		if not server then
-			for index, node in pairs(nodes) do
-				if config.currentNode.type and config.currentNode.address and config.currentNode.port then
-					if node.type and node.address and node.port then
-						if node.type == config.currentNode.type and (node.address .. ':' .. node.port == config.currentNode.address .. ':' .. config.currentNode.port) and node.group == config.currentNode.group then
-							if config.log == nil or config.log == true then
-								log('更新【' .. config.remarks .. '】第二匹配节点：' .. node.remarks)
-							end
-							server = node[".name"]
-							break
-						end
-					end
+			if best then
+				if config.log == nil or config.log == true then
+					log('更新【' .. config.remarks .. '】第' .. (MATCH_LEVEL_CN[priority] or tostring(priority)) .. '匹配节点：' .. (best.remarks or best[".name"]))
 				end
-			end
-		end
-		-- 第三优先级 IP + 端口 + 分组
-		if not server then
-			for index, node in pairs(nodes) do
-				if config.currentNode.address and config.currentNode.port then
-					if node.address and node.port then
-						if node.address .. ':' .. node.port == config.currentNode.address .. ':' .. config.currentNode.port and node.group == config.currentNode.group then
-							if config.log == nil or config.log == true then
-								log('更新【' .. config.remarks .. '】第三匹配节点：' .. node.remarks)
-							end
-							server = node[".name"]
-							break
-						end
-					end
-				end
-			end
-		end
-		-- 第四优先级 IP + 分组
-		if not server then
-			for index, node in pairs(nodes) do
-				if config.currentNode.address then
-					if node.address then
-						if node.address == config.currentNode.address and node.group == config.currentNode.group then
-							if config.log == nil or config.log == true then
-								log('更新【' .. config.remarks .. '】第四匹配节点：' .. node.remarks)
-							end
-							server = node[".name"]
-							break
-						end
-					end
-				end
-			end
-		end
-		-- 第五优先级备注 + 分组
-		if not server then
-			for index, node in pairs(nodes) do
-				if config.currentNode.remarks then
-					if node.remarks then
-						if node.remarks == config.currentNode.remarks and node.group == config.currentNode.group then
-							if config.log == nil or config.log == true then
-								log('更新【' .. config.remarks .. '】第五匹配节点：' .. node.remarks)
-							end
-							server = node[".name"]
-							break
-						end
-					end
-				end
+				server = best[".name"]
 			end
 		end
 		if not parentConfig and not usedNodes then
@@ -2897,10 +2822,12 @@ local function update_node(manual)
 					end
 				end
 				if values.remarks and values.remarks ~= "" then
-					imported_name_to_id[values.remarks] = nid
+					local gkey = tostring(remark or ""):lower()
+					imported_name_to_id[gkey .. "\0" .. values.remarks] = nid
+					imported_name_to_id[values.remarks] = imported_name_to_id[values.remarks] or nid
 				end
 				if item_preproxy_tag and item_preproxy_tag ~= "" and not values.chain_proxy then
-					pending_preproxy_links[#pending_preproxy_links + 1] = { nid = nid, target = item_preproxy_tag }
+					pending_preproxy_links[#pending_preproxy_links + 1] = { nid = nid, target = item_preproxy_tag, grp = tostring(remark or ""):lower() }
 				end
 			else
 				local gen_nid = api.gen_random_char()
@@ -2908,10 +2835,12 @@ local function update_node(manual)
 				added_cnt = added_cnt + 1
 				active_touched = true
 				if values.remarks and values.remarks ~= "" then
-					imported_name_to_id[values.remarks] = gen_nid
+					local gkey = tostring(remark or ""):lower()
+					imported_name_to_id[gkey .. "\0" .. values.remarks] = gen_nid
+					imported_name_to_id[values.remarks] = imported_name_to_id[values.remarks] or gen_nid
 				end
 				if item_preproxy_tag and item_preproxy_tag ~= "" and not values.chain_proxy then
-					pending_preproxy_links[#pending_preproxy_links + 1] = { nid = gen_nid, target = item_preproxy_tag }
+					pending_preproxy_links[#pending_preproxy_links + 1] = { nid = gen_nid, target = item_preproxy_tag, grp = tostring(remark or ""):lower() }
 				end
 			end
 		end
@@ -2920,7 +2849,7 @@ local function update_node(manual)
 	if #pending_preproxy_links > 0 then
 		local existing_by_rmk = nil
 		for _, lnk in ipairs(pending_preproxy_links) do
-			local front_id = imported_name_to_id[lnk.target]
+			local front_id = imported_name_to_id[(lnk.grp or "") .. "\0" .. lnk.target] or imported_name_to_id[lnk.target]
 			if not front_id then
 				if not existing_by_rmk then
 					existing_by_rmk = {}
@@ -3203,8 +3132,8 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 						elseif add_mode == "2" and is_filter_keyword(keyword_filter, result.remarks) then
 							log('丢弃过滤节点：' .. result.type .. ' 节点，' .. result.remarks)
 							if not is_info_card then add_skip(result.remarks, "命中关键词过滤规则") end
-						elseif not result.address or result.remarks == "NULL" or result.address == "127.0.0.1" or result.address == "0.0.0.0" or
-								(not datatypes.hostname(result.address) and not (api.is_ip(result.address))) then
+						elseif result.remarks == "NULL" or (not (api.is_auto_endpoint_node and api.is_auto_endpoint_node(result)) and (not result.address or result.address == "127.0.0.1" or result.address == "0.0.0.0" or
+								(not datatypes.hostname(result.address) and not (api.is_ip(result.address))))) then
 							log('丢弃过滤节点：' .. result.type .. ' 节点，' .. result.remarks)
 							if not is_info_card then add_skip(result.remarks, "服务器地址无效") end
 						else
@@ -3650,7 +3579,8 @@ if arg[1] == "start" then
 		end
 	end
 elseif arg[1] == "add" then
-	local f = assert(io.open("/tmp/kwall_links.conf", 'r'))
+	local link_file = (arg[3] and arg[3] ~= "") and arg[3] or "/tmp/kwall_links.conf"
+	local f = assert(io.open(link_file, 'r'))
 	local raw = f:read('*all')
 	f:close()
 	local function fetch_add_provider(p_url)
@@ -3663,7 +3593,7 @@ elseif arg[1] == "add" then
 	raw = parseClashNode(raw, arg[2], false, fetch_add_provider)
 	parse_link(raw, "1", arg[2])
 	if update_node(1) then uci_save(true) end
-	api.remove("/tmp/kwall_links.conf")
+	api.remove(link_file)
 elseif arg[1] == "truncate" then
 	truncate_nodes(arg[2])
 	if arg[2] and arg[2] ~= "" then

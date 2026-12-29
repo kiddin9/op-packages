@@ -1,9 +1,12 @@
 function isBase64(str) {
+	if (str == null) return false;
 	const base64Regex = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})$/;
-	return base64Regex.test(str);
+	return base64Regex.test(String(str));
 }
 
 function decodeIfBase64(str) {
+	if (str == null) return '';
+	str = String(str);
 	try {
 		let s = str.replace(/-/g, '+').replace(/_/g, '/');
 		while (s.length % 4) s += '=';
@@ -20,8 +23,9 @@ function decodeIfBase64(str) {
 }
 
 function isUUID(str) {
+	if (str == null) return false;
 	const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-	return uuidRegex.test(str);
+	return uuidRegex.test(String(str));
 }
 
 function waitForElement(selector, callback) {
@@ -172,7 +176,10 @@ function getOption(config, section, opt) {
 		return res;
 	};
 
-	window.pwMatchNodeQuery = function (haystack, rawQuery) {
+	window.pwMatchNodeQuery = function (haystack, rawQuery, compiledRe) {
+		if (compiledRe) {
+			return window.pwTestSafeRegex ? window.pwTestSafeRegex(compiledRe, haystack) : compiledRe.test(String(haystack || '').slice(0, 512));
+		}
 		var q = String(rawQuery || '').toLowerCase().trim();
 		if (!q) return true;
 		var h = String(haystack || '').toLowerCase();
@@ -183,11 +190,18 @@ function getOption(config, section, opt) {
 		return true;
 	};
 
-	window.pwMatchNodeName = function (rawName, rawQuery) {
-		var q = String(rawQuery || '').toLowerCase().trim();
-		if (!q) return true;
+	window.pwMatchNodeName = function (rawName, rawQuery, compiledRe) {
+		if (!rawQuery && !compiledRe) return true;
 		var nm = String(rawName || '');
-		return window.pwMatchNodeQuery(nm + ' ' + window.pwDetectRegionAliases(nm), q);
+		return window.pwMatchNodeQuery(nm + ' ' + window.pwDetectRegionAliases(nm), rawQuery, compiledRe);
+	};
+
+	window.pwNormalizeNodeRemark = function (rawName) {
+		var s = String(rawName == null ? '' : rawName);
+		if (s.indexOf('\uD83C\uDFF3') !== -1 && /(台湾|台北|新北|高雄|台中|彰化|taiwan|taipei|hinet|(?:^|[^A-Za-z])TW(?:$|[^A-Za-z]))/i.test(s)) {
+			s = s.replace(/\uD83C\uDFF3\uFE0F?\u200D\uD83C\uDF08/g, '\uD83C\uDDF9\uD83C\uDDFC');
+		}
+		return s;
 	};
 })();
 

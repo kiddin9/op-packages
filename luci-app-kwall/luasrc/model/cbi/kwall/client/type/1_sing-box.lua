@@ -1,3 +1,4 @@
+local api = api or require "luci.kwall.api"
 local singbox_bin = api.finded_com("sing-box")
 
 if not singbox_bin then
@@ -76,8 +77,8 @@ end
 if singbox_tags:find("with_naive_outbound") then
 	o:value("naive", "NaïveProxy")
 end
-o:value("snell", "Snell")
 if is_sb_extended then
+	o:value("snell", "Snell")
 	if singbox_tags:find("with_masque") then
 		o:value("masque", "Cloudflare MASQUE")
 	end
@@ -397,15 +398,19 @@ o:depends({ protocol = "vmess" })
 o:depends({ protocol = "vless" })
 o:depends({ protocol = "tuic" })
 
+local has_naive_outbound = (singbox_tags:find("with_naive_outbound") ~= nil)
+local has_upstream_masque = ((not is_sb_extended) and version_ge_1_15_0 and singbox_tags:find("with_quic") ~= nil)
+local has_extended_masque = (is_sb_extended and singbox_tags:find("with_masque") ~= nil)
+
 o = s:option(Value, "username", translate("Username"))
 o:depends({ protocol = "http" })
 o:depends({ protocol = "socks" })
-o:depends({ protocol = "ssh" })
-o:depends({ protocol = "naive" })
+if has_ssh_support then o:depends({ protocol = "ssh" }) end
+if has_naive_outbound then o:depends({ protocol = "naive" }) end
 if is_sb_extended then
-	o:depends({ protocol = "mieru" })
-	o:depends({ protocol = "trusttunnel" })
-else
+	if has_mieru_support then o:depends({ protocol = "mieru" }) end
+	if singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
+elseif has_upstream_masque then
 	o:depends({ protocol = "masque" })
 end
 
@@ -417,12 +422,12 @@ o:depends({ protocol = "shadowsocks" })
 o:depends({ protocol = "trojan" })
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "anytls" })
-o:depends({ protocol = "ssh" })
-o:depends({ protocol = "naive" })
+if has_ssh_support then o:depends({ protocol = "ssh" }) end
+if has_naive_outbound then o:depends({ protocol = "naive" }) end
 if is_sb_extended then
-	o:depends({ protocol = "mieru" })
-	o:depends({ protocol = "trusttunnel" })
-else
+	if has_mieru_support then o:depends({ protocol = "mieru" }) end
+	if singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
+elseif has_upstream_masque then
 	o:depends({ protocol = "masque" })
 end
 
@@ -611,68 +616,73 @@ if is_sb_extended then
 end
 
 -- [[ MASQUE (Upstream 1.15) ]] --
-o = s:option(Value, "masque_path", translate("MASQUE Path"))
-if not is_sb_extended then o:depends({ protocol = "masque" }) else o:depends({ protocol = "__never__" }) end
+if has_upstream_masque then
+	o = s:option(Value, "masque_path", translate("MASQUE Path"))
+	o:depends({ protocol = "masque" })
 
-o = s:option(TextValue, "masque_headers", translate("Custom HTTP Headers"))
-o.rows = 5
-o.wrap = "off"
-if not is_sb_extended then o:depends({ protocol = "masque" }) else o:depends({ protocol = "__never__" }) end
-o.cfgvalue = function(self, section)
-	return (m:get(section, "masque_headers") or ""):gsub("\\n", "\n")
-end
-o.validate = function(self, value)
-	value = api.trim(value):gsub("\r\n", "\n"):gsub("\r", "\n")
-	local headers = {}
-	for line in value:gmatch("[^\n]+") do
-		if api.trim(line) ~= "" then
-			local key = line:match("^%s*([^:]+):")
-			key = key and api.trim(key):lower()
-			if not key or not key:match("^[!#$%%&'*+%.%^_`|~%w%-]+$") or headers[key] then
-				return nil, translate("Not true format, please re-enter!") .. " (" .. line .. ")"
-			end
-			headers[key] = true
-		end
+	o = s:option(TextValue, "masque_headers", translate("Custom HTTP Headers"))
+	o.rows = 5
+	o.wrap = "off"
+	o:depends({ protocol = "masque" })
+	o.cfgvalue = function(self, section)
+		return (m:get(section, "masque_headers") or ""):gsub("\\n", "\n")
 	end
-	return value:gsub("\n", "\\n")
+	o.validate = function(self, value)
+		value = api.trim(value):gsub("\r\n", "\n"):gsub("\r", "\n")
+		local headers = {}
+		for line in value:gmatch("[^\n]+") do
+			if api.trim(line) ~= "" then
+				local key = line:match("^%s*([^:]+):")
+				key = key and api.trim(key):lower()
+				if not key or not key:match("^[!#$%%&'*+%.%^_`|~%w%-]+$") or headers[key] then
+					return nil, translate("Not true format, please re-enter!") .. " (" .. line .. ")"
+				end
+				headers[key] = true
+			end
+		end
+		return value:gsub("\n", "\\n")
+	end
 end
 
 -- snell
-s.fields["password"]:depends({ protocol = "snell" })
+if is_sb_extended then
+	s.fields["password"]:depends({ protocol = "snell", snell_version = "6" })
 
-o = s:option(Value, "snell_psk", translate("Pre shared key"))
-o.rmempty = false
-o:depends({ protocol = "snell" })
+	o = s:option(Value, "snell_psk", translate("Pre shared key"))
+	o.password = true
+	o.rmempty = false
+	o:depends({ protocol = "snell" })
 
-o = s:option(ListValue, "snell_version", translate("Version"))
-o:value("4")
-o:value("6")
-o:depends({ protocol = "snell" })
+	o = s:option(ListValue, "snell_version", translate("Version"))
+	o:value("4")
+	o:value("6")
+	o:depends({ protocol = "snell" })
 
-o = s:option(Flag, "snell_reuse", translate("Connection Reuse"))
-o:depends({ protocol = "snell" })
+	o = s:option(Flag, "snell_reuse", translate("Connection Reuse"))
+	o:depends({ protocol = "snell" })
 
-o = s:option(ListValue, "snell_network", translate("Transport"))
-o:value("", "TCP UDP")
-o:value("tcp", "TCP")
-o:value("udp", "UDP")
-o:depends({ protocol = "snell" })
+	o = s:option(ListValue, "snell_network", translate("Transport"))
+	o:value("", "TCP UDP")
+	o:value("tcp", "TCP")
+	o:value("udp", "UDP")
+	o:depends({ protocol = "snell" })
 
-o = s:option(ListValue, "snell_obfs_mode", translate("Camouflage Type"))
-o:value("none")
-o:value("http")
-o:value("tls")
-o:depends({ protocol = "snell", snell_version = "4" })
+	o = s:option(ListValue, "snell_obfs_mode", translate("Camouflage Type"))
+	o:value("none")
+	o:value("http")
+	o:value("tls")
+	o:depends({ protocol = "snell", snell_version = "4" })
 
-o = s:option(Value, "snell_obfs_host", translate("HTTP Host"))
-o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "http" })
-o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "tls" })
+	o = s:option(Value, "snell_obfs_host", translate("HTTP Host"))
+	o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "http" })
+	o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "tls" })
 
-o = s:option(ListValue, "snell_mode", translate("Mode"))
-o:value("default")
-o:value("unshaped")
-o:value("unsafe-raw")
-o:depends({ protocol = "snell", snell_version = "6" })
+	o = s:option(ListValue, "snell_mode", translate("Mode"))
+	o:value("default")
+	o:value("unshaped")
+	o:value("unsafe-raw")
+	o:depends({ protocol = "snell", snell_version = "6" })
+end
 
 o = s:option(ListValue, "security", translate("Encrypt Method"))
 for a, t in ipairs(security_list) do o:value(t) end
@@ -687,7 +697,7 @@ o:depends({ protocol = "shadowsocks" })
 o = s:option(Flag, "uot", translate("UDP over TCP"))
 o:depends({ protocol = "socks" })
 o:depends({ protocol = "shadowsocks" })
-o:depends({ protocol = "naive" })
+if has_naive_outbound then o:depends({ protocol = "naive" }) end
 
 if tonumber((s1.val and s1.val["alter_id"]) or 0) > 0 then
 	o = s:option(Value, "alter_id", "Alter ID (Legacy)")
@@ -777,7 +787,7 @@ if singbox_tags:find("with_quic") then
 	o:depends({ protocol = "tuic" })
 
 	o = s:option(Flag, "tuic_zero_rtt_handshake", translate("Enable 0-RTT QUIC handshake"))
-	o.default = 0
+	o.default = "0"
 	o:depends({ protocol = "tuic" })
 
 	o = s:option(Value, "tuic_heartbeat", translate("Heartbeat interval(second)"))
@@ -842,6 +852,7 @@ if singbox_tags:find("with_quic") then
 	o:depends({ protocol = "hysteria2" })
 
 	o = s:option(Value, "hysteria2_obfs_password", translate("Obfs Password"))
+	o.password = true
 	o:depends({ hysteria2_obfs_type = "salamander" })
 	o:depends({ hysteria2_obfs_type = "gecko" })
 
@@ -900,27 +911,29 @@ if singbox_tags:find("with_quic") then
 end
 
 -- [[ SSH config start ]] --
-o = s:option(TextValue, "ssh_priv_key", translate("Private Key"))
-o.rows = 5
-o.wrap = "off"
-o:depends({ protocol = "ssh" })
-o.validate = function(self, value)
-	value = api.trim(value):gsub("\r\n", "\n"):gsub("[ \t]*\n[ \t]*", "\n"):gsub("\n+", "\n")
-	return value
+if has_ssh_support then
+	o = s:option(TextValue, "ssh_priv_key", translate("Private Key"))
+	o.rows = 5
+	o.wrap = "off"
+	o:depends({ protocol = "ssh" })
+	o.validate = function(self, value)
+		value = api.trim(value):gsub("\r\n", "\n"):gsub("[ \t]*\n[ \t]*", "\n"):gsub("\n+", "\n")
+		return value
+	end
+
+	o = s:option(Value, "ssh_priv_key_pp", translate("Private Key Passphrase"))
+	o.password = true
+	o:depends({ protocol = "ssh" })
+
+	o = s:option(DynamicList, "ssh_host_key", translate("Host Key"), translate("Accept any if empty."))
+	o:depends({ protocol = "ssh" })
+
+	o = s:option(DynamicList, "ssh_host_key_algo", translate("Host Key Algorithms"))
+	o:depends({ protocol = "ssh" })
+
+	o = s:option(Value, "ssh_client_version", translate("Client Version"), translate("Random version will be used if empty."))
+	o:depends({ protocol = "ssh" })
 end
-
-o = s:option(Value, "ssh_priv_key_pp", translate("Private Key Passphrase"))
-o.password = true
-o:depends({ protocol = "ssh" })
-
-o = s:option(DynamicList, "ssh_host_key", translate("Host Key"), translate("Accept any if empty."))
-o:depends({ protocol = "ssh" })
-
-o = s:option(DynamicList, "ssh_host_key_algo", translate("Host Key Algorithms"))
-o:depends({ protocol = "ssh" })
-
-o = s:option(Value, "ssh_client_version", translate("Client Version"), translate("Random version will be used if empty."))
-o:depends({ protocol = "ssh" })
 -- [[ SSH config end ]] --
 
 -- [[ anytls extra ]] --
@@ -929,27 +942,29 @@ o = s:option(Value, "anytls_client_metadata", translate("AnyTLS Client Metadata"
 o:depends({ protocol = "anytls" })
 
 -- [[ naive start ]] --
-o = s:option(Value, "naive_insecure_concurrency", translate("Concurrent Tunnels"))
-o.datatype = "uinteger"
-o.placeholder = "0"
-o.default = "0"
-o:depends({ protocol = "naive" })
+if has_naive_outbound then
+	o = s:option(Value, "naive_insecure_concurrency", translate("Concurrent Tunnels"))
+	o.datatype = "uinteger"
+	o.placeholder = "0"
+	o.default = "0"
+	o:depends({ protocol = "naive" })
 
-o = s:option(Flag, "naive_quic", translate("QUIC"))
-o.default = 0
-o:depends({ protocol = "naive" })
+	o = s:option(Flag, "naive_quic", translate("QUIC"))
+	o.default = "0"
+	o:depends({ protocol = "naive" })
 
-o = s:option(ListValue, "naive_congestion_control", translate("Congestion control algorithm"))
-o.default = "bbr"
-o:value("bbr", translate("BBR"))
-o:value("bbr2", translate("BBRv2"))
-o:value("cubic", translate("CUBIC"))
-o:value("reno", translate("New Reno"))
-o:depends({ naive_quic = "1" })
+	o = s:option(ListValue, "naive_congestion_control", translate("Congestion control algorithm"))
+	o.default = "bbr"
+	o:value("bbr", translate("BBR"))
+	o:value("bbr2", translate("BBRv2"))
+	o:value("cubic", translate("CUBIC"))
+	o:value("reno", translate("New Reno"))
+	o:depends({ naive_quic = "1" })
+end
 -- [[ naive end ]] --
 
 o = s:option(Flag, "tls", translate("TLS"))
-o.default = 0
+o.default = "0"
 o:depends({ protocol = "vmess" })
 o:depends({ protocol = "vless" })
 o:depends({ protocol = "http" })
@@ -969,53 +984,65 @@ o:value("h3,h2")
 o:value("http/1.1")
 o:value("h2,http/1.1")
 o:value("h3,h2,http/1.1")
-o:depends({ tls = true })
-o:depends({ protocol = "hysteria" })
+o:depends({ tls = true, reality = false })
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then o:depends({ protocol = "hysteria2" }) end
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Flag, "tls_disable_sni", translate("Disable SNI"), translate("Do not send server name in ClientHello."))
 o.default = "0"
 o:depends({ tls = true })
-o:depends({ protocol = "hysteria"})
-o:depends({ protocol = "tuic" })
-o:depends({ protocol = "hysteria2" })
-if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then
+	o:depends({ protocol = "tuic" })
+	o:depends({ protocol = "hysteria2" })
+end
+if has_upstream_masque then o:depends({ protocol = "masque" }) end
 if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Value, "tls_serverName", "SNI " .. translate("Domain"))
 o:depends({ tls = true })
-o:depends({ protocol = "hysteria"})
-o:depends({ protocol = "tuic" })
-o:depends({ protocol = "hysteria2" })
-o:depends({ protocol = "naive" })
-o:depends({ protocol = "masque" })
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then
+	o:depends({ protocol = "tuic" })
+	o:depends({ protocol = "hysteria2" })
+end
+if has_naive_outbound then o:depends({ protocol = "naive" }) end
+if has_extended_masque or has_upstream_masque then o:depends({ protocol = "masque" }) end
 if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 o.description = string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertDomain(this)'>%s</a>", "→ " .. translate("Sniff Server Certificate Domain (CN/SAN)"))
 
 o = s:option(Flag, "tls_allowInsecure", translate("allowInsecure"), translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped."))
 o.default = "0"
-o:depends({ tls = true })
-o:depends({ protocol = "hysteria" })
-o:depends({ protocol = "tuic" })
-o:depends({ protocol = "hysteria2" })
-o:depends({ protocol = "masque" })
+o:depends({ tls = true, reality = false })
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then
+	o:depends({ protocol = "tuic" })
+	o:depends({ protocol = "hysteria2" })
+end
+if has_extended_masque or has_upstream_masque then o:depends({ protocol = "masque" }) end
 if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Value, "tls_pubkeySHA256", translate("TLS Public Key Fingerprint (SPKI SHA256)"),
 	translate("Pins the server certificate public key SHA-256 hash (Base64 or Hex). Natively supported in Sing-Box 1.14+.") .. " " ..
 	string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertSpki(this)'>%s</a>", "→ " .. translate("Fetch Manually")))
-o:depends({ tls = true })
-o:depends({ protocol = "hysteria" })
-o:depends({ protocol = "tuic" })
-o:depends({ protocol = "hysteria2" })
-if not is_sb_extended then o:depends({ protocol = "masque" }) end
+o:depends({ tls = true, reality = false })
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then
+	o:depends({ protocol = "tuic" })
+	o:depends({ protocol = "hysteria2" })
+end
+if has_upstream_masque then o:depends({ protocol = "masque" }) end
 if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Value, "tls_pinSHA256", translate("TLS Chain Fingerprint (SHA256)"))
-o:depends({ tls = true })
-o:depends({ protocol = "hysteria" })
-o:depends({ protocol = "tuic" })
-o:depends({ protocol = "hysteria2" })
-if not is_sb_extended then o:depends({ protocol = "masque" }) end
+o:depends({ tls = true, reality = false })
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then
+	o:depends({ protocol = "tuic" })
+	o:depends({ protocol = "hysteria2" })
+end
+if has_upstream_masque then o:depends({ protocol = "masque" }) end
 o.description = translate("Once set, connects only when the server’s chain fingerprint matches.") ..
 		string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertSha256(this)'>%s</a>", "→ " .. translate("Fetch Manually")) ..
 		((not version_ge_1_15_0) and ("<br><span class='pw-text-warn'>" .. translate("Note: Full certificate SHA256 pinning requires Sing-Box 1.15.0+. On Sing-Box 1.14.x, use TLS Public Key Fingerprint (SPKI SHA256) above instead.") .. "</span>") or "")
@@ -1023,11 +1050,13 @@ o.description = translate("Once set, connects only when the server’s chain fin
 o = s:option(Flag, "tls_certificate", translate("TLS Certificate (PEM)"))
 o.default = "0"
 o:depends({ tls = true, reality = false })
-o:depends({ protocol = "hysteria"})
-o:depends({ protocol = "tuic" })
-o:depends({ protocol = "hysteria2" })
-o:depends({ protocol = "naive" })
-if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then
+	o:depends({ protocol = "tuic" })
+	o:depends({ protocol = "hysteria2" })
+end
+if has_naive_outbound then o:depends({ protocol = "naive" }) end
+if has_upstream_masque then o:depends({ protocol = "masque" }) end
 if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(TextValue, "tls_certificate_pem", "　", translate("Full certificate (chain), PEM format."))
@@ -1044,17 +1073,19 @@ o.validate = function(self, value)
 end
 
 o = s:option(Value, "cipherSuites", translate("Cipher Suites"), '<a href="https://go.dev/src/crypto/tls/cipher_suites.go#L44" target="_blank">***</a>' .. " " .. translate("Configures the list of supported cipher suites, separated by :"))
-o:depends({ tls = true })
-o:depends({ protocol = "masque" })
+o:depends({ tls = true, reality = false })
+if has_extended_masque or has_upstream_masque then o:depends({ protocol = "masque" }) end
 
 o = s:option(Flag, "ech", translate("ECH"))
 o.default = "0"
 o:depends({ tls = true, flow = "", reality = false })
-o:depends({ protocol = "tuic" })
-o:depends({ protocol = "hysteria" })
-o:depends({ protocol = "hysteria2", hysteria2_realms = false })
-o:depends({ protocol = "naive" })
-if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if singbox_tags:find("with_quic") and is_legacy_hy1 then o:depends({ protocol = "hysteria" }) end
+if singbox_tags:find("with_quic") then
+	o:depends({ protocol = "tuic" })
+	o:depends({ protocol = "hysteria2", hysteria2_realms = false })
+end
+if has_naive_outbound then o:depends({ protocol = "naive" }) end
+if has_upstream_masque then o:depends({ protocol = "masque" }) end
 if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(TextValue, "ech_config", translate("ECH Config"))
@@ -1098,13 +1129,13 @@ if singbox_tags:find("with_utls") then
 	o:value("randomized")
 	o.default = "chrome"
 	o:depends({ utls = true })
+	o:depends({ reality = true })
 
 	-- [[ REALITY部分 ]] --
 	o = s:option(Flag, "reality", translate("REALITY"))
-	o.default = 0
+	o.default = "0"
 	o:depends({ protocol = "vless", tls = true })
 	o:depends({ protocol = "vmess", tls = true })
-	o:depends({ protocol = "shadowsocks", tls = true })
 	o:depends({ protocol = "trojan", tls = true })
 	o:depends({ protocol = "anytls", tls = true })
 	o:depends({ protocol = "http", tls = true })
@@ -1149,9 +1180,11 @@ if singbox_tags:find("with_wireguard") then
 	o:depends({ protocol = "wireguard" })
 
 	o = s:option(Value, "wireguard_secret_key", translate("Private Key"))
+	o.password = true
 	o:depends({ protocol = "wireguard" })
 
 	o = s:option(Value, "wireguard_preSharedKey", translate("Pre shared key"))
+	o.password = true
 	o:depends({ protocol = "wireguard" })
 
 	o = s:option(DynamicList, "wireguard_local_address", translate("Local Address"))
@@ -1365,9 +1398,9 @@ o:depends({ tcp_guise = "http" })
 o:depends({ transport = "http" })
 o:depends({ transport = "ws" })
 o:depends({ transport = "httpupgrade" })
-o:depends({ transport = "xhttp" })
-o:depends({ protocol = "naive" })
-if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if is_sb_extended then o:depends({ transport = "xhttp" }) end
+if has_naive_outbound then o:depends({ protocol = "naive" }) end
+if has_upstream_masque then o:depends({ protocol = "masque" }) end
 
 -- [[ Mux ]]--
 o = s:option(Flag, "mux", translate("Multiplex") .. " (Mux)")
@@ -1399,16 +1432,16 @@ end
 o:depends({ mux = true })
 
 o = s:option(Value, "mux_concurrency", translate("Mux concurrency"))
-o.default = 4
+o.default = "4"
 o:depends({ mux = true, tcpbrutal = false })
 
 o = s:option(Flag, "mux_padding", translate("Padding"))
-o.default = 0
+o.default = "0"
 o:depends({ mux = true })
 
 -- [[ TCP Brutal ]]--
 o = s:option(Flag, "tcpbrutal", translate("TCP Brutal"))
-o.default = 0
+o.default = "0"
 o:depends({ mux = true })
 
 o = s:option(Value, "tcpbrutal_up_mbps", translate("Max upload Mbps"))
@@ -1420,7 +1453,7 @@ o.default = "50"
 o:depends({ tcpbrutal = true })
 
 o = s:option(Flag, "shadowtls", "ShadowTLS")
-o.default = 0
+o.default = "0"
 o:depends({ protocol = "vmess", tls = false })
 o:depends({ protocol = "shadowsocks", tls = false })
 
@@ -1468,7 +1501,7 @@ end
 
 -- [[ SIP003 plugin ]]--
 o = s:option(Flag, "plugin_enabled", translate("plugin"))
-o.default = 0
+o.default = "0"
 o:depends({ protocol = "shadowsocks" })
 
 o = s:option(ListValue, "plugin", "SIP003 " .. translate("plugin"))
@@ -1550,20 +1583,15 @@ if true then
 	end
 
 	o1 = s:option(ListValue, "preproxy_node", translate("Preproxy Node"), translate("Only support a layer of proxy."))
-	o1.validate = function(self, value, section)
-		if value and value ~= "" then
-			if value == section or (api.has_node_cycle and api.has_node_cycle(section, { chain_proxy = "1", preproxy_node = value })) then
-				return nil, translate("Circular node reference detected in Chain Proxy / URLTest group.")
-			end
-		end
-		return value
-	end
 	o1:depends({ chain_proxy = "1", hysteria2_realms = false })
 	o1.template = m:template_path("/cbi/nodes_listvalue")
 	o1.group = {}
 	o1.validate = function(self, value, section)
 		local cp_val = s.fields["chain_proxy"] and s.fields["chain_proxy"]:formvalue(section) or m:get(section, "chain_proxy") or ""
 		if cp_val == "1" then
+			if value and value ~= "" and (value == section or (api.has_node_cycle and api.has_node_cycle(section, { chain_proxy = "1", preproxy_node = value }))) then
+				return nil, translate("Circular node reference detected in Chain Proxy / URLTest group.")
+			end
 			local ok_c, cerr = api.validate_chain_proxy(section, "1", value)
 			if not ok_c then return nil, cerr end
 		end
@@ -1584,6 +1612,9 @@ if true then
 	o2.validate = function(self, value, section)
 		local cp_val = s.fields["chain_proxy"] and s.fields["chain_proxy"]:formvalue(section) or m:get(section, "chain_proxy") or ""
 		if cp_val == "2" then
+			if value and value ~= "" and (value == section or (api.has_node_cycle and api.has_node_cycle(section, { chain_proxy = "2", to_node = value }))) then
+				return nil, translate("Circular node reference detected in Chain Proxy / URLTest group.")
+			end
 			local ok_c, cerr = api.validate_chain_proxy(section, "2", value)
 			if not ok_c then return nil, cerr end
 		end

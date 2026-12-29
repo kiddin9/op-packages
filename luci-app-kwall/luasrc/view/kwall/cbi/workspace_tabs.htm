@@ -49,10 +49,10 @@ local req_tab = http.formvalue("tab") or ""
 <ul class="cbi-tabmenu" id="pw_shunt_flat_tabs" style="margin-bottom:12px;">
 	<% if has_shunt_core then %>
 	<li id="pw_sft_rules" data-sft="rules" class="<%=init_sft == 'rules' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('simple_shunt')%>?tab=rules" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rules', this.href);"><%:Shunt Rules%></a>
+		<a href="<%=api.url('simple_shunt')%>?tab=rules" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rules', this.href, false, event);"><%:Shunt Rules%></a>
 	</li>
 	<li id="pw_sft_topology" data-sft="topology" class="<%=init_sft == 'topology' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('simple_shunt')%>?tab=topology" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('topology', this.href);"><%:Shunt Topology%></a>
+		<a href="<%=api.url('simple_shunt')%>?tab=topology" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('topology', this.href, false, event);"><%:Shunt Topology%></a>
 	</li>
 	<% end %>
 	<li id="pw_sft_devices" data-sft="devices" class="<%=init_sft == 'devices' and 'cbi-tab' or 'cbi-tab-disabled'%>">
@@ -65,17 +65,17 @@ local req_tab = http.formvalue("tab") or ""
 	</li>
 	<% if has_shunt_core then %>
 	<li id="pw_sft_params" data-sft="params" class="<%=init_sft == 'params' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('simple_shunt')%>?tab=params" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('params', this.href);"><%:Shunt Parameters%></a>
+		<a href="<%=api.url('simple_shunt')%>?tab=params" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('params', this.href, false, event);"><%:Shunt Parameters%></a>
 	</li>
 	<% end %>
 	<li id="pw_sft_custom_list" data-sft="custom_list" class="<%=init_sft == 'custom_list' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>?tab=custom_list" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('custom_list', this.href);"><%:Custom Rule Lists%></a>
+		<a href="<%=api.url('rule')%>?tab=custom_list" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('custom_list', this.href, false, event);"><%:Custom Rule Lists%></a>
 	</li>
 	<li id="pw_sft_srs_view" data-sft="srs_view" class="<%=init_sft == 'srs_view' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>?tab=srs_view" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('srs_view', this.href);"><%:Rule-Set Inspector%></a>
+		<a href="<%=api.url('rule')%>?tab=srs_view" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('srs_view', this.href, false, event);"><%:Rule-Set Inspector%></a>
 	</li>
 	<li id="pw_sft_rule_update" data-sft="rule_update" class="<%=init_sft == 'rule_update' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>?tab=rule_update" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rule_update', this.href);"><%:Rule Library & Update%></a>
+		<a href="<%=api.url('rule')%>?tab=rule_update" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rule_update', this.href, false, event);"><%:Rule Library & Update%></a>
 	</li>
 </ul>
 <script type="text/javascript">
@@ -97,9 +97,13 @@ local req_tab = http.formvalue("tab") or ""
 			});
 		}
 
-		window.pwSwitchFlatShuntTab = function(targetKey, fallbackHref, skipHistory) {
+		window.pwSwitchFlatShuntTab = function(targetKey, fallbackHref, skipHistory, ev) {
+			if (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || (typeof ev.button === "number" && ev.button !== 0))) {
+				return true;
+			}
 			if (!VALID_KEYS[targetKey]) {
-				window.location.href = fallbackHref;
+				if (ev) return true;
+				if (fallbackHref) window.location.href = fallbackHref;
 				return false;
 			}
 			var nativeLi = document.querySelector(

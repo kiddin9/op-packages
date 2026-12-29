@@ -65,8 +65,7 @@ o.write = function(self, section, value)
 end
 
 local types_dir = "/usr/lib/lua/luci/model/cbi/" .. api.appname .. "/client/type/"
-s.val = {}
-s.val["type"] = m:get(arg[1], "type")
+s.val = m:get(arg[1]) or {}
 
 if luci.http.formvalue("cbi.submit") == "1" then
 	local formvalue_type = luci.http.formvalue(formvalue_key .. "type")

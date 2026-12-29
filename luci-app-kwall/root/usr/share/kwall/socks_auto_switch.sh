@@ -5,7 +5,7 @@ APP_FILE=${APP_PATH}/app.sh
 
 check_process() {
 	while busybox pgrep -af "${CONFIG}/" | grep -E 'app\.sh.*(start|stop)|nftables\.sh|subscribe\.lua' >/dev/null; do
-		sleep 4s 8>&- 9>&-
+		sleep 4 8>&- 9>&-
 	done
 }
 
@@ -932,7 +932,8 @@ run_optimal_evaluation() {
 	if [ -f "$manual_ts_file" ]; then
 		local m_ts
 		m_ts=$(cat "$manual_ts_file" 2>/dev/null)
-		if [ -n "$m_ts" ] && [ "$m_ts" -gt "$last_switch_ts" ] 2>/dev/null; then
+		case "$m_ts" in ''|*[!0-9]*) m_ts=0 ;; esac
+		if [ "$m_ts" -gt "$last_switch_ts" ] 2>/dev/null; then
 			last_switch_ts="$m_ts"
 			streak_node=""
 			streak_count=0
@@ -1368,10 +1369,17 @@ reload_runtime_params() {
 			[ -n "$(uci -q get ${CONFIG}.${id}.autoswitch_backup_node)" ] && pool_mode="manual" || pool_mode="auto"
 		fi
 	fi
-	[ "${delay:-0}" -lt 10 ] 2>/dev/null && delay=10
-	[ "${opt_interval:-0}" -lt 60 ] 2>/dev/null && opt_interval=60
-	[ "${comfort_rtt:-0}" -lt 40 ] 2>/dev/null && comfort_rtt=40
-	[ "${min_diff:-0}" -lt 20 ] 2>/dev/null && min_diff=20
+	case "$delay" in ''|*[!0-9]*) delay=30 ;; esac
+	case "$connect_timeout" in ''|*[!0-9]*) connect_timeout=3 ;; esac
+	case "$retry_num" in ''|*[!0-9]*) retry_num=1 ;; esac
+	case "$opt_interval" in ''|*[!0-9]*) opt_interval=600 ;; esac
+	case "$comfort_rtt" in ''|*[!0-9]*) comfort_rtt=130 ;; esac
+	case "$min_diff" in ''|*[!0-9]*) min_diff=60 ;; esac
+	[ "$delay" -lt 10 ] && delay=10
+	[ "$connect_timeout" -lt 1 ] && connect_timeout=1
+	[ "$opt_interval" -lt 60 ] && opt_interval=60
+	[ "$comfort_rtt" -lt 40 ] && comfort_rtt=40
+	[ "$min_diff" -lt 20 ] && min_diff=20
 }
 
 start() {
@@ -1436,8 +1444,9 @@ start() {
 			qs_raw=$(cat "$qs_flag" 2>/dev/null)
 			rm -f "$qs_flag" 2>/dev/null
 			qs_ts="${qs_raw%%|*}"
+			case "$qs_ts" in ''|*[!0-9]*) qs_ts=0 ;; esac
 			now_boot=$(now_epoch)
-			if [ -n "$qs_ts" ] && [ $((now_boot - qs_ts)) -le 180 ] 2>/dev/null; then
+			if [ "$qs_ts" -gt 0 ] && [ $((now_boot - qs_ts)) -le 180 ] 2>/dev/null; then
 				qs_cal_pending=1
 			fi
 		fi

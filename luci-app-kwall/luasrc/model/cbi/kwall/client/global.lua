@@ -77,13 +77,10 @@ local doh_validate = function(self, value, t)
 		if not url or not url:match("^https://[^/]+") then
 			flag = 1
 		end
-		val[1] = nil
-		for i = 1, #val do
+		for i = 2, #val do
 			local v = val[i]
-			if v then
-				if not datatypes.ipmask4(v) and not datatypes.ipmask6(v) then
-					flag = 1
-				end
+			if not v or v == "" or not datatypes.ipaddr(v) then
+				flag = 1
 			end
 		end
 		if flag == 0 then
@@ -531,7 +528,6 @@ if has_singbox and #nodes_table > 0 and #normal_list == 0 and #iface_list == 0 t
 	tips.cfgvalue = function(t, n)
 		return string.format('<a class="pw-text-warn" style="font-weight: 600;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
 	end
-	tips:depends({ node = "", ['!reverse'] = true })
 end
 
 -- Hidden dependency trackers (must precede dependent options)

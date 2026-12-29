@@ -1,6 +1,7 @@
 function is_json(str) {
+	if (str == null) return false;
 	try {
-		const result = JSON.parse(str);
+		const result = JSON.parse(String(str));
 		return typeof result === 'object' && result !== null;
 	} catch (e) {
 		return false;

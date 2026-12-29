@@ -167,6 +167,8 @@ if not is_returnhome then
 	o:value("0", translate("Disable (Route all via core)"))
 	o.default = "auto"
 	o.rmempty = false
+	o:depends("simple_takeover", "1")
+	o.remove = function() end
 end
 
 if not is_returnhome then
@@ -253,11 +255,12 @@ o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " ..
 if not is_returnhome then
 	o = add_option(Flag, "default_fakedns", translate("Default Outbound FakeDNS"),
 		translate("Enable FakeDNS for unmatched traffic routed through a proxy default outbound."))
+	o:depends("fakedns", "1")
+	o.remove = function() end
 end
 
 local spl_adv_fields = {
-	"health_check_interval", "failback_tolerance",
-	"domainStrategy", "domainMatcher"
+	"health_check_interval", "failback_tolerance"
 }
 local spl_adv_js = '["' .. table.concat(spl_adv_fields, '","') .. '"]'
 
@@ -266,10 +269,8 @@ o.rawhtml = true
 o.cfgvalue = function(self, section)
 	local cur_hc = api.trim(tostring(m:get(current_node_id, "health_check_interval") or ""))
 	local cur_ft = api.trim(tostring(m:get(current_node_id, "failback_tolerance") or ""))
-	local cur_ds = api.trim(tostring(m:get(current_node_id, "domainStrategy") or ""))
 	local has_custom = (cur_hc ~= "" and cur_hc ~= simple_util.DEFAULT_HEALTH_INTERVAL)
 		or (cur_ft ~= "" and cur_ft ~= tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE))
-		or (cur_ds ~= "" and cur_ds ~= "IPIfNonMatch")
 	return string.format([[
 		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_spl_engine_adv"
 			onclick='window.pwToggleCollapsible("pw_btn_spl_engine_adv", %s)'
@@ -319,7 +320,7 @@ if not is_returnhome then
 	end
 end
 
-for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do
+for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do
 		local grp = (v.group and v.group ~= "") and v.group or translate("default")
 		def_node:value(v.id, v.remark)
@@ -559,7 +560,7 @@ end
 o = s2:option(Flag, "fakedns", '<span style="color:#FF8C00">FakeDNS</span>')
 o.rmempty = true
 
-for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do
+for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do
 		r_node:value(v.id, v.remark)
 		r_node.group[#r_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")

@@ -129,39 +129,12 @@ participate and throttling is impossible by construction.
   accounted (the excess is TCP/HTTP overhead, both directions). Repeated with
   150 *tiny* 1 KB flows (the case most likely to complete inside one
   `update_interval`, and so most likely to be purged before any `flow_stats`):
-  all 150 accounted, `no_total` = 0, nothing lost. A plausible reading of the
-  `fr.total > 0` gate in `flow_update()` predicts silent loss for such flows;
-  that prediction is **refuted** on this hardware, because netifyd supplies
-  accountable byte counts for sub-interval flows.
-
-  **CORRECTED 2026-08-25. The two paragraphs below understated this, and the
-  reviewers were right.** Once `purge_only_rescued` was instrumented and left
-  running against ordinary traffic, it reported **13 purge-only flows out of
-  1,341 seen, 0.97%**. Flows purged without ever receiving a `flow_stats` DO
-  occur on netifyd 4.4.7. Before the defensive path was added, every one of them
-  lost its entire byte count silently, which is exactly what three reviewers
-  predicted and what this section briefly called refuted.
-
-  The refutation was under-powered, not wrong-headed: a 38-flow capture at a
-  0.97% rate has an expected count of 0.4, so observing none said almost
-  nothing. Reading "0 of 38" as "netifyd never does this" was the error, and the
-  lesson is that a negative result needs its sample size checked against the
-  rate it claims to exclude. The event-level evidence below is still accurate
-  about what it saw; it simply did not see enough.
-
-  **Re-tested at the EVENT level 2026-08-24, after an adversarial review
-  independently reached the same prediction three times.** The 2026-08-22 result
-  above is outcome-based: it shows the bytes landed, not why. Tapping netifyd's
-  export socket directly for 170 s (`flow`/`flow_stats`/`flow_purge` per digest,
-  UDP DNS and short TCP both driven deliberately), **64 of 64 flows whose full
-  lifecycle was observed carried a `flow_stats` before their `flow_purge`.**
-  Zero went `flow` -> `flow_purge` directly. The premise the prediction rests on
-  does not occur on netifyd 4.4.7.
-
-  Two flows in that capture did show a purge with no preceding stats, and both
-  were flows that predated the tap: their birth was simply not observed. That is
-  §2.4 connect-blindness, not this. Mistaking one for the other is easy and is
-  why the analysis is stated at the level of *fully observed* lifecycles.
+  all 150 accounted, `no_total` = 0, nothing lost.
+  **About 1% of flows end without a final report.** Over ordinary traffic, 13 of
+  1,341 were purged without ever receiving a `flow_stats`. A small sample can
+  miss that entirely, so check the size of a negative result against the rate it
+  claims to exclude. Leave out flows that began before the capture did: their
+  missing stats are §2.4 connect-blindness, not this.
 
   The gate is defended: `flow_update()` takes a `final` flag from `ev_purge()`
   and attributes `total_bytes` for a purge-only flow, counted in
@@ -294,24 +267,20 @@ silently degrading to the no-conntrack behavior with conntrack fully available.
 
 ---
 
-**The original defect, for the record. This used to double-count.** An earlier revision of
-this section, committed the same day, claimed the opposite and said the twin
-was correctly shadowed. That claim rested on a single measurement and was
-wrong; the correction and how it happened are recorded at the end of this
-section, because the mistake is more instructive than the result.
+**The original defect, for the record. This used to double-count.**
 
 The deciding fact was what netifyd 4.4.7 puts in `local_mac`/`other_mac` when
 `ip_nat` is true. Measured: **it carries the router's own WAN identity, not the
 client's.** A NAT'd flow's external
-capture reports
+capture reports (lab data, addresses replaced)
 
 ```json
-{ "ip_nat": true, "local_ip": "192.168.72.10",
-  "local_mac": "c0:56:27:4e:3e:92", "local_origin": true,
+{ "ip_nat": true, "local_ip": "192.168.0.10",
+  "local_mac": "02:00:00:00:00:02", "local_origin": true,
   "other_ip": "172.66.0.218" }
 ```
 
-where `192.168.72.10` / `c0:56:27:4e:3e:92` are this router's WAN address and
+where `192.168.0.10` / `02:00:00:00:00:02` are this router's WAN address and
 MAC, while the internal capture of the same flow carries the real client
 (`192.168.1.50`).
 
@@ -342,7 +311,7 @@ Per-device attribution of the client itself is essentially exact. 25 flows of
 
 496 bytes of difference in 53 MB. The client's own row is trustworthy.
 
-**The global total is not.** The same run credited the `router` pseudo-device a
+**The global total was not.** The same run credited the `router` pseudo-device a
 further 51,785,387 bytes, the external twin of the very same traffic. Three
 clean single-flow trials, each restarting `appflowd` first and letting the flow
 purge:
@@ -353,40 +322,14 @@ purge:
 | 2 | 10,478,155 | 20,639,013 | 196% |
 | 3 | 10,478,879 | 20,877,799 | 199% |
 
-> **The rest of this subsection is HISTORICAL and describes the state before
-> the fix above. It is kept because the reasoning is what led to the fix, but
-> nothing below is an open problem.** A reviewer reading this document cold
-> reported it as a live double-count, having entered mid-section, so if you are
-> skimming, stop here and go to §3.3.
+`ip_nat` looks like the obvious way to tell the two apart, and it is not
+reliable: one capture reported it false for every flow, including the NAT'd
+client's, although it had been seen true earlier the same day. That is why the
+fix asks conntrack.
 
-**Fix direction, at the time this was written, since implemented.** The `!dev_is_router` term exists for a
-real reason: traffic the router genuinely originates belongs under `router` and
-must not be shadowed. So it cannot simply be dropped. What is needed is a way
-to tell a router-originated flow from a NAT'd client's twin, both of which
-present the router's own MAC on the external capture. `ip_nat` looks like the
-obvious discriminator and `fr.nat` already carries it, but it is **not
-reliable**: a capture taken while generating both kinds of traffic reported
-`ip_nat: false` for every flow including the NAT'd client's, even though
-`ip_nat: true` was definitely observed on a router-WAN flow earlier the same
-day. Any fix must first establish when netifyd actually sets that field.
-
-**How the wrong conclusion got committed, because this is the useful part.**
-The first measurement was a single 20 MB flow that reported the client at
-20,950,037 bytes and `router` at 452. That looked decisive and was written up
-as resolved. It was not reproducible: repeating the identical single-flow test
-gave `router` 20,572,398 and a grand total of 167%. One measurement, no
-repetition, and a result that happened to match the hoped-for branch. The same
-failure this project has caught in reviewers repeatedly, committed by the
-author, on the day it was caught elsewhere.
-
-**Methodology warning for anyone repeating this.** An earlier run of the same
-test reported 69% and then a spread of 46-101%, which would have been a serious
-false finding. Both were the measurement, not the daemon: the first sampled
-before the flow had purged and immediately after an `appflowd` restart (so it
-also measured connect-blindness, §2.5), and the spread came from fragile shell
-parsing picking the wrong record out of the JSON. Let `appflowd` settle before
-the flow starts, let the flow purge before sampling, and read the numbers
-directly rather than through `grep`.
+**When repeating this measurement:** the first single measurement here was wrong,
+so repeat each trial. Let `appflowd` settle before the flow starts, and let old
+flows clear before sampling.
 
 **Related sub-case, now mitigated.** A pre-existing external flow captured only
 as a stub (`flow_stats` before any `flow` event) is identified once, before
@@ -509,9 +452,9 @@ luci-app-appflow/
 ├── root/usr/share/rpcd/acl.d/luci-app-appflow.json
 ├── root/usr/share/luci/menu.d/luci-app-appflow.json
 ├── po/templates/appflow.pot          # string catalog, GENERATED from source
-├── tests/protocol-suite.sh           # 54 checks, fake agent, no traffic needed
-├── tests/hardware-suite.sh           # 15 checks, real traffic vs wire truth
-├── tests/frontend-suite.js           # 31 checks, Node, runs in CI
+├── tests/protocol-suite.sh           # fake agent, no traffic needed
+├── tests/hardware-suite.sh           # real traffic vs wire truth
+├── tests/frontend-suite.js           # Node, runs in CI
 ├── tests/luci-module.js              # loads a real LuCI view module under Node
 └── docs/DESIGN.md                    # this file
 ```
@@ -545,44 +488,15 @@ Depends (from `Makefile` `LUCI_DEPENDS`): `netifyd`, `luci-base`,
 
 ## 8. Risks / open items
 
-- ~~UI reference spec~~, landed 2026-08-21. It lived here as section 4 and
-  now lives in [frontend.md](frontend.md); the numbering below still skips
-  4 rather than renumber every cross-reference in this file.
-- ~~netifyd conf details~~, landed: multi-client listen socket, `dump_established_flows`,
-  `flow_stats` cadence config. Purge event confirmed as `flow_purge` (extracted from the netifyd binary, 2026-08-21).
-- ~~ucode `publish()` reliability → decides §3 option A/B~~: resolved, §3
-  states Option A shipped, proven reliable on 25.12.
-- ~~Dual-capture dedup double-counts NAT'd client traffic~~, FIXED 2026-08-24
-  (§3.2) by resolving the ambiguity through conntrack rather than guessing.
-  Client 99.8% and router 97.9% of wire truth, each counted once. Degrades
-  safely when conntrack is unreadable. Original defect description follows.
-- **(historical) The defect this replaced (§3.2).**
-  netifyd 4.4.7 reports the router's own WAN MAC on the external capture of a
-  NAT'd flow, so `dev_is_router` is true and `want_shadow` is false: the twin
-  is counted again under `router`. Measured 163%, 196% and 199% of wire ground
-  truth across three trials. The per-device row for the client is accurate to
-  496 bytes in 53 MB; it is the **grand total** and the `router` row that are
-  wrong. No fix yet: `!dev_is_router` protects genuinely router-originated
-  traffic and cannot simply be removed, and `ip_nat` is not a reliable
-  discriminator. See §3.2 for the fix direction.
-- ~~**CT_MAX described as a memory bound**~~, FIXED 2026-08-24, also from the
-  panel. `ct_load()` called `fs.readfile()` and then `split(raw, "
-")`, which
-  materialised the whole conntrack table and the whole line array *before*
-  `CT_MAX` was consulted, so the constant bounded the retained map but not peak
-  allocation, and its own comment calling it a memory bound was wrong. It now
-  reads a line at a time via `fs.open()` / `read("line")`, so peak is one line
-  and the cap stops the work as well as the retention.
-
-  A second defect in the same function: the non-forced throttle read
-  `conntrack.entries && (now - conntrack.at) < CT_TTL_MS`. A snapshot that
-  parsed to zero rows while the file was readable made that falsy and disabled
-  the throttle entirely, and the non-forced path has no `CT_FORCE_MIN_MS` floor,
-  so every external flow identification re-read the whole file. Now gated on
-  `conntrack.at`, i.e. on having read recently rather than on having read
-  recently *and* found something.
-- **Byte conservation is now instrumented, not just asserted** (2026-08-24,
-  suggested by a reviewer). `status.bytes` reports `reported` (what netifyd
+- Section 4, the UI reference, is in [frontend.md](frontend.md). The numbering
+  here skips 4.
+- **`CT_MAX` bounds memory only because the table is read a line at a time**, via
+  `fs.open()` / `read("line")`. Reading the whole file and splitting it would
+  allocate everything before the cap was consulted. The throttle is gated on
+  `conntrack.at`, on having read recently, and not on having found any rows: a
+  readable but empty table would otherwise disable it.
+- **Byte conservation is now instrumented, not just asserted**
+  (2026-08-24). `status.bytes` reports `reported` (what netifyd
   said moved, before any clamp or shadow decision), `attributed` (what reached
   an aggregate), `shadowed` (what was deliberately dropped as a NAT twin) and
   `leaked` (the residual, which should be 0). Both silent byte-loss defects this
@@ -593,37 +507,17 @@ Depends (from `Makefile` `LUCI_DEPENDS`): `netifyd`, `luci-base`,
 - EA8500 resource baseline MEASURED (2026-08-21, light load, 12 flows,
   synthetic traffic): netifyd ~16.5 MB VSZ, ~0% CPU, box 95% idle, 397 MB
   free. Heavy-load measurement (real client routed through) still pending.
-- ~~Byte conservation through the Unknown/late-stub path~~, VERIFIED sound
-  2026-08-22 (§2.5), including the sub-`update_interval` case.
 - **Connect/reconnect blindness (KNOWN LIMITATION, will ship).** Flows already
   established when the daemon or netifyd (re)starts have their remaining bytes
   attributed to Unknown, because netifyd 4.4.7 emits no `flow` event for them
   (§2.4, §2.5). Bounded to that window, self-healing, non-destructive. Cannot be
   fixed without an established-flow dump upstream. Documented in the
   README rather than hidden.
-- ~~**reshadow() exempted the flows it existed to correct**~~, FOUND by an
-  adversarial review and FIXED 2026-08-24. `reshadow()` returned early on
-  `dev_key == "router"`, which is exactly how a WAN-side capture of a NAT-ed
-  client flow is classified, because netifyd reports the post-translation
-  identity (§3.2). The conntrack twin resolution added earlier that day went
-  into `flow_identify()` and was never wired into `reshadow()`, so the one class
-  of flow it must correct was the one it skipped. It now calls `ct_nat_twin()`
-  and defaults the same way `flow_identify()` does.
-
-  Measured on hardware, NAT-ed client transfer with `appflowd` restarted
-  mid-flight, appflow total against the client veth's own tx counter:
-
-  | run | before fix | after fix |
-  |---|---|---|
-  | 1 | 0.701 | 0.892 |
-  | 2 | 0.791 | 1.013 |
-
-  No-restart control after the fix: 1.012. **A caveat worth keeping:** the panel
-  predicted a persistent *double* count of the central total. That is not what
-  was measured. The old code *under*-counted after a restart (0.70-0.79) and the
-  fix restores accuracy; it does not remove an inflation that was never
-  observed. The code defect was real, the predicted magnitude and sign were not.
-  The residual gap in run 1 is connect-blindness, below.
+- **`reshadow()` and `flow_identify()` must resolve a NAT twin the same way**,
+  through `ct_nat_twin()`. While only `flow_identify()` did, restarting
+  `appflowd` in the middle of a transfer left the total at 0.70 and 0.79 of the
+  wire truth. With both it was 0.89 and 1.01, against 1.01 without a restart. The
+  gap that remains is connect-blindness, above.
 - **Late re-point stranding (OPEN, unquantified).** If netifyd first reports a
   flow unclassified (`app_id <= 0`) and only later re-points it via a detection
   update, bytes counted before the re-point stay under Unknown, because the
@@ -896,7 +790,7 @@ fail; two of those runs found defects in the test rather than the product.
 
 ## 15. Filtering and the drill-down
 
-### 14.1 Where the logic lives, and why
+### 15.1 Where the logic lives, and why
 
 `parseFilter()` and `matchFilter()` are in `common.js`, not inside either
 view's render function. Both views share them so the two cannot drift, and Node
@@ -915,7 +809,7 @@ A bare `-` is dropped rather than treated as exclude-all, because that is what
 a half-typed term looks like and blanking the table between two keystrokes is
 not acceptable.
 
-### 14.2 Fetching past the top-N cut
+### 15.2 Fetching past the top-N cut
 
 The overview asks the daemon for `FETCH_LIMIT` (50) application rows and
 displays `TOP_APPS` (8). The extra rows are the filter's raw material. Without
@@ -923,7 +817,7 @@ them, filtering a top-10 list to "AI" returns nothing the moment a streaming
 session pushes AI out of the top 10, which looks broken and is worse than
 having no filter at all.
 
-### 14.3 The drill-down needs no new aggregate
+### 15.3 The drill-down needs no new aggregate
 
 Both directions are one pass over the live flow table:
 
@@ -941,7 +835,7 @@ episode is recorded because the shape of the mistake matters more than the
 mistake: an architectural-sounding objection offered instead of a two-minute
 check.
 
-### 14.4 Attributed bytes, not lifetime counters
+### 15.4 Attributed bytes, not lifetime counters
 
 Both functions sum `fr.up + fr.down`, the bytes appflow attributed, and never
 `fr.total`, which is netifyd's lifetime counter for the connection. A stub flow
@@ -953,7 +847,7 @@ attributed, for one reason: without it every flow had the two equal, summing
 the wrong field was invisible, and the sabotage for that check passed against
 broken code.
 
-### 14.5 Three bugs of one shape
+### 15.5 Three bugs of one shape
 
 Getting this working produced three defects that presented identically: wired
 up, no error, no effect.
@@ -971,7 +865,7 @@ was right and the wire was not connected. They were found by driving the page.
 That is the limit of this package's test strategy and it is written here
 rather than left implicit.
 
-### 14.6 One ACL grant was widened, deliberately
+### 15.6 One ACL grant was widened, deliberately
 
 `apps` was unbound in the frontend and ungranted in the ACL after an August
 security review. The device drill-down needs it, so it was bound and granted,

@@ -246,15 +246,23 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		if (box) box.style.display = (box.style.display === "none") ? "block" : "none";
 	}
 
+	function pwEnsureUploadModalInBody() {
+		var modal = document.getElementById("upload-modal");
+		if (modal && modal.parentNode && modal.parentNode !== document.body) {
+			document.body.appendChild(modal);
+		}
+		return modal;
+	}
+
 	function pwOpenStagedRestoreModal(titleText, stageToken, summary) {
 		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		var modal = pwEnsureUploadModalInBody();
 		pwStagedToken = stageToken || "";
 		var ttl = document.getElementById("pw_restore_modal_title");
 		if (ttl) ttl.textContent = titleText || "<%:Restore Backup File%>";
 		var fbox = document.getElementById("pw_restore_file_box");
 		if (fbox) fbox.style.display = stageToken ? "none" : "";
 		pwRenderRestoreSummary(summary);
-		var modal = document.getElementById("upload-modal");
 		if (modal) modal.classList.add("is-open");
 	}
 
@@ -314,6 +322,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 	}
 
 	function show_upload_win() {
+		var modal = pwEnsureUploadModalInBody();
 		pwStagedToken = "";
 		var ttl = document.getElementById("pw_restore_modal_title");
 		if (ttl) ttl.textContent = "<%:Restore Backup File%>";
@@ -321,7 +330,6 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		if (fbox) fbox.style.display = "";
 		document.getElementById("pw_restore_summary_box").style.display = "none";
 		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
-		var modal = document.getElementById("upload-modal");
 		if (modal) {
 			modal.classList.add("is-open");
 			var f = document.getElementById("ulfile");
@@ -455,7 +463,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 				window.URL.revokeObjectURL(url);
 			})
 			.catch(function(err) { if (window.pwToast) window.pwToast(err.message, "err"); else alert(err.message); })
-			.finally(function() { if (btn) btn.disabled = !!(lastSummary && lastSummary.uci_valid === false); });
+			.finally(function() { if (btn) btn.disabled = false; });
 	}
 
 	function dl_redacted_diagnostics(btn) {
@@ -477,7 +485,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 			window.URL.revokeObjectURL(url);
 		})
 		.catch(function(err) { if (window.pwToast) window.pwToast(err.message, "err"); else alert(err.message); })
-		.finally(function() { if (btn) btn.disabled = !!(lastSummary && lastSummary.uci_valid === false); });
+		.finally(function() { if (btn) btn.disabled = false; });
 	}
 
 	function pwRenderSnapshots(list) {
@@ -699,7 +707,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 				if (res && res.ok) { pwRenderSnapshots(res.list); if (window.pwToast) window.pwToast("<%:Snapshot created.%>", "ok"); }
 				else alert((res && res.message) || "<%:Error%>");
 			})
-			.finally(function() { if (btn) btn.disabled = !!(lastSummary && lastSummary.uci_valid === false); });
+			.finally(function() { if (btn) btn.disabled = false; });
 	}
 
 	function pwDeleteSnapshot(name) {
@@ -754,6 +762,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 
 	var pw_show_url = '<%=api.url("show")%>';
 	document.addEventListener("DOMContentLoaded", function() {
+		pwEnsureUploadModalInBody();
 		var uEl = document.getElementById("_pw_show_url");
 		if (uEl) {
 			uEl.href = pw_show_url;

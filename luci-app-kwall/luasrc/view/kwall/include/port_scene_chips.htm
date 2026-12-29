@@ -109,7 +109,7 @@ local ps_i18n = {
 			baseOnAll: "",
 			scenes: [
 				{ label: "🚫 " + T.bt_p2p, ports: "6881:6889,51413" },
-				{ label: "🌐 " + T.plain_http, ports: "80" }
+				{ label: "🌐 " + T.plain_http, ports: "80", hidePorts: true }
 			]
 		},
 		{
@@ -117,7 +117,7 @@ local ps_i18n = {
 			baseOnAll: "",
 			scenes: [
 				{ label: "🚫 " + T.bt_p2p, ports: "6881:6889,51413" },
-				{ label: "⚡ " + T.bypass_quic, ports: "443" }
+				{ label: "⚡ " + T.bypass_quic, ports: "443", hidePorts: true }
 			]
 		}
 	];

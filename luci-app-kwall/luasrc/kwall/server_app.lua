@@ -33,15 +33,6 @@ local function stage_bin(s, d)
 	return dst
 end
 
-local function ln_run(s, d, command, output)
-	local dst = stage_bin(s, d)
-	if not dst then return nil end
-	if not output then
-		output = "/dev/null"
-	end
-	return string.format("%s %s </dev/null >>%s 2>&1 &", api.util.shellquote(dst), command, api.util.shellquote(output))
-end
-
 -- One-time cleanup of legacy static /etc/config/firewall kwall_server_* rules (zero uci commit when already clean)
 local function cleanup_legacy_uci_firewall_rules()
 	local to_delete = {}
@@ -69,10 +60,15 @@ local function sanitize_zone(z)
 	return "wan"
 end
 
+local function stop_processes()
+	cmd(string.format("/bin/busybox pgrep -f '^%s/' | xargs -r kill -9 >/dev/null 2>&1", TMP_BIN_PATH))
+	cmd(string.format("busybox pgrep -af %s | awk '!/server_app\\.lua/{print $1}' | xargs -r kill -9 >/dev/null 2>&1", api.util.shellquote(CONFIG_PATH .. "/")))
+end
+
 -- Prepare configs & TSV manifest for procd multi-instance supervisor (zero /etc/config/firewall writes)
 local function prepare()
 	cleanup_legacy_uci_firewall_rules()
-	local enabled = tonumber(api.uci_get_s("@global[0]", "enable") or 0)
+	local enabled = tonumber(api.uci_get_s("global", "enable") or api.uci_get_s("@global[0]", "enable") or 0)
 	if enabled == nil or enabled == 0 then
 		api.remove(MANIFEST_FILE)
 		return
@@ -95,14 +91,20 @@ local function prepare()
 		local stype = server.type or ""
 		local bin_dst, subcmd = nil, nil
 
-		if stype == "sing-box" then
+		if stype == "sing-box" or stype == "Hysteria2" then
 			local sb_ok, sb_ver = api.check_singbox_version()
 			if not sb_ok then
 				log(string.format("错误：%s 启动失败 — 当前 Sing-Box 版本 (%s) 低于最低支持基线 %s+，请升级 Sing-Box 核心！", remarks, (sb_ver ~= "" and sb_ver or "未知"), api.SINGBOX_MIN_VERSION))
 				return
 			end
+			if stype == "Hysteria2" then
+				server.type = "sing-box"
+				server.protocol = "hysteria2"
+				server.tls = "1"
+			end
 			if server.custom == "1" and server.config_str then
-				config = jsonc.parse(api.base64Decode(server.config_str) or "")
+				local ok_p, parsed_cfg = pcall(jsonc.parse, api.base64Decode(server.config_str) or "")
+				config = ok_p and parsed_cfg or nil
 				if _G.type(config) == "table" and log_path ~= "" then
 					if _G.type(config.log) ~= "table" then config.log = {} end
 					config.log.timestamp = true
@@ -117,15 +119,6 @@ local function prepare()
 				bin_dst = stage_bin(api.get_app_path("sing-box"), "sing-box")
 				subcmd = "run -c " .. config_file
 			end
-		elseif stype == "Hysteria2" then
-			server.type = "sing-box"
-			server.protocol = "hysteria2"
-			server.tls = "1"
-			config = require(require_dir .. "util_sing-box").gen_config_server(server)
-			if _G.type(config) == "table" and next(config) then
-				bin_dst = stage_bin(api.get_app_path("sing-box"), "sing-box")
-				subcmd = "run -c " .. config_file
-			end
 		end
 
 		if _G.type(config) == "table" and next(config) and bin_dst and subcmd then
@@ -133,6 +126,12 @@ local function prepare()
 			if f and err == nil then
 				f:write(api.json_stringify(config, 1))
 				f:close()
+			end
+			local chk_rc = sys.call(string.format("%s check -c %s >/dev/null 2>&1", api.util.shellquote(bin_dst), api.util.shellquote(config_file)))
+			if chk_rc ~= 0 then
+				log(string.format("错误：%s 配置校验未通过 (sing-box check -c %s)，已跳过启动该实例！", remarks, config_file))
+				api.remove(config_file)
+				return
 			end
 			log(string.format("%s 生成配置文件并交由 procd 守护运行 - %s", remarks, config_file))
 			local fw_allow = (server.firewall_allow == "1" and port and port >= 1 and port <= 65535) and "1" or "0"
@@ -160,6 +159,7 @@ end
 
 -- Legacy direct start/stop fallback compatibility
 local function start()
+	stop_processes()
 	prepare()
 	local mf = io.open(MANIFEST_FILE, "r")
 	if not mf then return end
@@ -174,7 +174,7 @@ local function start()
 end
 
 local function stop()
-	cmd(string.format("busybox pgrep -af %s | awk '!/server_app\\.lua/{print $1}' | xargs -r kill -9 >/dev/null 2>&1", api.util.shellquote(CONFIG_PATH .. "/")))
+	stop_processes()
 	cleanup_legacy_uci_firewall_rules()
 	api.remove(CONFIG_PATH, LOG_APP_FILE)
 end

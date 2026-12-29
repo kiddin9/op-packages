@@ -2,7 +2,6 @@
 'require view';
 'require rpc';
 'require ui';
-'require poll';
 
 var I18N = null;
 
@@ -83,6 +82,11 @@ function getDefaultText(key) {
 		'no_extension': '无扩展名',
 		'err_short_ipk': '这个 .ipk 包不适用于当前系统',
 		'err_short_apk': '这个 .apk 包不适用于当前系统',
+		'checking_apk': '正在识别安装包类型…',
+		'err_android_apk': '这个 .apk 是给安卓手机/平板安装的应用，不是路由器的安装包。\n\n安卓和 OpenWrt 25 都用 .apk 后缀，但内容完全不同。请确认这个文件是从软件作者的路由器版本页面下载的 OpenWrt .apk 包（通常形如 软件名-版本号.apk）。',
+		'err_android_short': '这是安卓手机的 .apk，不是路由器安装包',
+		'err_unknown_apk': '这个 .apk 文件的开头不是路由器安装包的标准格式，可能下错文件或改过错的文件。\n\nOpenWrt 25 的 .apk 包需要由软件作者针对路由器系统提供，请重新获取后再试。',
+		'err_unknown_apk_short': '这个 .apk 文件看起来不是路由器安装包',
 		'upload_idle_cancelled': '已取消执行。文件已上传，可点「立即执行」重试。',
 		'busy_wait': '当前有任务正在执行，请等待完成后再选择新文件。',
 		'prepare_upload': '准备上传：%s (%s)',
@@ -109,6 +113,7 @@ function getDefaultText(key) {
 		'download_note': '仅支持 .run 文件的下载地址，例如 https://example.com/firmware.run',
 		'downloading': '正在下载...',
 		'only_run': '这个链接看起来不是 .run 文件，请输入以 .run 结尾的下载地址。',
+		'done_marker': '—— 执行完成 ✅ ——',
 		'gh_home': 'GitHub 项目主页'
 	};
 	return defaults[key] || null;
@@ -117,12 +122,11 @@ function getDefaultText(key) {
 var PROJECT_URL = 'https://github.com/wukongdaily/luci-app-run';
 
 var CSS = [
-	'.run-page{max-width:960px}',
-	'.run-head{display:flex;align-items:center;gap:10px;margin:0 0 4px}',
-	'.run-head h2{margin:0;font-size:20px}',
-	'.run-ver{font-size:12px;color:var(--muted-color,#8a93a6);border:1px solid var(--border-color-high,#dfe3ec);border-radius:99px;padding:2px 10px;background:var(--container-bg-color,#fff);font-family:ui-monospace,Menlo,Consolas,monospace}',
-	'.run-gh{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;opacity:.7;transition:opacity .15s,background .15s}',
-	'.run-gh:hover{opacity:1;background:rgba(138,147,166,.12)}',
+	'.run-page{width:100%}',
+	'.run-page h2{display:block}',
+	'.run-ver{font-size:12px;color:var(--muted-color,#8a93a6);border:1px solid var(--border-color-high,#dfe3ec);border-radius:99px;padding:2px 10px;margin-left:12px;vertical-align:middle;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:400}',
+	'.run-gh{width:24px;height:24px;display:inline-block;vertical-align:middle;margin-left:10px;background-color:#8a93a6;transition:background-color .15s,opacity .15s;opacity:.75}',
+	'.run-gh:hover{opacity:1;background-color:#2563eb}',
 	'.run-desc{color:var(--muted-color,#8a93a6);margin:0 0 16px}',
 	'.run-card{background:var(--container-bg-color,#fff);border:1px solid var(--border-color-low,#e5e9f0);border-radius:10px;padding:16px 18px;margin-bottom:14px;box-shadow:none}',
 	'.run-card-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--muted-color,#8a93a6);margin:0 0 12px}',
@@ -158,6 +162,11 @@ var CSS = [
 	'.run-log-clear{border:1px solid var(--border-color-high,#dfe3ec);background:transparent;border-radius:6px;padding:3px 12px;font-size:12px;cursor:pointer;color:var(--muted-color,#8a93a6);text-transform:none}',
 	'.run-log-clear:hover{color:#2563eb;border-color:#2563eb}',
 	'.run-log{background:#16181d;color:#d5dae2;border-radius:8px;padding:14px 16px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.55;height:360px;min-height:200px;overflow-y:auto;overflow-wrap:break-word;white-space:pre-wrap}',
+	'.run-log div{min-height:1.45em}',
+	'.run-log .tl-err{color:#ff7b72}',
+	'.run-log .tl-warn{color:#e3b341}',
+	'.run-log .tl-ok{color:#6bd18a}',
+	'.run-log .tl-dim{color:#7f8794}',
 	'.run-log .log-empty{color:#7f8794}'
 ].join('\n');
 
@@ -230,6 +239,149 @@ function fileExt(name) {
 	return m ? m[0].toLowerCase() : null;
 }
 
+/* ================= ANSI colored log engine ================= */
+
+var ANSI16 = ['#6b7280', '#ff7b72', '#6bd18a', '#e3b341', '#7aa2f7', '#c792ea',
+	'#56b6c2', '#b8c0cc', '#9aa2b1', '#ffa19a', '#8be0a4', '#f0c674',
+	'#97bdf8', '#d9a8f0', '#7fd4de', '#e6e6e6'];
+
+function xterm256(n) {
+	if (n < 16)
+		return ANSI16[n];
+	if (n >= 232) {
+		var g = 8 + (n - 232) * 10;
+		return 'rgb(%d,%d,%d)'.format(g, g, g);
+	}
+	var i = n - 16;
+	var r = Math.floor(i / 36), gc = Math.floor((i % 36) / 6), b = i % 6;
+	function lv(v) { return v === 0 ? 0 : 55 + v * 40; }
+	return 'rgb(%d,%d,%d)'.format(lv(r), lv(gc), lv(b));
+}
+
+function applySgr(style, codes) {
+	var i = 0;
+	if (!codes.length)
+		codes = [0];
+
+	while (i < codes.length) {
+		var c = codes[i];
+		if (c === 0) {
+			style.fg = null; style.bg = null; style.bold = false;
+			style.ul = false; style.rev = false;
+		} else if (c === 1) {
+			style.bold = true;
+		} else if (c === 4) {
+			style.ul = true;
+		} else if (c === 7) {
+			style.rev = true;
+		} else if (c === 22) {
+			style.bold = false;
+		} else if (c === 24) {
+			style.ul = false;
+		} else if (c === 27) {
+			style.rev = false;
+		} else if (c === 39) {
+			style.fg = null;
+		} else if (c === 49) {
+			style.bg = null;
+		} else if (c >= 30 && c <= 37) {
+			style.fg = ANSI16[c - 30];
+		} else if (c >= 90 && c <= 97) {
+			style.fg = ANSI16[c - 90 + 8];
+		} else if (c >= 40 && c <= 47) {
+			style.bg = ANSI16[c - 40];
+		} else if (c >= 100 && c <= 107) {
+			style.bg = ANSI16[c - 100 + 8];
+		} else if (c === 38 || c === 48) {
+			if (codes[i + 1] === 5 && i + 2 < codes.length) {
+				var col8 = xterm256(codes[i + 2]);
+				if (c === 38) style.fg = col8; else style.bg = col8;
+				i += 2;
+			} else if (codes[i + 1] === 2 && i + 4 < codes.length) {
+				var colT = 'rgb(%d,%d,%d)'.format(codes[i + 2], codes[i + 3], codes[i + 4]);
+				if (c === 38) style.fg = colT; else style.bg = colT;
+				i += 4;
+			}
+		}
+		i++;
+	}
+}
+
+/* Parse one physical line honoring ANSI; returns {parts, style, hadAnsi} */
+function parseAnsiLine(line, startStyle) {
+	var style = { fg: startStyle.fg, bg: startStyle.bg, bold: startStyle.bold,
+		ul: startStyle.ul, rev: startStyle.rev };
+	var parts = [];
+	var cur = '';
+	var hadAnsi = false;
+
+	function pushCur() {
+		if (cur) {
+			parts.push({ t: cur, s: { fg: style.fg, bg: style.bg, bold: style.bold,
+				ul: style.ul, rev: style.rev } });
+			cur = '';
+		}
+	}
+
+	for (var i = 0; i < line.length; i++) {
+		var c = line.charAt(i);
+
+		if (c === '\x1b' && line.charAt(i + 1) === '[') {
+			var m = line.substring(i).match(/^\x1b\[([0-9;?]*)([A-Za-z])/);
+			if (m) {
+				hadAnsi = true;
+				pushCur();
+				var cmd = m[2];
+				if (cmd === 'm') {
+					var codes = m[1] === '' ? [0] : m[1].replace(/[^0-9;]/g, '').split(';').filter(function (x) { return x !== ''; }).map(Number);
+					applySgr(style, codes);
+				} else if (cmd === 'K') {
+					var p = m[1] === '' ? 0 : parseInt(m[1], 10);
+					/* erase line (0=right,1=left,2=all): simplest faithful-enough
+					 * behaviour for linear replay is to drop the current content */
+					if (p !== 1) { parts = []; cur = ''; }
+				}
+				i += m[0].length - 1;
+				continue;
+			}
+		}
+
+		if (c === '\x1b' && (line.charAt(i + 1) === ']' || line.charAt(i + 1) === 'P')) {
+			/* OSC / DCS sequences: skip until BEL or ST */
+			var j = i + 2;
+			while (j < line.length) {
+				if (line.charAt(j) === '\x07') { i = j; break; }
+				if (line.charAt(j) === '\x1b' && line.charAt(j + 1) === '\\') { i = j + 1; break; }
+				j++;
+			}
+			if (j >= line.length) i = line.length;
+			continue;
+		}
+
+		cur += c;
+	}
+
+	pushCur();
+	return { parts: parts, style: style, hadAnsi: hadAnsi };
+}
+
+/* keyword heuristics for plain (colorless) installer output */
+var RE_ERR = /(error|fatal|fail(ed|ure)?s?\b|cannot|no such|not found|denied|unable to|conflict|corrupt|invalid|broken|错误|失败|无法|不存在|冲突|拒绝)/i;
+var RE_WARN = /(warning|warn\b|deprecated|跳过|警告|注意)/i;
+var RE_OK = /(\bok\b|okay|success\w*|\bdone\b|completed|finished|installed|configured|verified|\[ok\]|完成|成功|✅)/i;
+
+function classifyPlainLine(line) {
+	if (RE_ERR.test(line))
+		return 'tl-err';
+	if (RE_WARN.test(line))
+		return 'tl-warn';
+	if (line.indexOf('luci-app-run:') !== -1)
+		return 'tl-dim';
+	if (RE_OK.test(line))
+		return 'tl-ok';
+	return '';
+}
+
 function showTipModal(message) {
 	ui.showModal(_('tip_title'), [
 		E('p', { style: 'margin:4px 0 18px;line-height:1.75;white-space:pre-line' }, [message]),
@@ -257,10 +409,12 @@ return view.extend({
 	appVersion: '',
 	capabilities: { opkg: 1, apk: 1 },
 	active: false,
+	logTimer: null,
 
 	/* log rendering state */
-	logPending: '',
-	logNode: null,
+	logLineBuf: '',
+	logStyle: { fg: null, bg: null, bold: false, ul: false, rev: false },
+	logTailEl: null,
 	logLines: 0,
 
 	/* ui element refs (set in render) */
@@ -278,7 +432,7 @@ return view.extend({
 		}).then(function (res) {
 			var ver = res[0], cap = res[1], status = res[2] || {};
 
-			if (ver && ver.version) {
+			if (ver && ver.version && ver.version !== 'unknown') {
 				self.appVersion = ver.version;
 				var stored = localStorage.getItem('luci-app-run-version');
 				localStorage.setItem('luci-app-run-version', self.appVersion);
@@ -309,7 +463,8 @@ return view.extend({
 			document.head.appendChild(E('style', { id: 'luci-app-run-style', type: 'text/css' }, [CSS]));
 			var ghRule = document.createElement('style');
 			ghRule.id = 'luci-app-run-gh-style';
-			ghRule.textContent = '.run-gh{background:no-repeat center/18px;background-image:' + GH_ICON_URI + '}';
+			ghRule.textContent = '.run-gh{-webkit-mask:no-repeat center/18px;mask:no-repeat center/18px;' +
+				'-webkit-mask-image:' + GH_ICON_URI + ';mask-image:' + GH_ICON_URI + '}';
 			document.head.appendChild(ghRule);
 		}
 
@@ -392,6 +547,7 @@ return view.extend({
 
 					self.resetUploadState();
 					self.active = false;
+					self.stopTimer();
 					self.prevRunning = false;
 					self.autoCleanType = null;
 
@@ -449,16 +605,19 @@ return view.extend({
 			follow: follow
 		};
 
-		poll.add(function () {
-			return self.refreshLog();
-		}, 1);
+		if (this.active)
+			this.startTimer();
 
 		this.applyStatus(status);
 
+		var verEl = E('span', { class: 'run-ver' }, self.appVersion ? ('v' + self.appVersion.replace(/-r0$/, '')) : '');
+		if (!self.appVersion)
+			verEl.style.display = 'none';
+
 		return E('div', { class: 'cbi-map run-page' }, [
-			E('div', { class: 'run-head' }, [
-				E('h2', [_('title')]),
-				E('span', { class: 'run-ver' }, self.appVersion ? ('v' + self.appVersion) : ''),
+			E('h2', {}, [
+				_('title'),
+				verEl,
 				E('a', {
 					class: 'run-gh',
 					href: PROJECT_URL,
@@ -467,7 +626,7 @@ return view.extend({
 					title: _('gh_home')
 				})
 			]),
-			E('div', { class: 'run-desc' }, _('desc')),
+			E('div', { class: 'cbi-map-descr run-desc' }, _('desc')),
 
 			E('div', { class: 'run-card' }, [
 				E('div', { class: 'run-card-title' }, _('upload_title')),
@@ -521,6 +680,22 @@ return view.extend({
 		this.logOffset = 0;
 	},
 
+	/* fast log streaming: L.Poll ticks at 5s granularity, so drive our own timer */
+	startTimer: function () {
+		var self = this;
+		if (this.logTimer)
+			return;
+		this.refreshLog();
+		this.logTimer = setInterval(function () { self.refreshLog(); }, 300);
+	},
+
+	stopTimer: function () {
+		if (this.logTimer) {
+			clearInterval(this.logTimer);
+			this.logTimer = null;
+		}
+	},
+
 	/* -------- file entry point: validate -> upload -> auto run -------- */
 	handleFile: function (file) {
 		var self = this;
@@ -556,6 +731,59 @@ return view.extend({
 			showTipModal(_('err_no_apk'));
 			return;
 		}
+
+		/* 3) .apk extension is shared with Android apps: probe the file header
+		 *    before spending upload bandwidth on a phone package */
+		if (ext === '.apk') {
+			els.stText.textContent = _('checking_apk');
+			return this.probeApkHeader(file).then(function (kind) {
+				if (kind === 'android') {
+					els.stDot.className = 'run-dot error';
+					els.stText.textContent = _('err_android_short');
+					showTipModal(_('err_android_apk'));
+					return;
+				}
+				if (kind === 'unknown') {
+					els.stDot.className = 'run-dot error';
+					els.stText.textContent = _('err_unknown_apk_short');
+					showTipModal(_('err_unknown_apk'));
+					return;
+				}
+				return self.beginUpload(file, ext);
+			});
+		}
+
+		return this.beginUpload(file, ext);
+	},
+
+	/* OpenWrt apk: "ADBd" (adb v3 container) or gzip stream (legacy v2).
+	 * Android apk: ZIP ("PK\x03\x04"). Read first 8 bytes locally. */
+	probeApkHeader: function (file) {
+		return new Promise(function (resolve) {
+			var fr = new FileReader();
+			fr.onload = function () {
+				var b = new Uint8Array(fr.result);
+				if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4B && b[2] >= 3 && b[2] <= 8)
+					resolve('android');
+				else if (b.length >= 4 && b[0] === 0x41 && b[1] === 0x44 && b[2] === 0x42 && b[3] === 0x64)
+					resolve('adb');
+				else if (b.length >= 2 && b[0] === 0x1F && b[1] === 0x8B)
+					resolve('legacy');
+				else
+					resolve('unknown');
+			};
+			fr.onerror = function () { resolve('unknown'); };
+			try {
+				fr.readAsArrayBuffer(file.slice(0, 8));
+			} catch (e) {
+				resolve('unknown');
+			}
+		});
+	},
+
+	beginUpload: function (file, ext) {
+		var self = this;
+		var els = this.els;
 
 		this.resetUploadState();
 		this.currentFileType = ext;
@@ -681,6 +909,10 @@ return view.extend({
 					self.active = false;
 					showTipModal(_('err_no_apk'));
 					return;
+				} else if (res.error === 'ERR_ANDROID_APK') {
+					self.active = false;
+					showTipModal(_('err_android_apk'));
+					return;
 				}
 				throw new Error(res.error);
 			}
@@ -692,6 +924,7 @@ return view.extend({
 			if (self.currentFileType === '.sh' || self.currentFileType === '.run')
 				self.autoCleanType = self.currentFileType;
 			els.stText.textContent = _('started', res.pid);
+			self.startTimer();
 		}).catch(function (err) {
 			self.active = false;
 			self.showRetry();
@@ -718,6 +951,7 @@ return view.extend({
 			self.prevRunning = true;
 			els.stDot.className = 'run-dot running';
 			els.stText.textContent = _('started', res.pid);
+			self.startTimer();
 		}).catch(function (err) {
 			self.active = false;
 			els.stDot.className = 'run-dot error';
@@ -782,8 +1016,9 @@ return view.extend({
 	clearLogView: function (log) {
 		log.textContent = '';
 		log.appendChild(E('span', { class: 'log-empty' }, _('log_empty')));
-		this.logPending = '';
-		this.logNode = null;
+		this.logLineBuf = '';
+		this.logStyle = { fg: null, bg: null, bold: false, ul: false, rev: false };
+		this.logTailEl = null;
 		this.logLines = 0;
 	},
 
@@ -791,56 +1026,97 @@ return view.extend({
 		return log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 	},
 
-	appendLogData: function (log, logCount, follow, raw) {
-		var out = '';
-		var buf = this.logPending;
+	/* build one rendered <div> for a physical line; ANSI styles inline,
+	 * plain lines fall back to keyword coloring. Returns {div, style} so the
+	 * SGR state can persist across lines like a real terminal. */
+	buildLineEl: function (line) {
+		var res = parseAnsiLine(line, this.logStyle);
+		var div = E('div', {});
 
-		for (var i = 0; i < raw.length; i++) {
-			var c = raw.charAt(i);
-			if (c === '\n') {
-				out += buf + '\n';
-				buf = '';
-			} else if (c === '\r') {
-				buf = '';
+		if (!res.hadAnsi) {
+			var cls = classifyPlainLine(line);
+			if (cls)
+				div.className = cls;
+		}
+
+		for (var i = 0; i < res.parts.length; i++) {
+			var p = res.parts[i];
+			if (p.s.fg || p.s.bg || p.s.bold || p.s.ul || p.s.rev) {
+				var fg = p.s.fg, bg = p.s.bg;
+				if (p.s.rev) {
+					var swap = fg;
+					fg = (bg !== null && bg !== undefined) ? bg : '#16181d';
+					bg = (swap !== null && swap !== undefined) ? swap : '#d5dae2';
+				}
+				var st = '';
+				if (fg)
+					st += 'color:' + fg + ';';
+				if (bg)
+					st += 'background:' + bg + ';border-radius:2px;';
+				if (p.s.bold)
+					st += 'font-weight:600;';
+				if (p.s.ul)
+					st += 'text-decoration:underline;';
+				div.appendChild(E('span', { style: st }, [p.t]));
 			} else {
-				buf += c;
+				div.appendChild(document.createTextNode(p.t));
 			}
 		}
-		this.logPending = buf;
+		return { div: div, style: res.style };
+	},
 
-		if (!out)
-			return;
+	appendLogData: function (log, logCount, follow, raw) {
+		var stick = this.isLogAtBottom(log);
+		var buf = this.logLineBuf;
+		var i = 0;
 
 		if (log.firstChild && log.firstChild.classList &&
 				log.firstChild.classList.contains('log-empty'))
 			log.textContent = '';
 
-		var stick = this.isLogAtBottom(log);
+		while (i < raw.length) {
+			var nl = raw.indexOf('\n', i);
+			var seg;
 
-		if (!this.logNode) {
-			this.logNode = document.createTextNode(out);
-			log.appendChild(this.logNode);
-		} else {
-			this.logNode.textContent += out;
-		}
-
-		while (this.logNode) {
-			var full = this.logNode.textContent;
-			var idx = full.indexOf('\n');
-			if (idx === -1)
+			if (nl === -1) {
+				buf += raw.substring(i);
 				break;
-
-			this.logNode.textContent = full.substring(0, idx + 1);
-			this.logLines++;
-
-			var rest = full.substring(idx + 1);
-			if (rest.length === 0) {
-				this.logNode = null;
-			} else {
-				this.logNode = document.createTextNode(rest);
-				log.appendChild(this.logNode);
 			}
+
+			seg = raw.substring(i, nl);
+			i = nl + 1;
+
+			/* terminal \r semantics: the last write on this line wins */
+			if (seg.indexOf('\r') !== -1)
+				seg = seg.substring(seg.lastIndexOf('\r') + 1);
+
+			buf += seg;
+
+			var made = this.buildLineEl(buf);
+			log.appendChild(made.div);
+			this.logStyle = made.style;
+			this.logLines++;
+			buf = '';
 		}
+		this.logLineBuf = buf;
+
+		/* live tail: re-render only the (short) unfinished last line */
+		if (!this.logTailEl)
+			this.logTailEl = E('div', {});
+
+		var t = buf;
+		if (t.indexOf('\r') !== -1)
+			t = t.substring(t.lastIndexOf('\r') + 1);
+
+		this.logTailEl.innerHTML = '';
+		this.logTailEl.className = '';
+		if (t.length) {
+			var view = this.buildLineEl(t);
+			this.logTailEl.className = view.div.className;
+			while (view.div.firstChild)
+				this.logTailEl.appendChild(view.div.firstChild);
+		}
+		log.appendChild(this.logTailEl);
 
 		logCount.textContent = _('log_lines', this.logLines);
 
@@ -872,6 +1148,9 @@ return view.extend({
 				/* installer just finished */
 				self.prevRunning = false;
 				self.active = false;
+				self.stopTimer();
+				self.appendLogData(els.log, els.logCount, els.follow,
+					'\n' + _('done_marker') + '\n');
 
 				if (self.autoCleanType) {
 					self.autoCleanType = null;

@@ -212,10 +212,21 @@
 		});
 	}
 
+	function pwFixEmptyTablePlaceholders() {
+		if (!document.body) return;
+		document.querySelectorAll('#cbi-kwall table.cbi-section-table tr.placeholder > td:only-child, #cbi-kwall_server table.cbi-section-table tr.placeholder > td:only-child').forEach(function (td) {
+			var tbl = td.closest('table');
+			var thCnt = tbl ? tbl.querySelectorAll('tr.cbi-section-table-titles > th, tr.cbi-section-table-titles > .th, thead th').length : 0;
+			var span = Math.max(thCnt || 0, 12);
+			if (td.colSpan !== span) td.colSpan = span;
+		});
+	}
+
 	function boot() {
 		syncThemeMetrics();
 		scrollActiveTabsIntoView();
-		setTimeout(function () { syncThemeMetrics(); scrollActiveTabsIntoView(); }, 180);
+		pwFixEmptyTablePlaceholders();
+		setTimeout(function () { syncThemeMetrics(); scrollActiveTabsIntoView(); pwFixEmptyTablePlaceholders(); }, 180);
 
 		try {
 			var syncing = false;
@@ -1666,14 +1677,14 @@
 						var bar = document.createElement('div');
 						bar.style.cssText = 'margin:0 0 6px 0;padding:5px 9px;border-radius:6px;border:1px solid rgba(217,119,6,0.35);background:rgba(217,119,6,0.08);font-size:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;';
 						var txt = document.createElement('span');
-						txt.textContent = '📝 Unsaved edit draft found in current session';
+						txt.textContent = '📝 ' + gsT('draft_found', '当前会话存在未保存的编辑草稿');
 						var acts = document.createElement('span');
 						acts.style.cssText = 'display:inline-flex;gap:6px;';
 						var rBtn = document.createElement('button');
 						rBtn.type = 'button';
 						rBtn.className = 'btn cbi-button cbi-button-apply';
 						rBtn.style.cssText = 'margin:0 !important;padding:1px 8px;font-size:11.5px;';
-						rBtn.textContent = 'Restore Draft';
+						rBtn.textContent = gsT('draft_restore', '恢复草稿');
 						rBtn.onclick = function () {
 							ta.value = obj.val;
 							ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1683,7 +1694,7 @@
 						dBtn.type = 'button';
 						dBtn.className = 'btn cbi-button cbi-button-neutral';
 						dBtn.style.cssText = 'margin:0 !important;padding:1px 8px;font-size:11.5px;';
-						dBtn.textContent = 'Discard';
+						dBtn.textContent = gsT('draft_discard', '丢弃');
 						dBtn.onclick = function () {
 							try { sessionStorage.removeItem(storeKey); } catch (e) {}
 							bar.remove();
@@ -1724,6 +1735,14 @@
 			}
 		});
 	}
+
+	// Ensure anonymous CBI tblsection Add/Remove submit buttons set cbi_state so cbi_validate_form allows section creation/removal
+	document.addEventListener('click', function (ev) {
+		var btn = ev.target && ev.target.closest ? ev.target.closest('input[type="submit"][name^="cbi.cts."], input[type="submit"][name^="cbi.rts."], button[type="submit"][name^="cbi.cts."], button[type="submit"][name^="cbi.rts."]') : null;
+		if (btn && btn.form && btn.name) {
+			btn.form.cbi_state = (btn.name.indexOf('cbi.rts.') === 0) ? 'del-section' : 'add-section';
+		}
+	}, true);
 
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', function() { setTimeout(pwInitCompactFieldRows, 40); setTimeout(pwInitEphemeralDraftGuard, 80); });

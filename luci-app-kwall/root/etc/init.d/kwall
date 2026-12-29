@@ -55,7 +55,7 @@ boot_func() {
 			[ -x /usr/sbin/ntpd ] && _ntpd_bin="/usr/sbin/ntpd"
 			[ -z "$_ntpd_bin" ] && command -v busybox >/dev/null 2>&1 && _ntpd_bin="busybox ntpd"
 			if [ -n "$_ntpd_bin" ]; then
-				( $_ntpd_bin -n -q -p "$_ntp_p1" -p "$_ntp_p2" >/dev/null 2>&1 ) &
+				( exec $_ntpd_bin -n -q -p "$_ntp_p1" -p "$_ntp_p2" >/dev/null 2>&1 ) &
 				local _npid=$! _nw=0
 				while [ "$_nw" -lt 3 ] && kill -0 "$_npid" 2>/dev/null; do
 					sleep 1
@@ -81,14 +81,18 @@ boot() {
 }
 
 start() {
+	local action=${2:-$1}
+	[ "$action" = "start" ] && action=
 	set_lock || { echolog "脚本已经在运行，不重复运行，退出."; return 0; }
-	"$APP_FILE" start "$2" 9>&-
+	"$APP_FILE" start "$action" 9>&-
 	unset_lock
 }
 
 stop() {
+	local action=${2:-$1}
+	[ "$action" = "stop" ] && action=
 	set_lock_wait || { echolog "无法取得停止锁，退出."; return 1; }
-	"$APP_FILE" stop "$2" 9>&-
+	"$APP_FILE" stop "$action" 9>&-
 	unset_lock
 }
 
@@ -148,7 +152,7 @@ restart() {
 		unset_lock
 		return 0
 	fi
-	if [ -z "$action" ] && ! "$APP_FILE" preflight_check_global 9>&-; then
+	if [ "$action" != "boot" ] && ! "$APP_FILE" preflight_check_global 9>&-; then
 		unset_lock
 		return 0
 	fi

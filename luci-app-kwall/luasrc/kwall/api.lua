@@ -49,11 +49,7 @@ function json_stringify(val, pretty)
 end
 
 curl_args = { "-skfL", "--connect-timeout 3", "--retry 3", "-H 'Accept: */*'" }
-command_timeout = 300
 DIRECT_GID = 9922
-OPENWRT_ARCH = nil
-DISTRIB_ARCH = nil
-OPENWRT_BOARD = nil
 
 LOCK_PREFIX = "/var/lock/" .. c_config
 LOG_FILE = "/tmp/log/" .. c_config .. ".log"
@@ -387,21 +383,23 @@ end
 
 function uci_save(cursor, config, commit, apply)
 	if not cursor then cursor = uci end
+	local safe_cfg = tostring(config or c_config)
+	if not safe_cfg:match("^[%w_%-]+$") then return end
 	if is_old_uci() then
-		cursor:save(config)
+		cursor:save(safe_cfg)
 		if commit then
-			cursor:commit(config)
+			cursor:commit(safe_cfg)
 			if apply then
-				sys.call("(/etc/init.d/" .. config .. " reload) </dev/null >/dev/null 2>&1 &")
+				sys.call("(/etc/init.d/" .. safe_cfg .. " reload) </dev/null >/dev/null 2>&1 &")
 			end
 		end
 	else
 		commit = true
 		if commit then
 			if apply then
-				cursor:commit(config)
+				cursor:commit(safe_cfg)
 			else
-				uci_commit_without_procd(cursor, config)
+				uci_commit_without_procd(cursor, safe_cfg)
 			end
 		end
 	end
@@ -480,14 +478,11 @@ end
 
 function is_main_menu_hidden()
 	local cur = require("luci.model.uci").cursor()
-	local hidden = nil
+	local hidden = false
 	cur:foreach(c_config, "global", function(s)
 		hidden = (s.hide_from_luci == "1")
 		return false
 	end)
-	if hidden == nil then
-		hidden = (trim(sh_uci_get(c_config, "@global[0]", "hide_from_luci") or "") == "1")
-	end
 	return hidden == true
 end
 
@@ -511,9 +506,6 @@ function is_server_menu_visible()
 			end
 		end)
 	end
-	if pinned == nil then
-		pinned = (trim(sh_uci_get(c_config, "@global_other[0]", "show_server_menu") or "") == "1")
-	end
 	return pinned == true
 end
 
@@ -523,31 +515,72 @@ function flush_luci_menu_cache()
 	sys.call("( /etc/init.d/rpcd reload || killall -HUP rpcd ) </dev/null >/dev/null 2>&1")
 end
 
+local _cache_var_memo = { mtime = -1, size = -1, map = {} }
+
+local function _parse_shell_var_file(raw)
+	local map = {}
+	if type(raw) ~= "string" or raw == "" then return map end
+	for line in raw:gmatch("[^\r\n]+") do
+		local k, v = line:match("^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+		if k and v then
+			if v:sub(1, 1) == "'" and v:sub(-1) == "'" and #v >= 2 then
+				v = v:sub(2, -2):gsub("'\\''", "'")
+			elseif v:sub(1, 1) == '"' and v:sub(-1) == '"' and #v >= 2 then
+				v = v:sub(2, -2):gsub('\\(["\\$`])', "%1")
+			end
+			if v ~= "" then
+				map[k] = v
+			end
+		end
+	end
+	return map
+end
+
 function del_cache_var(key)
+	_cache_var_memo.mtime = -1
 	sys.call(string.format('. /usr/share/kwall/utils.sh ; del_cache_var %s', util.shellquote(tostring(key))))
 end
 
 function set_cache_var(key, val)
+	_cache_var_memo.mtime = -1
 	sys.call(string.format('. /usr/share/kwall/utils.sh ; set_cache_var %s %s', util.shellquote(tostring(key)), util.shellquote(tostring(val))))
 end
 
 function get_cache_var(key)
-	local val = sys.exec(string.format('. /usr/share/kwall/utils.sh ; echo -n $(get_cache_var %s)', util.shellquote(tostring(key))))
-	if val == "" then val = nil end
-	return val
+	if type(key) ~= "string" or not key:match("^[A-Za-z_][A-Za-z0-9_]*$") then
+		return nil
+	end
+	local var_file = TMP_PATH .. "/var"
+	local st = fs.stat(var_file)
+	if not st or (st.size or 0) <= 0 then
+		_cache_var_memo.mtime = 0
+		_cache_var_memo.size = 0
+		_cache_var_memo.map = {}
+		return nil
+	end
+	if st.mtime ~= _cache_var_memo.mtime or st.size ~= _cache_var_memo.size then
+		_cache_var_memo.map = _parse_shell_var_file(fs.readfile(var_file) or "")
+		_cache_var_memo.mtime = st.mtime
+		_cache_var_memo.size = st.size
+	end
+	return _cache_var_memo.map[key]
 end
 
 function get_new_port(start_port, protocol)
 	start_port = tonumber(start_port) or "auto"
 	if protocol ~= "tcp" and protocol ~= "udp" then protocol = "tcp,udp" end
-	local cmd_format = ". /usr/share/kwall/utils.sh ; echo -n $(get_new_port %s %s)"
-	return tonumber(sys.exec(string.format(cmd_format, util.shellquote(tostring(start_port)), util.shellquote(protocol))))
+	local cmd_format = ". /usr/share/kwall/utils.sh ; get_new_port %s %s"
+	return tonumber(trim(sys.exec(string.format(cmd_format, util.shellquote(tostring(start_port)), util.shellquote(protocol))) or ""))
 end
 
+local _exec_seq = 0
 function exec_call(cmd)
-	math.randomseed(os.time())
-	local tag = "\001__RC__" .. tostring(math.random(100000, 999999)) .. "\001"
+	_exec_seq = (_exec_seq + 1) % 900000
+	local tag = "\001__RC__" .. tostring(100000 + _exec_seq) .. "\001"
 	local f = io.popen('(' .. cmd .. ') 2>&1; printf "\\n' .. tag .. '%d" "$?"')
+	if not f then
+		return 255, ""
+	end
 	local out = f:read("*a") or ""
 	f:close()
 	local rc = out:match(tag .. "(%d+)%s*$")
@@ -588,17 +621,14 @@ end
 
 function base64Decode(text)
 	if type(text) ~= "string" then return "" end
-	local encoded = text:gsub("%z", ""):gsub("%c", ""):gsub("_", "/"):gsub("-", "+"):gsub("=+$", "")
+	local encoded = text:gsub("%z", ""):gsub("%s+", ""):gsub("%c", ""):gsub("_", "/"):gsub("-", "+"):gsub("=+$", "")
 	if encoded == "" then return text end
-	if not encoded:match("^[A-Za-z0-9+/]*$") then return text end
+	if not encoded:match("^[A-Za-z0-9+/]+$") then return text end
 	local mod4 = #encoded % 4
 	if mod4 == 1 then return text end
 	local padded = encoded .. string.rep("=", (4 - mod4) % 4)
 	local result = nixio.bin.b64decode(padded)
 	if not result then return text end
-	-- Verify that the normalized input is canonical Base64.
-	local reencoded = nixio.bin.b64encode(result):gsub("=+$", "")
-	if reencoded ~= encoded then return text end
 	return (result:gsub("%z", ""))
 end
 
@@ -697,21 +727,125 @@ end
 
 -- 计算文件 MD5
 function md5_file(path)
-	if type(path) ~= "string" then return "" end
-	local quoted = "'" .. path:gsub("'", "'\\''") .. "'"
-	local out = sys.exec("md5sum " .. quoted)
+	if type(path) ~= "string" or path == "" then return "" end
+	local out = sys.exec("md5sum " .. util.shellquote(path) .. " 2>/dev/null")
 	if not out then return "" end
-	return out:sub(1, 32)
+	return out:match("^(%x+)") or ""
 end
 
--- 计算字符串 MD5
+-- Pure-Lua 16-bit half-word RFC 1321 MD5 (zero subprocesses, zero temp files, LNUM int32-safe)
+local _MD5_XOR8 = {}
+for a = 0, 255 do
+	local row = {}
+	for b = 0, 255 do
+		local r, p, x, y = 0, 1, a, b
+		while x > 0 or y > 0 do
+			if (x % 2) ~= (y % 2) then r = r + p end
+			x = math.floor(x / 2)
+			y = math.floor(y / 2)
+			p = p * 2
+		end
+		row[b] = r
+	end
+	_MD5_XOR8[a] = row
+end
+local function _u16_xor(a, b)
+	return _MD5_XOR8[math.floor(a / 256)][math.floor(b / 256)] * 256 + _MD5_XOR8[a % 256][b % 256]
+end
+local function _u16_and(a, b)
+	local ah, al = math.floor(a / 256), a % 256
+	local bh, bl = math.floor(b / 256), b % 256
+	return ((ah + bh - _MD5_XOR8[ah][bh]) / 2) * 256 + ((al + bl - _MD5_XOR8[al][bl]) / 2)
+end
+local function _u16_or(a, b)
+	local ah, al = math.floor(a / 256), a % 256
+	local bh, bl = math.floor(b / 256), b % 256
+	return ((ah + bh + _MD5_XOR8[ah][bh]) / 2) * 256 + ((al + bl + _MD5_XOR8[al][bl]) / 2)
+end
+local _MD5_K_LO, _MD5_K_HI = {}, {}
+for i = 1, 64 do
+	local v = math.floor(math.abs(math.sin(i)) * 4294967296)
+	_MD5_K_HI[i] = math.floor(v / 65536) % 65536
+	_MD5_K_LO[i] = v % 65536
+end
+local _MD5_S = {
+	7,12,17,22, 7,12,17,22, 7,12,17,22, 7,12,17,22,
+	5, 9,14,20, 5, 9,14,20, 5, 9,14,20, 5, 9,14,20,
+	4,11,16,23, 4,11,16,23, 4,11,16,23, 4,11,16,23,
+	6,10,15,21, 6,10,15,21, 6,10,15,21, 6,10,15,21,
+}
+
 function md5_string(str)
 	if type(str) ~= "string" then return "" end
-	local path = trim(sys.exec("mktemp /tmp/md5.XXXXXX") or "")
-	if path == "" then return "" end
-	local md5 = fs.writefile(path, str) == #str and md5_file(path) or ""
-	fs.unlink(path)
-	return md5
+	local msgLen = #str
+	local padLen = (56 - (msgLen + 1) % 64) % 64
+	local bitLenLo = (msgLen * 8) % 4294967296
+	local bitLenHi = math.floor((msgLen * 8) / 4294967296) % 4294967296
+	local function le32(n)
+		local b0 = n % 256; n = math.floor(n / 256)
+		local b1 = n % 256; n = math.floor(n / 256)
+		local b2 = n % 256; local b3 = math.floor(n / 256) % 256
+		return string.char(b0, b1, b2, b3)
+	end
+	local msg = str .. "\128" .. string.rep("\0", padLen) .. le32(bitLenLo) .. le32(bitLenHi)
+	local aL, aH = 0x2301, 0x6745
+	local bL, bH = 0xab89, 0xefcd
+	local cL, cH = 0xdcfe, 0x98ba
+	local dL, dH = 0x5476, 0x1032
+	local wL, wH = {}, {}
+	for blk = 1, #msg, 64 do
+		for j = 0, 15 do
+			local p = blk + j * 4
+			local b0, b1, b2, b3 = msg:byte(p, p + 3)
+			wL[j] = b0 + b1 * 256
+			wH[j] = b2 + b3 * 256
+		end
+		local AL, AH, BL, BH, CL, CH, DL, DH = aL, aH, bL, bH, cL, cH, dL, dH
+		for i = 0, 63 do
+			local fL, fH, g
+			if i < 16 then
+				fL = _u16_or(_u16_and(BL, CL), _u16_and(65535 - BL, DL))
+				fH = _u16_or(_u16_and(BH, CH), _u16_and(65535 - BH, DH))
+				g = i
+			elseif i < 32 then
+				fL = _u16_or(_u16_and(DL, BL), _u16_and(65535 - DL, CL))
+				fH = _u16_or(_u16_and(DH, BH), _u16_and(65535 - DH, CH))
+				g = (5 * i + 1) % 16
+			elseif i < 48 then
+				fL = _u16_xor(_u16_xor(BL, CL), DL)
+				fH = _u16_xor(_u16_xor(BH, CH), DH)
+				g = (3 * i + 5) % 16
+			else
+				fL = _u16_xor(CL, _u16_or(BL, 65535 - DL))
+				fH = _u16_xor(CH, _u16_or(BH, 65535 - DH))
+				g = (7 * i) % 16
+			end
+			local sL = AL + fL + _MD5_K_LO[i + 1] + wL[g]
+			local sH = (AH + fH + _MD5_K_HI[i + 1] + wH[g] + math.floor(sL / 65536)) % 65536
+			sL = sL % 65536
+			local rot = _MD5_S[i + 1]
+			if rot >= 16 then
+				sL, sH = sH, sL
+				rot = rot - 16
+			end
+			local p2 = 2 ^ rot
+			local d2 = 65536 / p2
+			local rL = (sL * p2) % 65536 + math.floor(sH / d2)
+			local rH = (sH * p2) % 65536 + math.floor(sL / d2)
+			local nL = BL + rL
+			local nH = (BH + rH + math.floor(nL / 65536)) % 65536
+			nL = nL % 65536
+			AL, AH, DL, DH, CL, CH, BL, BH = DL, DH, CL, CH, BL, BH, nL, nH
+		end
+		aL = aL + AL; aH = (aH + AH + math.floor(aL / 65536)) % 65536; aL = aL % 65536
+		bL = bL + BL; bH = (bH + BH + math.floor(bL / 65536)) % 65536; bL = bL % 65536
+		cL = cL + CL; cH = (cH + CH + math.floor(cL / 65536)) % 65536; cL = cL % 65536
+		dL = dL + DL; dH = (dH + DH + math.floor(dL / 65536)) % 65536; dL = dL % 65536
+	end
+	local function h16(w)
+		return string.format("%02x%02x", w % 256, math.floor(w / 256))
+	end
+	return h16(aL) .. h16(aH) .. h16(bL) .. h16(bH) .. h16(cL) .. h16(cH) .. h16(dL) .. h16(dH)
 end
 
 -- 校验文件 SHA256
@@ -768,11 +902,15 @@ function resolve_domain(domain, dns)
 end
 
 function curl_base(url, file, args, direct)
-	if not args then args = {} end
-	if file then
-		args[#args + 1] = "-o " .. file
+	local clean_u = trim(tostring(url or ""))
+	if clean_u == "" or clean_u:find("[\r\n%z]") or not clean_u:match("^https?://") then
+		return 1, "Invalid URL"
 	end
-	local cmd = string.format('curl %s "%s"', table_join(args), url)
+	local call_args = clone(args or {})
+	if file and file ~= "" then
+		call_args[#call_args + 1] = "-o " .. util.shellquote(file)
+	end
+	local cmd = string.format("curl %s -- %s", table_join(call_args), util.shellquote(clean_u))
 	if direct then return exec_call_as_direct(cmd) end
 	return exec_call(cmd)
 end
@@ -1099,8 +1237,31 @@ end
 function remove(...)
 	for i = 1, select("#", ...) do
 		local value = select(i, ...)
-		if type(value) == "string" and #value > 0 and value ~= "/" then
-			sys.call(string.format("rm -rf -- %s", value))
+		if type(value) == "string" and #value > 0 and value ~= "/" and not value:find("[\r\n%z]") then
+			if value:find("[%*%?%[]") then
+				if value:find("^/tmp/kwall_") or value:find("^/tmp/etc/kwall") then
+					local dir = fs.dirname(value)
+					local pat = fs.basename(value)
+					local lua_pat = "^" .. pat:gsub("([^%w_%-%*])", "%%%1"):gsub("%*", ".*") .. "$"
+					local iter = fs.access(dir) and fs.dir(dir) or nil
+					if type(iter) == "function" then
+						for fn in iter do
+							if fn ~= "." and fn ~= ".." and fn:match(lua_pat) then
+								sys.call("rm -rf -- " .. util.shellquote(dir .. "/" .. fn))
+							end
+						end
+					end
+				end
+			else
+				local st = fs.lstat and fs.lstat(value) or fs.stat(value)
+				if st then
+					if st.type == "dir" then
+						sys.call("rm -rf -- " .. util.shellquote(value))
+					else
+						pcall(fs.remove, value)
+					end
+				end
+			end
 		end
 	end
 end
@@ -1579,16 +1740,25 @@ end
 
 function finded_com(e)
 	local bin = get_app_path(e)
-	if not bin then return end
-	local s = luci.sys.exec('echo -n $(type -t -p "%s" | head -n1)' % { bin })
-	if s == "" then
-		s = nil
+	if not bin or bin == "" then return nil end
+	if bin:sub(1, 1) == "/" then
+		return fs.access(bin, "x") and bin or nil
 	end
-	return s
+	return is_finded(bin) and finded(bin) or nil
 end
 
 function finded(e)
-	return luci.sys.exec('echo -n $(type -t -p "/bin/%s" -p "/usr/bin/%s" "%s" | head -n1)' % {e, e, e})
+	local name = tostring(e or "")
+	if name == "" or name:find("[^%w%.%_%-%+/]") then return "" end
+	if name:sub(1, 1) == "/" then
+		return fs.access(name, "x") and name or ""
+	end
+	for _, dir in ipairs({ "/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/" }) do
+		if fs.access(dir .. name, "x") then
+			return dir .. name
+		end
+	end
+	return trim(luci.sys.exec("command -v " .. util.shellquote(name) .. " 2>/dev/null | head -n1") or "")
 end
 
 function is_finded(e)
@@ -1702,44 +1872,6 @@ function get_singbox_tags()
 end
 
 
-local function is_dir(path)
-	if path and #path > 1 then
-		if fs.stat(path, "type") == "dir" then
-			return true
-		end
-	end
-	return nil
-end
-
-local function get_final_dir(path)
-	if is_dir(path) then
-		return path
-	else
-		return get_final_dir(fs.dirname(path))
-	end
-end
-
-local function get_free_space(dir)
-	if dir == nil then dir = "/" end
-	if sys.call("df -k " .. dir .. " >/dev/null 2>&1") == 0 then
-		return tonumber(sys.exec("echo -n $(df -k " .. dir .. " | awk 'NR>1' | awk '{print $4}')"))
-	end
-	return 0
-end
-
-local function get_file_space(file)
-	if file == nil then return 0 end
-	if fs.access(file) then
-		return tonumber(sys.exec("echo -n $(du -k " .. file .. " | awk '{print $1}')"))
-	end
-	return 0
-end
-
-function _unpack(t, i)
-	i = i or 1
-	if t[i] ~= nil then return t[i], _unpack(t, i + 1) end
-end
-
 function table_join(t, s)
 	if not s then
 		s = " "
@@ -1749,62 +1881,6 @@ function table_join(t, s)
 		str = str .. t[index] .. (index == #t and "" or s)
 	end
 	return str
-end
-
-local function exec(cmd, args, writer, timeout)
-	local os = require "os"
-	local nixio = require "nixio"
-
-	local fdi, fdo = nixio.pipe()
-	local pid = nixio.fork()
-
-	if pid > 0 then
-		fdo:close()
-
-		if writer or timeout then
-			local starttime = os.time()
-			while true do
-				if timeout and os.difftime(os.time(), starttime) >= timeout then
-					fdi:close()
-					nixio.kill(pid, nixio.const.SIGTERM)
-					nixio.nanosleep(0, 100000000)
-					local wpid = nixio.waitpid(pid, "nohang")
-					if not wpid then
-						nixio.kill(pid, 9)
-						pcall(nixio.waitpid, pid)
-					end
-					return 1
-				end
-
-				if writer then
-					local buffer = fdi:read(2048)
-					if buffer and #buffer > 0 then
-						writer(buffer)
-					end
-				end
-
-				local wpid, stat, code = nixio.waitpid(pid, "nohang")
-
-				if wpid and stat == "exited" then
-					fdi:close()
-					return code
-				end
-
-				if not writer and timeout then nixio.nanosleep(1) end
-			end
-		else
-			fdi:close()
-			local wpid, stat, code = nixio.waitpid(pid)
-			return wpid and stat == "exited" and code
-		end
-	elseif pid == 0 then
-		nixio.dup(fdo, nixio.stdout)
-		fdi:close()
-		fdo:close()
-		nixio.exece(cmd, args, nil)
-		nixio.stdout:close()
-		os.exit(1)
-	end
 end
 
 SINGBOX_MIN_VERSION = "1.14.0"
@@ -1884,50 +1960,6 @@ function compare_versions(ver1, comp, ver2)
 	end
 
 	return not (comp == "<" or comp == ">")
-end
-
-local function auto_get_arch()
-	local arch = nixio.uname().machine or ""
-	if not OPENWRT_ARCH and fs.access("/usr/lib/os-release") then
-		OPENWRT_ARCH = sys.exec("echo -n $(grep 'OPENWRT_ARCH' /usr/lib/os-release | awk -F '[\\042\\047]' '{print $2}')")
-		OPENWRT_BOARD = sys.exec("echo -n $(grep 'OPENWRT_BOARD' /usr/lib/os-release | awk -F '[\\042\\047]' '{print $2}')")
-		if OPENWRT_ARCH == "" then OPENWRT_ARCH = nil end
-		if OPENWRT_BOARD == "" then OPENWRT_BOARD = nil end
-	end
-	if not DISTRIB_ARCH and fs.access("/etc/openwrt_release") then
-		DISTRIB_ARCH = sys.exec("echo -n $(grep 'DISTRIB_ARCH' /etc/openwrt_release | awk -F '[\\042\\047]' '{print $2}')")
-		if DISTRIB_ARCH == "" then DISTRIB_ARCH = nil end
-	end
-
-	if arch:match("^i[%d]86$") then
-		arch = "x86"
-	elseif arch:match("armv5") then  -- armv5l
-		arch = "armv5"
-	elseif arch:match("armv6") then
-		arch = "armv6"
-	elseif arch:match("armv7") then  -- armv7l
-		arch = "armv7"
-	end
-
-	if OPENWRT_ARCH or DISTRIB_ARCH then
-		if arch == "mips" then
-			if OPENWRT_ARCH and OPENWRT_ARCH:match("mipsel") == "mipsel"
-			or DISTRIB_ARCH and DISTRIB_ARCH:match("mipsel") == "mipsel" then
-				arch = "mipsel"
-			end
-		elseif arch == "armv7" then
-			if OPENWRT_ARCH and not OPENWRT_ARCH:match("vfp") and not OPENWRT_ARCH:match("neon")
-			or DISTRIB_ARCH and not DISTRIB_ARCH:match("vfp") and not DISTRIB_ARCH:match("neon") then
-				arch = "armv5"
-			end
-		end
-	end
-
-	if arch == "aarch64" and OPENWRT_BOARD and OPENWRT_BOARD:match("rockchip") ~= nil then
-		arch = "rockchip"
-	end
-
-	return trim(arch)
 end
 
 function parseURL(url_str, opaque)
@@ -2074,152 +2106,6 @@ function parseDoH(doh_str)
 	return res
 end
 
-local default_file_tree = {
-	x86_64  = "amd64",
-	x86     = "386",
-	aarch64 = "arm64",
-	rockchip = "arm64",
-	mips    = "mips",
-	mips64  = "mips64",
-	mipsel  = "mipsel",
-	mips64el = "mips64el",
-	armv5   = "arm.*5",
-	armv6   = "arm.*6[^4]*",
-	armv7   = "arm.*7",
-	armv8   = "arm64",
-	riscv64 = "riscv64"
-}
-
-local function url_decode_percent(s)
-	return (tostring(s or ""):gsub("%%(%x%x)", function(h)
-		return string.char(tonumber(h, 16))
-	end))
-end
-
-local function fetch_github_release_via_html_fallback(api_url)
-	local owner, repo = tostring(api_url or ""):match("^https://api%.github%.com/repos/([^/]+)/([^/]+)/releases/latest$")
-	if not owner or not repo then return nil end
-	local latest_web = "https://github.com/" .. owner .. "/" .. repo .. "/releases/latest"
-	local eff_tag_raw = nil
-	local redir_args = { "-skIL", "--connect-timeout 4", "--max-redirs 4", "-o /dev/null", "-w '%{url_effective}'" }
-	local rc_r, out_r = curl_github(latest_web, nil, redir_args, {
-		validate = function(body)
-			local t = type(body) == "string" and body:match("/releases/tag/([^/?#%s]+)%s*$")
-			if t and t ~= "" then
-				eff_tag_raw = t
-				return true
-			end
-			return false
-		end
-	})
-	if rc_r ~= 0 or not eff_tag_raw then
-		eff_tag_raw = type(out_r) == "string" and out_r:match("/releases/tag/([^/?#%s]+)%s*$") or nil
-	end
-	if not eff_tag_raw or eff_tag_raw == "" then
-		return nil
-	end
-	local decoded_tag = url_decode_percent(eff_tag_raw)
-	local exp_url = "https://github.com/" .. owner .. "/" .. repo .. "/releases/expanded_assets/" .. eff_tag_raw
-	local html_body = nil
-	local rc_a, out_a = curl_github(exp_url, nil, curl_args, {
-		validate = function(body)
-			if type(body) == "string" and body:find("/releases/download/", 1, true) then
-				html_body = body
-				return true
-			end
-			return false
-		end
-	})
-	html_body = html_body or ((rc_a == 0 and type(out_a) == "string") and out_a or "")
-	if html_body == "" then return nil end
-
-	local assets, seen_href = {}, {}
-	local function parse_block(blk)
-		local href = blk:match('href="(/[^"]+/releases/download/[^"]+)"')
-		if not href or seen_href[href] then return end
-		local raw_fn = href:match("/([^/?#]+)$")
-		if not raw_fn or raw_fn == "" then return end
-		seen_href[href] = true
-		local sha = blk:match("sha256:(%x+)")
-		local sz_num = nil
-		local sz_val, sz_unit = blk:match("([%d%.]+)%s*([KMG]B)")
-		if sz_val and tonumber(sz_val) then
-			local mult = (sz_unit == "GB" and 1073741824) or (sz_unit == "MB" and 1048576) or 1024
-			sz_num = math.floor(tonumber(sz_val) * mult)
-		end
-		assets[#assets + 1] = {
-			name = url_decode_percent(raw_fn),
-			browser_download_url = "https://github.com" .. href,
-			digest = (sha and #sha == 64) and ("sha256:" .. sha:lower()) or nil,
-			size = sz_num,
-		}
-	end
-	for li in html_body:gmatch("<li[^>]*>(.-)</li>") do
-		parse_block(li)
-	end
-	if #assets == 0 then
-		for href in html_body:gmatch('href="(/[^"]+/releases/download/[^"]+)"') do
-			parse_block('href="' .. href .. '"')
-		end
-	end
-	if #assets == 0 then return nil end
-	return {
-		tag_name = decoded_tag,
-		html_url = "https://github.com/" .. owner .. "/" .. repo .. "/releases/tag/" .. eff_tag_raw,
-		assets = assets,
-	}
-end
-
-local function get_api_json(url)
-	local parsed = nil
-	local return_code, content = curl_github(url, nil, curl_args, {
-		validate = function(body)
-			if not body or body == "" then return false end
-			local j = jsonc.parse(body)
-			if type(j) == "table" and (j.tag_name ~= nil or (j[1] and j[1].tag_name ~= nil)) then
-				parsed = j
-				return true
-			end
-			return false
-		end
-	})
-	if return_code == 0 then
-		local res = parsed or jsonc.parse(content or "")
-		if type(res) == "table" and (res.tag_name ~= nil or (res[1] and res[1].tag_name ~= nil)) then
-			return res
-		end
-	end
-	-- Fallback when api.github.com returns HTTP 403 unauthenticated IP rate limit: resolve via 302 redirect + expanded_assets
-	local fb = fetch_github_release_via_html_fallback(url)
-	if fb then return fb end
-	return {}
-end
-
-local function check_path(app_name)
-	local path = get_app_path(app_name) or ""
-	if path == "" then
-		return {
-			code = 1,
-			error = i18n.translatef("You did not fill in the %s path. Please save and apply then update manually.", app_name)
-		}
-	end
-	return {
-		code = 0,
-		app_path = path
-	}
-end
-
-local function cache_update_digests(app_name, assets)
-	local digests = {}
-	for _, asset in ipairs(assets) do
-		if asset.browser_download_url and type(asset.digest) == "string" then
-			digests[asset.browser_download_url] = asset.digest
-		end
-	end
-	fs.mkdirr(CACHE_PATH)
-	fs.writefile(CACHE_PATH .. "/update_" .. app_name .. ".json", jsonc.stringify(digests))
-end
-
 function detect_pkg_manager()
 	if is_finded("apk") and (fs.access("/lib/apk/db/installed") or fs.access("/etc/apk/repositories") or fs.access("/etc/apk/repositories.d") or not is_finded("opkg")) then
 		return "apk"
@@ -2316,524 +2202,6 @@ local function clear_bin_version_caches()
 	end
 end
 
-function to_pkg_check(app_name)
-	local cinfo = com[app_name]
-	if not cinfo then
-		return { code = 1, error = "Unknown component: " .. tostring(app_name) }
-	end
-	local pm = detect_pkg_manager()
-	if not pm then
-		return { code = 1, error = i18n.translate("OpenWrt package manager (opkg / apk) not found.") }
-	end
-
-	local log_file = "/tmp/kwall_pkg_" .. app_name .. "_check.log"
-	local upd_rc
-	if pm == "apk" then
-		upd_rc = sys.call("apk update >" .. util.shellquote(log_file) .. " 2>&1")
-	else
-		upd_rc = sys.call("opkg update >" .. util.shellquote(log_file) .. " 2>&1")
-	end
-
-	local pkg_name = resolve_target_pkg_name(pm, app_name, cinfo)
-	local q_pkg = util.shellquote(pkg_name)
-	local installed_ver, upgradable_ver, candidate_ver = "", "", ""
-
-	if pm == "opkg" then
-		installed_ver = trim(sys.exec("opkg list-installed " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $3; exit}'") or "")
-		upgradable_ver = trim(sys.exec("opkg list-upgradable 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $5; exit}'") or "")
-		candidate_ver = trim(sys.exec("opkg list " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p && $2==\"-\"{print $3; exit}'") or "")
-	else
-		for line in (sys.exec("apk --no-network list -I " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
-			local p, v = parse_apk_name_ver(line:match("^(%S+)"))
-			if p == pkg_name and v then installed_ver = v; break end
-		end
-		for line in (sys.exec("apk list -u " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
-			local p, v = parse_apk_name_ver(line:match("^(%S+)"))
-			if p == pkg_name and v then upgradable_ver = v; break end
-		end
-		for line in (sys.exec("apk list " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
-			local p, v = parse_apk_name_ver(line:match("^(%S+)"))
-			if p == pkg_name and v then
-				if candidate_ver == "" or compare_versions(candidate_ver, "<", v) then
-					candidate_ver = v
-				end
-			end
-		end
-	end
-
-	if candidate_ver == "" and installed_ver == "" then
-		local err_tail = trim(sys.exec("tail -n 3 " .. util.shellquote(log_file) .. " 2>/dev/null") or "")
-		pcall(fs.remove, log_file)
-		return {
-			code = 1,
-			error = (upd_rc ~= 0 and err_tail ~= "")
-				and (i18n.translate("Failed to refresh OpenWrt package feeds:") .. " " .. err_tail)
-				or i18n.translatef("Package %s was not found in current OpenWrt feeds.", pkg_name)
-		}
-	end
-	pcall(fs.remove, log_file)
-
-	if cinfo.is_self_pkg then
-		pcall(fs.remove, CACHE_PATH .. "/kwall_version")
-	end
-	local local_bin_ver = get_app_version(app_name)
-	local remote_ver = (upgradable_ver ~= "" and upgradable_ver)
-		or (candidate_ver ~= "" and candidate_ver)
-		or installed_ver
-	local has_update = false
-	if upgradable_ver ~= "" then
-		has_update = true
-	elseif installed_ver == "" and remote_ver ~= "" then
-		has_update = true
-	elseif installed_ver ~= "" and candidate_ver ~= "" and installed_ver ~= candidate_ver and compare_versions(installed_ver, "<", candidate_ver) then
-		has_update = true
-	end
-
-	if cinfo.is_self_pkg then
-		remote_ver = (tostring(remote_ver or ""):gsub("%-r(%d+)$", "-%1"))
-	end
-
-	return {
-		code = 0,
-		pkg_manager = pm,
-		pkg_name = pkg_name,
-		has_update = has_update,
-		local_version = (local_bin_ver ~= "" and local_bin_ver) or (cinfo.is_self_pkg and (installed_ver:gsub("%-r(%d+)$", "-%1")) or installed_ver),
-		installed_pkg_version = installed_ver,
-		remote_version = remote_ver,
-		data = {
-			pkg_manager = pm,
-			pkg_name = pkg_name
-		}
-	}
-end
-
-function to_pkg_update(app_name, force)
-	local cinfo = com[app_name]
-	if not cinfo then
-		return { code = 1, error = "Unknown component: " .. tostring(app_name) }
-	end
-	local pm = detect_pkg_manager()
-	if not pm then
-		return { code = 1, error = i18n.translate("OpenWrt package manager (opkg / apk) not found.") }
-	end
-
-	local is_force = (tostring(force or "") == "1" or force == true)
-	local pkg_name = resolve_target_pkg_name(pm, app_name, cinfo)
-	local q_pkg = util.shellquote(pkg_name)
-	local log_file = "/tmp/kwall_pkg_" .. app_name .. "_upgrade.log"
-
-	local client_running, server_running
-	if cinfo.is_self_pkg then
-		client_running = (sys.call('busybox pgrep -af "kwall/" >/dev/null 2>&1') == 0)
-		server_running = (sys.call('busybox pgrep -af "kwall_server/" >/dev/null 2>&1') == 0) or (uci_get_s("global", "enable") == "1")
-	else
-		client_running = (sys.call('busybox pgrep -af "kwall/.*' .. app_name .. '" >/dev/null 2>&1') == 0)
-		server_running = (sys.call('busybox pgrep -af "kwall_server/.*' .. app_name .. '" >/dev/null 2>&1') == 0)
-	end
-
-	local cmd
-	if pm == "opkg" then
-		local has_lists = (trim(sys.exec("ls -A /var/opkg-lists /tmp/opkg-lists 2>/dev/null | head -n1") or "") ~= "")
-		local prefix = has_lists and "" or "opkg update && "
-		local is_inst = (trim(sys.exec("opkg list-installed " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $1; exit}'") or "") ~= "")
-		if is_force then
-			cmd = prefix .. "opkg install --force-reinstall " .. q_pkg
-		elseif is_inst then
-			cmd = prefix .. "opkg upgrade " .. q_pkg
-		else
-			cmd = prefix .. "opkg install " .. q_pkg
-		end
-	else
-		local is_inst = (sys.call("apk --no-network info -e " .. q_pkg .. " >/dev/null 2>&1") == 0)
-		if is_force then
-			if is_inst then
-				cmd = "apk update && (apk upgrade " .. q_pkg .. " && apk fix --reinstall " .. q_pkg .. ")"
-			else
-				cmd = "apk update && apk add " .. q_pkg
-			end
-		elseif is_inst then
-			cmd = "apk upgrade " .. q_pkg
-		else
-			cmd = "apk add " .. q_pkg
-		end
-	end
-
-	local rc = sys.call("(" .. cmd .. ") >" .. util.shellquote(log_file) .. " 2>&1")
-	if rc ~= 0 then
-		local err_tail = trim(sys.exec("tail -n 4 " .. util.shellquote(log_file) .. " 2>/dev/null") or "")
-		pcall(fs.remove, log_file)
-		return {
-			code = 1,
-			error = i18n.translate("OpenWrt package update failed:") .. " " .. (err_tail ~= "" and err_tail or ("exit " .. tostring(rc)))
-		}
-	end
-	pcall(fs.remove, log_file)
-
-	if cinfo.is_self_pkg then
-		if fs.access("/etc/uci-defaults/luci-app-kwall") then
-			sys.call("sh /etc/uci-defaults/luci-app-kwall >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall")
-		end
-		if fs.access("/etc/uci-defaults/luci-app-kwall_server") then
-			sys.call("sh /etc/uci-defaults/luci-app-kwall_server >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall_server")
-		end
-		sys.call("rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* >/dev/null 2>&1; rm -rf /tmp/luci-modulecache/ >/dev/null 2>&1; /etc/init.d/rpcd reload >/dev/null 2>&1")
-	end
-
-	clear_bin_version_caches()
-	if app_name == "sing-box" then
-		del_cache_var("SINGBOX_CLASH_API")
-	end
-
-	local new_ver = get_app_version(app_name)
-	if not cinfo.is_self_pkg and not cinfo.no_bin_path then
-		local target_bin = get_app_path(app_name)
-		local ok_bin, ver_or_err = verify_core_binary_and_live_config(app_name, target_bin)
-		if not ok_bin then
-			return {
-				code = 1,
-				error = ver_or_err
-			}
-		end
-		new_ver = ver_or_err
-	end
-
-	local restart_delay = cinfo.is_self_pkg and "sleep 2; " or ""
-	if client_running or uci_get_c("@global[0]", "enabled") == "1" then
-		sys.call("(" .. restart_delay .. "/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
-	end
-	if server_running then
-		sys.call("(" .. restart_delay .. "/etc/init.d/kwall_server restart) </dev/null >/dev/null 2>&1 &")
-	end
-
-	return {
-		code = 0,
-		pkg_manager = pm,
-		pkg_name = pkg_name,
-		version = new_ver
-	}
-end
-
-function to_check(arch, app_name)
-	if com[app_name] and com[app_name].pkg_manager then
-		return to_pkg_check(app_name)
-	end
-	local result = check_path(app_name)
-	if result.code ~= 0 then
-		return result
-	end
-
-	if not arch or arch == "" then arch = auto_get_arch() end
-
-	local file_tree = com[app_name].file_tree[arch] or default_file_tree[arch] or ""
-
-	if file_tree == "" then
-		return {
-			code = 1,
-			error = i18n.translate("Can't determine ARCH, or ARCH not supported.")
-		}
-	end
-
-	local local_version = get_app_version(app_name)
-	local match_file_name = string.format(com[app_name].match_fmt_str, file_tree)
-	local json = get_api_json(com[app_name]:get_url())
-
-	if #json > 0 then
-		json = json[1]
-	end
-
-	if json.tag_name == nil then
-		return {
-			code = 1,
-			error = i18n.translate("Get remote version info failed.")
-		}
-	end
-
-	local remote_version = json.tag_name
-	if com[app_name].remote_version_str_replace then
-		remote_version = remote_version:gsub(com[app_name].remote_version_str_replace, "")
-	end
-	local has_update = compare_versions(local_version, "<", remote_version)
-	local asset = {}
-	for _, v in ipairs(json.assets or {}) do
-		if v.name and v.name:match(match_file_name) then
-			asset = v
-			break
-		end
-	end
-	if not asset.browser_download_url then
-		return {
-			code = 1,
-			local_version = local_version,
-			remote_version = remote_version,
-			html_url = json.html_url,
-			data = asset,
-			error = i18n.translate("New version found, but failed to get new version download url.")
-		}
-	end
-
-	cache_update_digests(app_name, {asset})
-	return {
-		code = 0,
-		has_update = has_update,
-		local_version = local_version,
-		remote_version = remote_version,
-		html_url = json.html_url,
-		data = asset
-	}
-end
-
-function to_download(app_name, url, size, task_id)
-	local result = check_path(app_name)
-	if result.code ~= 0 then
-		return result
-	end
-
-	if not url or url == "" then
-		return {code = 1, error = i18n.translate("Download url is required.")}
-	end
-
-	local digests = jsonc.parse(fs.readfile(CACHE_PATH .. "/update_" .. app_name .. ".json") or "{}")
-	local digest = type(digests) == "table" and digests[url]
-	if type(digest) ~= "string" then
-		return {code = 1, error = i18n.translate("File verification failed.")}
-	end
-
-	remove("/tmp/kwall_" .. app_name .. "_download.*")
-
-	local tmp_file
-	if task_id and task_id:match("^[%w_-]+$") then
-		tmp_file = "/tmp/kwall_" .. app_name .. "_download." .. task_id
-		remove(tmp_file)
-	else
-		tmp_file = trim(util.exec("mktemp -u -t kwall_" .. app_name .. "_download.XXXXXX"))
-	end
-
-	if size then
-		local kb1 = get_free_space("/tmp")
-		if tonumber(size) > tonumber(kb1) then
-			return {code = 1, error = i18n.translatef("%s not enough space.", "/tmp")}
-		end
-	end
-
-	local _curl_args = clone(curl_args)
-	table.insert(_curl_args, "--speed-limit 51200 --speed-time 15 --max-time 300")
-
-	local sha_ok = false
-	local return_code = curl_github(url, tmp_file, _curl_args, {
-		validate = function()
-			sha_ok = verify_sha256(tmp_file, digest)
-			return sha_ok
-		end
-	})
-	local result = (return_code == 0 and sha_ok)
-
-	if not result then
-		exec("/bin/rm", {"-f", tmp_file})
-		return {
-			code = 1,
-			error = i18n.translatef("File download failed or timed out: %s", url)
-		}
-	end
-
-	return {code = 0, file = tmp_file, zip = com[app_name].zipped }
-end
-
-function to_download_progress(app_name, task_id, total_size)
-	if not com[app_name] or type(task_id) ~= "string" or not task_id:match("^[%w_-]+$") then
-		return {code = 1, error = i18n.translate("Invalid download task.")}
-	end
-
-	total_size = tonumber(total_size) or 0
-	local tmp_file = "/tmp/kwall_" .. app_name .. "_download." .. task_id
-	local downloaded = tonumber((fs.stat(tmp_file, "size"))) or 0
-	local percent
-	if total_size > 0 then
-		-- The download request has not completed yet, so leave 100% for its success callback.
-		percent = math.min(99, math.floor(downloaded * 100 / total_size))
-	end
-
-	return {code = 0, downloaded = downloaded, total = total_size, percent = percent}
-end
-
-function to_extract(app_name, file, subfix)
-	local result = check_path(app_name)
-	if result.code ~= 0 then
-		return result
-	end
-
-	if not file or file == "" or not fs.access(file) then
-		return {code = 1, error = i18n.translate("File path required.")}
-	end
-
-	local tools_name
-	if com[app_name].zipped then
-		if not com[app_name].zipped_suffix or com[app_name].zipped_suffix == "zip" then
-			tools_name = "unzip"
-		end
-		if com[app_name].zipped_suffix and com[app_name].zipped_suffix == "tar.gz" then
-			tools_name = "tar"
-		end
-		if tools_name then
-			if sys.exec("echo -n $(command -v %s)" % { tools_name }) == "" then
-				exec("/bin/rm", {"-f", file})
-				return {
-					code = 1,
-					error = i18n.translatef("Not installed %s, Can't unzip!", tools_name)
-				}
-			end
-		end
-	end
-
-	remove("/tmp/kwall_" .. app_name .. "_extract.*")
-
-	local new_file_size = get_file_space(file)
-	local tmp_free_size = get_free_space("/tmp")
-	if tmp_free_size <= 0 or tmp_free_size <= new_file_size then
-		return {code = 1, error = i18n.translatef("%s not enough space.", "/tmp")}
-	end
-
-	local tmp_dir = trim(util.exec("mktemp -d -t kwall_".. app_name .."_extract.XXXXXX"))
-
-	local output = {}
-
-	if tools_name then
-		if tools_name == "unzip" then
-			local bin = sys.exec("echo -n $(command -v unzip)")
-			exec(bin, {"-o", file, app_name, "-d", tmp_dir}, function(chunk) output[#output + 1] = chunk end)
-		elseif tools_name == "tar" then
-			local bin = sys.exec("echo -n $(command -v tar)")
-			if com[app_name].zipped_suffix == "tar.gz" then
-				exec(bin, {"-zxf", file, "-C", tmp_dir}, function(chunk) output[#output + 1] = chunk end)
-				sys.call("/bin/mv -f " .. tmp_dir .. "/*/" .. com[app_name].name:lower() .. " " .. tmp_dir .. " 2>/dev/null")
-				if app_name == "sing-box" then
-					sys.call("/bin/mv -f " .. tmp_dir .. "/*/libcronet.so " .. tmp_dir .. " 2>/dev/null")
-				end
-			end
-		end
-	end
-
-	local files = util.split(table.concat(output))
-
-	exec("/bin/rm", {"-f", file})
-
-	return {code = 0, file = tmp_dir}
-end
-
-
-function verify_core_binary_and_live_config(app_name, bin_path)
-	if not bin_path or bin_path == "" or not fs.access(bin_path) then
-		return false, i18n.translate("Installed binary not found on disk.")
-	end
-	sys.call("chmod 755 " .. util.shellquote(bin_path) .. " >/dev/null 2>&1")
-	local ver = get_app_version(app_name, bin_path)
-	if not ver or ver == "" then
-		return false, i18n.translate("Installed binary failed execution smoke check (CPU architecture or libc mismatch).")
-	end
-	if app_name == "sing-box" then
-		local sb_ok, sb_ver = check_singbox_version(ver)
-		if not sb_ok then
-			return false, i18n.translatef("Sing-Box version %s is too low (minimum required: %s+).", sb_ver ~= "" and sb_ver or ver, SINGBOX_MIN_VERSION)
-		end
-		local live_cfg = TMP_PATH .. "/acl/default/global.json"
-		if fs.access(live_cfg) and (fs.stat(live_cfg, "size") or 0) > 10 then
-			local chk_out = trim(sys.exec(util.shellquote(bin_path) .. " check -c " .. util.shellquote(live_cfg) .. " 2>&1; printf '\n__RC=%d' $?") or "")
-			local rc_s = chk_out:match("__RC=(%d+)%s*$")
-			if tonumber(rc_s or "1") ~= 0 then
-				local clean_err = trim(chk_out:gsub("__RC=%d+%s*$", "")):sub(1, 220)
-				return false, i18n.translate("New Sing-Box binary rejected active runtime config; kept current instance running:") .. " " .. (clean_err ~= "" and clean_err or "check failed")
-			end
-		end
-	end
-	return true, ver
-end
-
-function to_move(app_name,file)
-	local result = check_path(app_name)
-	if result.code ~= 0 then
-		return result
-	end
-
-	local app_path = result.app_path
-	local bin_path = file
-	local rm_tmp = "/tmp/kwall_" .. app_name .. "_download.*"
-	if fs.stat(file, "type") == "dir" then
-		bin_path = file .. "/" .. com[app_name].name:lower()
-		rm_tmp = "/tmp/kwall_" .. app_name .. "_extract.*"
-	end
-
-	if not file or file == "" then
-		remove(rm_tmp)
-		return {code = 1, error = i18n.translate("Client file is required.")}
-	end
-
-	local ok_smoke, smoke_msg = verify_core_binary_and_live_config(app_name, bin_path)
-	if not ok_smoke then
-		remove(rm_tmp)
-		return {
-			code = 1,
-			error = smoke_msg
-		}
-	end
-
-	local final_dir = get_final_dir(app_path)
-	local cronet_src = (app_name == "sing-box" and fs.stat(file, "type") == "dir" and fs.access(file .. "/libcronet.so")) and (file .. "/libcronet.so") or nil
-	local cronet_dst = cronet_src and (final_dir:gsub("/+$", "") .. "/libcronet.so") or nil
-	local old_app_size = 0
-	if fs.access(app_path) then
-		old_app_size = get_file_space(app_path)
-	end
-	if cronet_dst and fs.access(cronet_dst) then
-		old_app_size = old_app_size + get_file_space(cronet_dst)
-	end
-	local new_app_size = get_file_space(bin_path) + (cronet_src and get_file_space(cronet_src) or 0)
-	local final_dir_free_size = get_free_space(final_dir)
-	if final_dir_free_size > 0 then
-		final_dir_free_size = final_dir_free_size + old_app_size
-		if new_app_size > final_dir_free_size then
-			remove(rm_tmp)
-			return {code = 1, error = i18n.translatef("%s not enough space.", final_dir)}
-		end
-	end
-
-	local flag = sys.call('busybox pgrep -af "kwall/.*'.. app_name ..'" >/dev/null')
-	if flag == 0 then
-		sys.call("/etc/init.d/kwall stop")
-	end
-
-	result = exec("/bin/mv", { "-f", bin_path, app_path }, nil, command_timeout) == 0
-	if result and cronet_src and cronet_dst then
-		exec("/bin/mv", { "-f", cronet_src, cronet_dst }, nil, command_timeout)
-	end
-	if app_name == "sing-box" then
-		del_cache_var("SINGBOX_CLASH_API")
-	end
-
-	remove(rm_tmp)
-	if flag == 0 then
-		sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
-	end
-
-	if not result or not fs.access(app_path) then
-		return {
-			code = 1,
-			error = i18n.translatef("Can't move new file to path: %s", app_path)
-		}
-	end
-
-	return {code = 0}
-end
-
-local function bg_upd_paths(app_name)
-	local safe = tostring(app_name or ""):match("^[%w_%-]+$")
-	if not safe or not com[safe] then return nil end
-	return {
-		lock = LOCK_PREFIX .. "_bgupd_" .. safe .. ".lock",
-		state = "/tmp/kwall_bgupd_" .. safe .. ".json",
-		req = "/tmp/kwall_bgupd_" .. safe .. ".req.json",
-	}
-end
-
 local function is_bg_upd_locked(lock_path)
 	local fd = nixio.open(lock_path, nixio.open_flags("rdwr", "creat"))
 	if not fd then return false end
@@ -2852,156 +2220,6 @@ local function write_bg_upd_state(state_path, tbl)
 	local tmp = state_path .. ".tmp"
 	fs.writefile(tmp, jsonc.stringify(tbl))
 	fs.move(tmp, state_path)
-end
-
-function start_bg_com_update(app_name, opts)
-	local paths = bg_upd_paths(app_name)
-	if not paths then
-		return { code = 1, error = "Unknown component: " .. tostring(app_name) }
-	end
-	if is_bg_upd_locked(paths.lock) then
-		return get_bg_com_update_status(app_name)
-	end
-	opts = opts or {}
-	local cinfo = com[app_name]
-	if not cinfo.pkg_manager and (not opts.url or opts.url == "") then
-		return { code = 1, error = i18n.translate("Download url is required.") }
-	end
-	local task_id = "bg" .. tostring(os.time()) .. gen_random_char(4)
-	fs.writefile(paths.req, jsonc.stringify({
-		app_name = app_name,
-		force = (tostring(opts.force or "") == "1" or opts.force == true) and "1" or "0",
-		url = opts.url or "",
-		size_kb = tonumber(opts.size) or 0,
-		total_size = tonumber(opts.total_size) or 0,
-		subfix = opts.subfix or "",
-		task_id = task_id,
-	}))
-	write_bg_upd_state(paths.state, {
-		running = true,
-		status = "running",
-		phase = cinfo.pkg_manager and "pkg_upgrade" or "downloading",
-		task_id = task_id,
-		total_size = tonumber(opts.total_size) or 0,
-		percent = 0,
-	})
-	sys.call(string.format(
-		"(KWL_APP=%s lua -e 'require(\"luci.kwall.api\").run_bg_com_update_worker(os.getenv(\"KWL_APP\"))') </dev/null >/dev/null 2>&1 &",
-		util.shellquote(app_name)
-	))
-	return {
-		code = 0,
-		running = true,
-		status = "running",
-		phase = cinfo.pkg_manager and "pkg_upgrade" or "downloading",
-		task_id = task_id,
-	}
-end
-
-function run_bg_com_update_worker(app_name)
-	local paths = bg_upd_paths(app_name)
-	if not paths then return end
-	local lock_fd = nixio.open(paths.lock, nixio.open_flags("rdwr", "creat"))
-	if not lock_fd or not lock_fd:lock("tlock") then
-		if lock_fd then lock_fd:close() end
-		return
-	end
-	local ok_run, run_err = pcall(function()
-		local req = jsonc.parse(fs.readfile(paths.req) or "{}") or {}
-		pcall(fs.remove, paths.req)
-		local cinfo = com[app_name]
-		if cinfo.pkg_manager then
-			write_bg_upd_state(paths.state, { running = true, status = "running", phase = "pkg_upgrade" })
-			local res = to_pkg_update(app_name, req.force)
-			if res and res.code == 0 then
-				write_bg_upd_state(paths.state, { running = false, status = "ok", phase = "done", version = res.version })
-			else
-				write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (res and res.error) or i18n.translate("Update failed") })
-			end
-			return
-		end
-
-		local tid = req.task_id or ("bg" .. gen_random_char(6))
-		local tot_sz = tonumber(req.total_size) or 0
-		write_bg_upd_state(paths.state, {
-			running = true,
-			status = "running",
-			phase = "downloading",
-			task_id = tid,
-			total_size = tot_sz,
-			percent = 0,
-		})
-		local dl = to_download(app_name, req.url, req.size_kb, tid)
-		if not dl or dl.code ~= 0 then
-			write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (dl and dl.error) or i18n.translate("Update failed") })
-			return
-		end
-		local next_file = dl.file
-		if dl.zip then
-			write_bg_upd_state(paths.state, { running = true, status = "running", phase = "extracting", percent = 99 })
-			local ex = to_extract(app_name, dl.file, req.subfix)
-			if not ex or ex.code ~= 0 then
-				write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (ex and ex.error) or i18n.translate("Update failed") })
-				return
-			end
-			next_file = ex.file
-		end
-		write_bg_upd_state(paths.state, { running = true, status = "running", phase = "moving", percent = 99 })
-		local mv = to_move(app_name, next_file)
-		if not mv or mv.code ~= 0 then
-			write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (mv and mv.error) or i18n.translate("Update failed") })
-			return
-		end
-		clear_bin_version_caches()
-		write_bg_upd_state(paths.state, {
-			running = false,
-			status = "ok",
-			phase = "done",
-			percent = 100,
-			version = get_app_version(app_name),
-		})
-	end)
-	if not ok_run then
-		write_bg_upd_state(paths.state, {
-			running = false,
-			status = "error",
-			phase = "error",
-			error = tostring(run_err or i18n.translate("Unexpected error")),
-		})
-	end
-	lock_fd:lock("ulock")
-	lock_fd:close()
-end
-
-function get_bg_com_update_status(app_name)
-	local paths = bg_upd_paths(app_name)
-	if not paths then
-		return { code = 1, error = "Unknown component" }
-	end
-	local st = jsonc.parse(fs.readfile(paths.state) or "{}")
-	if type(st) ~= "table" or not st.status then
-		return { code = 0, running = false, status = "idle" }
-	end
-	local locked = is_bg_upd_locked(paths.lock)
-	if st.running then
-		if not locked and (os.time() - (tonumber(st.ts) or 0)) > 4 then
-			-- Re-read once after worker released lock to avoid racing with final state write
-			st = jsonc.parse(fs.readfile(paths.state) or "{}") or st
-			if st.running then
-				st.running = false
-				st.status = "error"
-				st.error = st.error or i18n.translate("Background update process exited unexpectedly.")
-			end
-		elseif st.phase == "downloading" and st.task_id and (tonumber(st.total_size) or 0) > 0 then
-			local p = to_download_progress(app_name, st.task_id, st.total_size)
-			if p and p.code == 0 and type(p.percent) == "number" then
-				st.percent = p.percent
-				st.downloaded = p.downloaded
-			end
-		end
-	end
-	st.code = 0
-	return st
 end
 
 local PKGMGR_LOCK = LOCK_PREFIX .. "_pkgmgr.lock"
@@ -3244,7 +2462,7 @@ function run_bg_pkg_batch_worker()
 		end
 
 		local client_running = (sys.call('busybox pgrep -af "kwall/" >/dev/null 2>&1') == 0)
-		local server_running = (sys.call('busybox pgrep -af "kwall_server/" >/dev/null 2>&1') == 0) or (uci_get_s("global", "enable") == "1")
+		local server_running = (sys.call('busybox pgrep -af "kwall_server/" >/dev/null 2>&1') == 0) or ((uci_get_s("global", "enable") or uci_get_s("@global[0]", "enable")) == "1")
 
 		if pm == "opkg" then
 			local has_lists = (trim(sys.exec("ls -A /var/opkg-lists /tmp/opkg-lists 2>/dev/null | head -n1") or "") ~= "")
@@ -3298,6 +2516,43 @@ function run_bg_pkg_batch_worker()
 				errors[#errors + 1] = pkg_name .. " (exit " .. tostring(rc) .. ")"
 			elseif cinfo.is_self_pkg then
 				updated_self = true
+				local i18n_pkgs, seen_i18n = {}, {}
+				local i18n_prefix = "luci-i18n-" .. appname .. "-"
+				if pm == "opkg" then
+					for line in (sys.exec("opkg list-installed " .. util.shellquote(i18n_prefix .. "*") .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+						local ipkg = line:match("^(luci%-i18n%-[a-z0-9%-]+)%s")
+						if ipkg and ipkg:find(i18n_prefix, 1, true) == 1 and not seen_i18n[ipkg] then
+							seen_i18n[ipkg] = true
+							i18n_pkgs[#i18n_pkgs + 1] = ipkg
+						end
+					end
+				else
+					for line in (sys.exec("apk --no-network list -I " .. util.shellquote(i18n_prefix .. "*") .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+						local ipkg = parse_apk_name_ver(line:match("^(%S+)"))
+						if ipkg and ipkg:find(i18n_prefix, 1, true) == 1 and not seen_i18n[ipkg] then
+							seen_i18n[ipkg] = true
+							i18n_pkgs[#i18n_pkgs + 1] = ipkg
+						end
+					end
+				end
+				table.sort(i18n_pkgs)
+				for _, ipkg in ipairs(i18n_pkgs) do
+					local q_ipkg = util.shellquote(ipkg)
+					local icmd
+					if pm == "opkg" then
+						icmd = is_force and ("opkg install --force-reinstall " .. q_ipkg) or ("opkg upgrade " .. q_ipkg)
+					else
+						icmd = is_force and ("apk upgrade " .. q_ipkg .. " && apk fix --reinstall " .. q_ipkg) or ("apk upgrade " .. q_ipkg)
+					end
+					append_log("同步语言包: " .. icmd)
+					local i_log = "/tmp/kwall_pkgmgr_step_" .. ipkg .. ".log"
+					sys.call("(" .. icmd .. ") >" .. util.shellquote(i_log) .. " 2>&1")
+					local i_out = trim(fs.readfile(i_log) or "")
+					if i_out ~= "" then
+						append_log(i_out)
+					end
+					pcall(fs.remove, i_log)
+				end
 			end
 		end
 
@@ -6504,16 +5759,6 @@ function get_core(field, candidates)
 	return nil
 end
 
-function cleanEmptyTables(t)
-	if type(t) ~= "table" then return nil end
-	for k, v in pairs(t) do
-		if type(v) == "table" then
-			t[k] = cleanEmptyTables(v)
-		end
-	end
-	return next(t) and t or nil
-end
-
 function fetch_cert_details(host, port, sni, timeout, http3)
 	if not host or host == "" then return nil end
 	port = tonumber(port) or 443
@@ -6597,7 +5842,7 @@ function fetch_cert_sha256(host, port, sni, timeout, http3)
 	local cmd
 	if http3 then
 		cmd = string.format(
-			"timeout %d curl --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null " ..
+			"timeout %d curl --noproxy '*' --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null " ..
 			"| awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}' " ..
 			"| openssl x509 -outform der 2>/dev/null " ..
 			"| sha256sum 2>/dev/null",
@@ -6612,7 +5857,8 @@ function fetch_cert_sha256(host, port, sni, timeout, http3)
 			timeout, util.shellquote(string.format("%s:%d", addr_host, port)), util.shellquote(sni)
 		)
 	end
-	local out = trim(sys.exec(cmd))
+	local _, result = exec_call_as_direct(cmd)
+	local out = trim(result or "")
 	local fp = out:match("^([0-9a-fA-F]+)")
 	if not fp or fp:lower():match("^e3b0c44298fc1c149afbf4c8996fb924") then
 		return ""
@@ -8428,12 +7674,13 @@ end
 -- Try Clash API unified delay for nodes already loaded in live global Sing-Box
 local function try_batch_live_clash_delays(node_ids)
 	if get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then return {}, node_ids end
-	local api_port = trim(tostring(uci_get_c("@global_singbox[0]", "clash_api_port") or "9090"))
-	local secret = trim(tostring(uci_get_c("@global_singbox[0]", "clash_api_secret") or ""))
-	if api_port == "" then return {}, node_ids end
+	local api_port = tonumber(get_cache_var("CLASH_API_PORT") or "")
+	if not api_port or api_port <= 0 then return {}, node_ids end
+	local secret_file = TMP_PATH .. "/clash_api.secret"
+	local secret = fs.access(secret_file) and trim(fs.readfile(secret_file) or "") or ""
 	-- Quick probe /proxies once
 	local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
-	local raw = sys.exec(string.format("curl --noproxy '*' -s -m 1 %s'http://127.0.0.1:%s/proxies' 2>/dev/null", hdr, api_port)) or ""
+	local raw = sys.exec(string.format("curl --noproxy '*' -s -m 1 %s'http://127.0.0.1:%d/proxies' 2>/dev/null", hdr, api_port)) or ""
 	local parsed = (raw ~= "") and jsonc.parse(raw) or nil
 	local pmap = (parsed and type(parsed.proxies) == "table") and parsed.proxies or nil
 	if not pmap then return {}, node_ids end
@@ -9020,6 +8267,22 @@ local KNOWN_LOCAL_DAEMONS = {
 	{ id = "ddns", label = "DDNS", cat = "sys" },
 }
 
+function is_cgroup_control_name(name)
+	local s = tostring(name or ""):lower()
+	if s == "" then return true end
+	if s:find("^cgroup%.") or s:find("^cpu%.") or s:find("^cpuset%.")
+		or s:find("^memory%.") or s:find("^io%.") or s:find("^pids%.")
+		or s:find("^rdma%.") or s:find("^hugetlb%.") or s:find("^misc%.")
+		or s:find("^irq%.") or s:find("^pressure%.") then
+		return true
+	end
+	local cg_path = "/sys/fs/cgroup/services/" .. tostring(name)
+	if fs.access(cg_path) then
+		return fs.stat(cg_path, "type") ~= "dir"
+	end
+	return false
+end
+
 function get_effective_local_bypass_svcs(raw_val)
 	if raw_val == nil then
 		raw_val = uci_get_c("@global[0]", "local_bypass_svcs")
@@ -9035,7 +8298,8 @@ function get_effective_local_bypass_svcs(raw_val)
 	end
 	local clean, seen = {}, {}
 	for tok in s:gmatch("[^%s,;]+") do
-		if #tok <= 32 and tok:match("^[A-Za-z0-9_.%-]+$") and tok ~= "kwall" and tok ~= "none" and not seen[tok] then
+		if #tok <= 32 and tok:match("^[A-Za-z0-9_.%-]+$") and tok ~= "kwall" and tok ~= "none"
+			and not is_cgroup_control_name(tok) and not seen[tok] then
 			seen[tok] = true
 			clean[#clean + 1] = tok
 		end
@@ -9050,7 +8314,7 @@ function get_local_service_candidates()
 
 	local out, seen = {}, {}
 	for _, item in ipairs(KNOWN_LOCAL_DAEMONS) do
-		local cg_live = fs.access("/sys/fs/cgroup/services/" .. item.id) and true or false
+		local cg_live = (fs.stat("/sys/fs/cgroup/services/" .. item.id, "type") == "dir") and true or false
 		local init_ok = fs.access("/etc/init.d/" .. item.id) and true or false
 		if cg_live or init_ok or item.default_on or sel_map[item.id] then
 			seen[item.id] = true
@@ -9064,18 +8328,23 @@ function get_local_service_candidates()
 		end
 	end
 
-	-- Also discover any extra running non-system cgroupv2 service or user-selected custom service
+	-- Also discover any extra running non-system cgroupv2 service subdirectory or user-selected custom service
 	local SKIP_SYS_CG = {
 		kwall = true, kwall_server = true, dnsmasq = true, sysntpd = true,
 		network = true, firewall = true, log = true, rpcd = true, uhttpd = true,
 		dropbear = true, urngd = true, cron = true, sysfixtime = true, sysctl = true,
 		led = true, boot = true, system = true, odhcpd = true, wpad = true,
 	}
-	if fs.access("/sys/fs/cgroup/services") and fs.dir then
+	if fs.stat("/sys/fs/cgroup/services", "type") == "dir" and fs.dir then
 		local ok_d, iter = pcall(fs.dir, "/sys/fs/cgroup/services")
 		if ok_d and type(iter) == "function" then
 			for entry in iter do
-				if entry and entry ~= "." and entry ~= ".." and entry:match("^[A-Za-z0-9_.%-]+$") and not seen[entry] and not SKIP_SYS_CG[entry] then
+				if entry and entry ~= "." and entry ~= ".."
+					and entry:match("^[A-Za-z0-9_.%-]+$")
+					and not seen[entry]
+					and not SKIP_SYS_CG[entry]
+					and not is_cgroup_control_name(entry)
+					and fs.stat("/sys/fs/cgroup/services/" .. entry, "type") == "dir" then
 					seen[entry] = true
 					out[#out + 1] = {
 						id = entry,
@@ -9090,13 +8359,13 @@ function get_local_service_candidates()
 	end
 
 	for _, sv in ipairs(sel_list) do
-		if not seen[sv] then
+		if not seen[sv] and not is_cgroup_control_name(sv) then
 			seen[sv] = true
 			out[#out + 1] = {
 				id = sv,
 				label = sv,
 				installed = fs.access("/etc/init.d/" .. sv) and true or false,
-				running = fs.access("/sys/fs/cgroup/services/" .. sv) and true or false,
+				running = (fs.stat("/sys/fs/cgroup/services/" .. sv, "type") == "dir") and true or false,
 				selected = true,
 			}
 		end
@@ -9174,7 +8443,7 @@ function gen_crypto_material(kind, param)
 		bytes[9] = (bytes[9] % 64) + 0x80
 		local hex = {}
 		for i = 1, 16 do hex[i] = string.format("%02x", bytes[i]) end
-		local u = string.format("%s%s%s%s-%s%s-%s%s-%s%s-%s%s%s%s%s%s", unpack(hex))
+		local u = string.format("%s%s%s%s-%s%s-%s%s-%s%s-%s%s%s%s%s%s", (table.unpack or unpack)(hex))
 		return { ok = true, kind = kind, value = u }
 	elseif kind == "ss_key" then
 		local byte_len = 32
@@ -9314,42 +8583,10 @@ function validate_chain_proxy(node_id, chain_mode, hop_id, custom_nodes_map)
 end
 
 
--- [[ r45: Side-Router Topology, HTTP ETag/304 Metadata & Per-Node Unlock Cache Helpers ]]
+-- [[ r45: HTTP ETag/304 Metadata & Per-Node Unlock Cache Helpers ]]
 ETAG_META_PATH = "/etc/" .. c_config .. "/rules_cache/.http_etag_meta.json"
 ETAG_RAM_HIT_PATH = TMP_PATH .. "/etag_304_hits.json"
 UNLOCK_NODES_CACHE_PATH = TMP_PATH .. "/unlock_nodes_cache.json"
-
-function detect_bypass_gateway_topology(custom_net_uci)
-	local net_uci = custom_net_uci or require("luci.model.uci").cursor()
-	local has_wan = false
-	local lan_gw = ""
-	local lan_proto = ""
-	local lan_dev = "br-lan"
-	pcall(function()
-		net_uci:foreach("network", "interface", function(s)
-			local sname = tostring(s[".name"] or "")
-			if sname == "wan" or sname == "wan6" or sname == "wwan" or sname:find("^wan_") then
-				if tostring(s.disabled or "0") ~= "1" and tostring(s.proto or "none") ~= "none" then
-					has_wan = true
-				end
-			elseif sname == "lan" then
-				lan_proto = tostring(s.proto or "")
-				lan_gw = trim(tostring(s.gateway or ""))
-				local d = trim(tostring(s.device or s.ifname or ""))
-				if d ~= "" then lan_dev = d end
-			end
-		end)
-	end)
-	local def_dev = trim(sys.exec([[ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}']]) or "")
-	local is_side = (def_dev ~= "" and def_dev == lan_dev)
-		or ((not has_wan) and (lan_gw ~= "" or lan_proto == "dhcp"))
-	return {
-		is_side_router = is_side and true or false,
-		has_wan = has_wan,
-		lan_gateway = lan_gw,
-		compat_enabled = is_side and true or false,
-	}
-end
 
 local function sanitize_http_cond_token(val)
 	local s = trim(tostring(val or ""))
@@ -9468,30 +8705,6 @@ function get_node_unlock_sig(nsec)
 		tostring(nsec.preproxy_node or ""),
 		tostring(nsec.to_node or ""),
 	}, "|")
-end
-
-function read_unlock_nodes_cache(valid_uci)
-	if not fs.access(UNLOCK_NODES_CACHE_PATH) then return {} end
-	local ok, tbl = pcall(jsonc.parse, fs.readfile(UNLOCK_NODES_CACHE_PATH) or "")
-	if not ok or type(tbl) ~= "table" then return {} end
-	local out = {}
-	local now_ts = os.time()
-	for nid, rec in pairs(tbl) do
-		if type(rec) == "table" and type(rec.badges) == "table" then
-			local age = now_ts - (tonumber(rec.ts) or 0)
-			if age >= 0 and age <= 86400 then
-				local nsec = valid_uci and valid_uci:get_all(c_config, nid) or uci_get_c(nid)
-				if nsec and (not rec.sig or rec.sig == "" or rec.sig == get_node_unlock_sig(nsec)) then
-					out[nid] = {
-						ts = rec.ts,
-						badges = rec.badges,
-						summary = rec.summary or "",
-					}
-				end
-			end
-		end
-	end
-	return out
 end
 
 
@@ -10300,10 +9513,22 @@ function scan_dangling_node_references()
 		}
 	end
 
-	-- 1. Global active node & Simple Shunt default_node
+	-- 1. Global active node, UDP node, failover backup pool & Simple Shunt fields
 	local g_node = trim(tostring(uci_get_c("@global[0]", "node") or ""))
 	if g_node ~= "" and not _is_valid_node_ref(g_node, valid_nodes) then
 		push("global", "@global[0]", i18n.translate("Global Active Node"), "node", g_node)
+	end
+	local u_node = trim(tostring(uci_get_c("@global[0]", "udp_node") or ""))
+	if u_node ~= "" and u_node ~= "nil" and u_node ~= "tcp" and not _is_valid_node_ref(u_node, valid_nodes) then
+		push("global_opt", "@global[0]", i18n.translate("UDP Node"), "udp_node", u_node)
+	end
+	local fo_bks = uci_get_c("@global[0]", "failover_backup_nodes")
+	local fo_arr = type(fo_bks) == "table" and fo_bks or (type(fo_bks) == "string" and { fo_bks } or {})
+	for _, bkid in ipairs(fo_arr) do
+		local bkt = trim(tostring(bkid or ""))
+		if bkt ~= "" and not _is_valid_node_ref(bkt, valid_nodes) then
+			push("failover_list", "@global[0]", i18n.translate("Smart Optimal"), "failover_backup_nodes", bkt)
+		end
 	end
 
 	cur:foreach(c_config, "nodes", function(s)
@@ -10313,6 +9538,27 @@ function scan_dangling_node_references()
 			local def_n = trim(tostring(s.default_node or ""))
 			if def_n ~= "" and not _is_valid_node_ref(def_n, valid_nodes) then
 				push("shunt_default", sid, rmk .. " (" .. i18n.translate("Default Outbound") .. ")", "default_node", def_n)
+			end
+			for _, optk in ipairs({ "default_proxy_tag", "ruleset_download_detour" }) do
+				local ov = trim(tostring(s[optk] or ""))
+				if ov ~= "" and not _is_valid_node_ref(ov, valid_nodes) then
+					push("node_opt", sid, rmk, optk, ov)
+				end
+			end
+			local dfbs = type(s.default_fallback_nodes) == "table" and s.default_fallback_nodes or (type(s.default_fallback_nodes) == "string" and { s.default_fallback_nodes } or {})
+			for _, fbid in ipairs(dfbs) do
+				local fbt = trim(tostring(fbid or ""))
+				if fbt ~= "" and not _is_valid_node_ref(fbt, valid_nodes) then
+					push("shunt_rule_list", sid, rmk, "default_fallback_nodes", fbt)
+				end
+			end
+		elseif s.protocol == "_urltest" then
+			local utl = type(s.urltest_node) == "table" and s.urltest_node or (type(s.urltest_node) == "string" and { s.urltest_node } or {})
+			for _, uid in ipairs(utl) do
+				local ut = trim(tostring(uid or ""))
+				if ut ~= "" and not _is_valid_node_ref(ut, valid_nodes) then
+					push("shunt_rule_list", sid, rmk, "urltest_node", ut)
+				end
 			end
 		else
 			if s.chain_proxy == "1" then
@@ -10350,18 +9596,21 @@ function scan_dangling_node_references()
 		end
 	end)
 
-	-- 3. Failover (`socks_auto_switch`)
-	cur:foreach(c_config, "socks_auto_switch", function(f)
-		local fid = f[".name"] or ""
-		local mn = trim(tostring(f.main_node or ""))
-		if mn ~= "" and not _is_valid_node_ref(mn, valid_nodes) then
-			push("failover", fid, i18n.translate("Smart Failover"), "main_node", mn)
+	-- 3. Local Socks & Subscription chain detours
+	cur:foreach(c_config, "socks", function(sk)
+		local skid = sk[".name"] or ""
+		local sn = trim(tostring(sk.node or ""))
+		if sn ~= "" and sn ~= "default" and not _is_valid_node_ref(sn, valid_nodes) then
+			push("socks_node", skid, "Socks :" .. tostring(sk.port or skid), "node", sn)
 		end
-		local bks = type(f.backup_nodes) == "table" and f.backup_nodes or (type(f.backup_nodes) == "string" and { f.backup_nodes } or {})
-		for _, bkid in ipairs(bks) do
-			local bkt = trim(tostring(bkid or ""))
-			if bkt ~= "" and not _is_valid_node_ref(bkt, valid_nodes) then
-				push("failover_list", fid, i18n.translate("Smart Failover"), "backup_nodes", bkt)
+	end)
+	cur:foreach(c_config, "subscribe_list", function(sb)
+		local sbid = sb[".name"] or ""
+		local rmk = tostring(sb.remark or sbid)
+		for _, optk in ipairs({ "preproxy_node", "to_node" }) do
+			local ov = trim(tostring(sb[optk] or ""))
+			if ov ~= "" and not _is_valid_node_ref(ov, valid_nodes) then
+				push("sub_chain", sbid, rmk, optk, ov)
 			end
 		end
 	end)
@@ -10391,30 +9640,35 @@ function repair_dangling_node_references(replacement_id)
 				uci_set_c("@global[0]", "node", fallback_leaf)
 				fixed = fixed + 1
 			end
+		elseif it.scope == "global_opt" or it.scope == "node_opt" then
+			uci_del_c(it.section, it.field)
+			fixed = fixed + 1
+		elseif it.scope == "socks_node" then
+			uci_set_c(it.section, "node", "default")
+			fixed = fixed + 1
+		elseif it.scope == "sub_chain" then
+			uci_del_c(it.section, "chain_proxy")
+			uci_del_c(it.section, it.field)
+			fixed = fixed + 1
 		elseif it.scope == "shunt_default" then
 			uci_set_c(it.section, "default_node", (fallback_leaf ~= "") and fallback_leaf or "_direct")
 			fixed = fixed + 1
 		elseif it.scope == "node_chain" then
-			uci:delete(c_config, it.section, "chain_proxy")
-			uci:delete(c_config, it.section, it.field)
+			uci_del_c(it.section, "chain_proxy")
+			uci_del_c(it.section, it.field)
 			fixed = fixed + 1
 		elseif it.scope == "shunt_rule" then
 			if it.field == "node" then
 				uci_set_c(it.section, "node", (rep ~= "" and valid_map[rep]) and rep or "_default")
 			else
-				uci:delete(c_config, it.section, it.field)
+				uci_del_c(it.section, it.field)
 			end
 			fixed = fixed + 1
-		elseif it.scope == "failover" then
-			if fallback_leaf ~= "" then
-				uci_set_c(it.section, "main_node", fallback_leaf)
-				fixed = fixed + 1
-			end
 		elseif it.scope == "shunt_rule_list" or it.scope == "failover_list" then
 			local lkey = it.section .. ":" .. it.field
 			if not touched_lists[lkey] then
 				touched_lists[lkey] = true
-				local raw_l = uci:get(c_config, it.section, it.field)
+				local raw_l = uci_get_c(it.section, it.field)
 				local arr = type(raw_l) == "table" and raw_l or (type(raw_l) == "string" and { raw_l } or {})
 				local kept = {}
 				for _, v in ipairs(arr) do
@@ -10426,9 +9680,9 @@ function repair_dangling_node_references(replacement_id)
 					end
 				end
 				if #kept > 0 then
-					uci:set(c_config, it.section, it.field, kept)
+					uci_set_c(it.section, it.field, kept)
 				else
-					uci:delete(c_config, it.section, it.field)
+					uci_del_c(it.section, it.field)
 				end
 			end
 		end
@@ -10561,8 +9815,11 @@ function stop_or_burn_pcap_capture(burn_file)
 		local ok, tbl = pcall(jsonc.parse, fs.readfile(PCAP_STATE_FILE) or "")
 		if ok and type(tbl) == "table" then
 			local pid = tostring(tbl.pid or "")
-			if pid:match("^%d+$") then
-				sys.call("kill " .. pid .. " >/dev/null 2>&1; killall -q tcpdump >/dev/null 2>&1")
+			if pid:match("^%d+$") and fs.access("/proc/" .. pid .. "/cmdline") then
+				local cmdl = fs.readfile("/proc/" .. pid .. "/cmdline") or ""
+				if cmdl:find("tcpdump", 1, true) then
+					sys.call("kill " .. pid .. " >/dev/null 2>&1")
+				end
 			end
 		end
 	end
@@ -10961,6 +10218,19 @@ function validate_custom_outbound_schema(parsed)
 	local otype = trim(tostring(ob.type or "")):lower()
 	if otype == "" then
 		return false, "missing_type"
+	end
+	local sb_tags = get_singbox_tags() or ""
+	local tag_reqs = {
+		ssh = "with_ssh",
+		naive = "with_naive_outbound",
+		mieru = "with_mieru",
+		sudoku = "with_sudoku",
+		trusttunnel = "with_trusttunnel",
+		tor = "with_tor",
+		wireguard = "with_wireguard",
+	}
+	if tag_reqs[otype] and not sb_tags:find(tag_reqs[otype], 1, true) then
+		return false, "unsupported_build_tag:" .. otype .. " (" .. tag_reqs[otype] .. ")"
 	end
 	local raw_tag = trim(tostring(ob.tag or ""))
 	if raw_tag ~= "" and not raw_tag:find("{{", 1, true) and RESERVED_SINGBOX_TAGS[raw_tag:lower()] then

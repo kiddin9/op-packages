@@ -21,6 +21,7 @@ local _C = require "luci.kwall.ctrl_common"
 local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, read_tail_text, detect_runtime_fault, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, BUILTIN_GEOSITE_HINTS, domain_matches_suffix, domain_in_list_file, match_custom_rule_lists, match_simple_rule_for_target = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.read_tail_text, _C.detect_runtime_fault, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.BUILTIN_GEOSITE_HINTS, _C.domain_matches_suffix, _C.domain_in_list_file, _C.match_custom_rule_lists, _C.match_simple_rule_for_target
 
 local M = {}
+local fast_poll_clash_connections
 
 local function build_shunt_step_meta_map()
 	local meta = {}
@@ -346,6 +347,25 @@ local function connections_capture(test_opts)
 	})
 end
 
+local function get_cached_lan_by_ip()
+	local cache_f = api.TMP_PATH .. "/.lan_devs_cache.json"
+	local st = fs.stat(cache_f)
+	local now_ts = os.time() or 0
+	if st and st.mtime and (now_ts - st.mtime) <= 10 and (st.size or 0) > 2 then
+		local ok, obj = pcall(jsonParse, fs.readfile(cache_f) or "")
+		if ok and type(obj) == "table" then
+			return obj
+		end
+	end
+	local _, _, lan_by_ip = api.get_lan_devices()
+	if type(lan_by_ip) == "table" and fs.access(api.TMP_PATH) then
+		local tmp_f = cache_f .. ".tmp"
+		fs.writefile(tmp_f, jsonStringify(lan_by_ip) or "{}")
+		os.rename(tmp_f, cache_f)
+	end
+	return lan_by_ip or {}
+end
+
 local function connections_data(test_opts)
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
 	if not g_enabled then
@@ -355,20 +375,19 @@ local function connections_data(test_opts)
 	local want_hb = (((test_opts and test_opts.capture_hb) or (not test_opts and http.formvalue("capture_hb")) or "") == "1")
 	local cap_on, can_cap, cap_ttl, already_core = get_capture_direct_state(want_hb, test_opts)
 
-	local _, _, lan_by_ip = api.get_lan_devices()
-	if test_opts and test_opts.lan_by_ip then lan_by_ip = test_opts.lan_by_ip end
+	local lan_by_ip = (test_opts and test_opts.lan_by_ip) or get_cached_lan_by_ip()
 	local node_map = build_node_remark_map()
 	local step_meta_map = build_shunt_step_meta_map()
 	local api_port = (test_opts and test_opts.clash_api_port) or api.get_cache_var("CLASH_API_PORT")
 	if api_port and api_port ~= "" then
-		local raw = test_opts and test_opts.mock_clash_json or nil
-		if not raw then
+		local parsed = nil
+		if test_opts and test_opts.mock_clash_json then
+			parsed = jsonParse(test_opts.mock_clash_json)
+		else
 			local secret_file = api.TMP_PATH .. "/clash_api.secret"
 			local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
-			local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
-			raw = luci.sys.exec("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 " .. hdr .. util.shellquote("http://127.0.0.1:" .. tostring(api_port) .. "/connections") .. " 2>/dev/null")
+			parsed = fast_poll_clash_connections(api_port, secret)
 		end
-		local parsed = (raw and raw ~= "") and jsonParse(raw) or nil
 		if parsed and type(parsed.connections) == "table" then
 			local list = {}
 			local proxy_cnt, direct_cnt, block_cnt = 0, 0, 0
@@ -2038,7 +2057,7 @@ local function predict_static_route_for_host(clean_target, is_shunt, is_rh, g_no
 	return verdict, matched_rule, out_lbl
 end
 
-local function fast_poll_clash_connections(api_port, secret)
+fast_poll_clash_connections = function(api_port, secret)
 	if not api_port or api_port == "" then return nil end
 	local sock = nixio.socket("inet", "stream")
 	if not sock then return nil end
@@ -4073,34 +4092,42 @@ M.leak_shield_test = leak_shield_test
 local function google_area_check()
 	-- r53 Top 5: Surfboard `Google API Availability Check` (<16KB probe via active proxy to detect CN "送中" or restricted region marking)
 	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
-	local socks_port = nil
+	local socks_server = ""
 	if default_acl_on then
-		uci_foreach("socks", function(s)
-			if not socks_port and s.enabled == "1" and tonumber(s.port) then
-				socks_port = tonumber(s.port)
-			end
-		end)
-		if not socks_port then
-			local g_socks = api.get_cache_var("GLOBAL_SOCKS_port")
-			if g_socks and tonumber(g_socks) then socks_port = tonumber(g_socks) end
+		local live_socks = api.get_cache_var("GLOBAL_SOCKS_server") or ""
+		local run_node = api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or ""
+		local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
+		if is_shunt then
+			socks_server = live_socks
+		else
+			local fo_active = (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+			local fo_is_clash = fo_active and (api.get_cache_var("FAILOVER_BACKEND") == "clash_api")
+			local fo_port = (fo_active and not fo_is_clash) and (api.get_cache_var("FAILOVER_PORT") or "") or ""
+			socks_server = (fo_port ~= "") and ("127.0.0.1:" .. fo_port) or live_socks
 		end
 	end
-	local proxy_arg = socks_port and ("-x socks5h://127.0.0.1:" .. tostring(socks_port)) or ""
-	local t0 = os.clock()
+	local proxy_arg = (socks_server ~= "") and ("-x " .. util.shellquote("socks5h://" .. socks_server)) or ""
+	local t0_ms = api.read_monotonic_ms and api.read_monotonic_ms() or ((os.time() or 0) * 1000)
 	-- Fetch lightweight Google 204 + YouTube/Google locale marker (<12KB cap via --max-filesize / head -c)
-	local code_204 = api.trim(luci.sys.exec(string.format(
-		"curl -s -o /dev/null -w '%%{http_code}' --connect-timeout 4 --max-time 6 %s 'https://www.google.com/generate_204' 2>/dev/null",
+	local raw_204 = api.trim(luci.sys.exec(string.format(
+		"curl -s -o /dev/null -w '%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}' --connect-timeout 4 --max-time 6 %s 'https://www.google.com/generate_204' 2>/dev/null",
 		proxy_arg
 	)) or "")
+	local code_204, pre_t, start_t = raw_204:match("^(%d+):([%d%.]+):([%d%.]+)$")
+	code_204 = code_204 or raw_204
 	if code_204 ~= "204" and code_204 ~= "200" then
 		http_write_json({
 			ok = false,
 			reachable = false,
 			http_code = code_204,
-			via_proxy = (socks_port ~= nil),
+			via_proxy = (socks_server ~= ""),
 			message = i18n.translate("Cannot reach Google through current outbound; check active proxy node first."),
 		})
 		return
+	end
+	local rtt_204 = nil
+	if tonumber(pre_t) and tonumber(start_t) and tonumber(start_t) >= tonumber(pre_t) and tonumber(start_t) > 0 then
+		rtt_204 = math.max(1, math.floor((tonumber(start_t) - tonumber(pre_t)) * 1000 + 0.5))
 	end
 	-- Query Google /ncr preferences/search minimal header & country hint + YouTube red/countryCode snippet (capped at 16KB)
 	local yt_snip = luci.sys.exec(string.format(
@@ -4111,7 +4138,8 @@ local function google_area_check()
 		"curl -sI --connect-timeout 4 --max-time 5 %s 'https://www.google.com/' 2>/dev/null",
 		proxy_arg
 	)) or ""
-	local rtt_ms = math.max(1, math.floor((os.clock() - t0) * 1000 + 0.5))
+	local t1_ms = api.read_monotonic_ms and api.read_monotonic_ms() or ((os.time() or 0) * 1000)
+	local rtt_ms = rtt_204 or math.max(1, math.floor(t1_ms - t0_ms + 0.5))
 
 	local region_code = yt_snip:match('"countryCode"%s*:%s*"([A-Z][A-Z])"')
 		or yt_snip:match('"gl"%s*:%s*"([A-Z][A-Z])"')

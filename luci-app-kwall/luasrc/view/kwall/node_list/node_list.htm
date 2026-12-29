@@ -66,9 +66,9 @@ end
 <% if need_sort then -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
 <% end -%>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r55"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r67"></script>
 <script src="<%=resource%>/view/<%=appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r54"></script>
+<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r67"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */
@@ -1366,12 +1366,19 @@ tr.pw-row-hidden {
 		window._pwNowUseMeta = res || {};
 		var targetId = (res && (res.active_node || res.global || res.configured_node)) || "";
 		var isRunning = !!(res && (res.is_running || res.global));
+		var shuntSt = window._pwShuntModalState || {};
+		var isShuntActive = !!shuntSt.is_shunt_active;
 		document.querySelectorAll("#node_list tr._now_use_bg").forEach(function(oldTr) {
 			if (oldTr.id !== ("cbi-<%=appname%>-" + targetId)) {
 				oldTr.classList.remove("_now_use_bg");
 				oldTr.removeAttribute("title");
 				var oldPill = oldTr.querySelector(".pw-inuse-pill");
 				if (oldPill) oldPill.remove();
+				var oldBtn = oldTr.querySelector('input[id^="apply_"]');
+				if (oldBtn) {
+					oldBtn.value = "<%:Use%>";
+					oldBtn.className = "btn cbi-button cbi-button-apply important";
+				}
 			}
 		});
 		if (!targetId) return;
@@ -1379,6 +1386,16 @@ tr.pw-row-hidden {
 		if (dom) {
 			dom.title = isRunning ? "<%:Currently using node%>" : "<%:Selected node (Service stopped)%>";
 			dom.classList.add("_now_use_bg");
+			var actBtn = document.getElementById("apply_" + targetId);
+			if (actBtn) {
+				if (isShuntActive && targetId !== (shuntSt.shunt_id || "simpleshunt")) {
+					actBtn.value = "<%:Use%>";
+					actBtn.className = "btn cbi-button cbi-button-action";
+				} else {
+					actBtn.value = isRunning ? "✓ <%:In Use%>" : "✓ <%:Selected%>";
+					actBtn.className = "btn cbi-button cbi-button-action pw-btn-inuse";
+				}
+			}
 			var mainRow = dom.querySelector(".pw-remark-main");
 			if (mainRow) {
 				var pill = mainRow.querySelector(".pw-inuse-pill");
@@ -1589,7 +1606,7 @@ tr.pw-row-hidden {
 				.then(function(res) {
 					var rmap = (res && res.results) || {};
 					slice.forEach(function(nid) {
-						var urec = rmap[nid] || { ok: false, error: "UDP Timeout" };
+						var urec = rmap[nid] || { ok: false, error: "<%:UDP Timeout%>" };
 						if (urec.ok) okCnt++;
 						window._pwNodeOverviewMeta.udps[nid] = urec;
 						var row = document.getElementById("cbi-<%=appname%>-" + nid);
@@ -3220,7 +3237,8 @@ tr.pw-row-hidden {
 
 	function get_remarks_name(o) {
 		let str = "";
-		let remarks = escape_html(o["remarks"] || "");
+		let normRemarks = (typeof window.pwNormalizeNodeRemark === "function") ? window.pwNormalizeNodeRemark(o["remarks"] || "") : (o["remarks"] || "");
+		let remarks = escape_html(normRemarks);
 		let type = o["type"] || "";
 		str += "<input type='hidden' id='cbid.<%=appname%>." + o[".name"] + ".type' value='" + escape_html(type) + "'/>";
 		if (type == "sing-box") {
@@ -3405,7 +3423,8 @@ tr.pw-row-hidden {
 						node_remarks += '<div class="pw-node-addr">' + escape_html(_address) + ':' + escape_html(_disp_port) + '</div>';
 					}
 					innerHTML = innerHTML.split("{{remarks}}").join(node_remarks);
-					innerHTML = innerHTML.split("{{remarks_val}}").join(escape_html(o["remarks"] || ""));
+					let rawRmkVal = (typeof window.pwNormalizeNodeRemark === "function") ? window.pwNormalizeNodeRemark(o["remarks"] || "") : (o["remarks"] || "");
+					innerHTML = innerHTML.split("{{remarks_val}}").join(escape_html(rawRmkVal));
 					innerHTML = innerHTML.split("{{address_val}}").join(escape_html(o["address"] || ""));
 					innerHTML = innerHTML.split("{{port_val}}").join(escape_html(_probe_port));
 					innerHTML = innerHTML.split("{{protocol}}").join(escape_html(o["protocol"] || ""));
@@ -3444,7 +3463,8 @@ tr.pw-row-hidden {
 								tLink.title = detMode + " <%:handshake latency%> · <%:Click to retest%>";
 								if (detAge > 21600) tLink.style.opacity = "0.58";
 							} else if (detRec.ping === -1) {
-								pwSetLatencyPill(tLink, detRec.err || "<%:Timeout%>", "is-err");
+								var detErrTxt = (detRec.err && !/^timeout$/i.test(detRec.err)) ? detRec.err : "<%:Timeout%>";
+								pwSetLatencyPill(tLink, detErrTxt, "is-err");
 								if (detAge > 21600) tLink.style.opacity = "0.58";
 							}
 						}
@@ -3461,9 +3481,14 @@ tr.pw-row-hidden {
 								var st = drec.ms < 1000 ? "is-fast" : (drec.ms < 2000 ? "is-mid" : "is-err");
 								pwSetLatencyPill(uLink, drec.ms + " ms", st);
 								uLink.title = "<%:Cached test result%>" + (ageTxt ? (" (" + ageTxt + ")") : "") + " · <%:Click to retest%>";
-							} else if (drec.label) {
-								pwSetLatencyPill(uLink, drec.label, "is-err");
-								uLink.title = drec.label + (drec.raw ? (" — " + drec.raw) : "") + (ageTxt ? (" (" + ageTxt + ")") : "");
+							} else if (drec.label || drec.code) {
+								var dLbl = drec.label || "";
+								if (drec.code === "timeout" || /^timeout$/i.test(dLbl)) dLbl = "<%:Timeout%>";
+								else if (/^error$/i.test(dLbl)) dLbl = "<%:Error%>";
+								if (dLbl) {
+									pwSetLatencyPill(uLink, dLbl, "is-err");
+									uLink.title = dLbl + (drec.raw ? (" — " + drec.raw) : "") + (ageTxt ? (" (" + ageTxt + ")") : "");
+								}
 							}
 							if (isStale) uLink.style.opacity = "0.58";
 						}
@@ -3706,7 +3731,7 @@ tr.pw-row-hidden {
 				if (default_group == null)
 					default_group = group
 
-				var _html = nodes_table_template.innerHTML.split("{{group}}").join(group);
+				var _html = nodes_table_template.innerHTML.split("{{group}}").join(escape_html(group));
 				var table_html = _html.split("{{node-tr}}").join("");
 
 				var group_name = (group === "default") ? "<%:default%>" : group;

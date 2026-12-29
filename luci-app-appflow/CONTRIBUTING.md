@@ -69,9 +69,9 @@ wrong when measured (documented in DESIGN 2.4 and 2.5).
 **Then run the suites.** The JavaScript one needs only Node and runs anywhere;
 the two shell suites need a sandbox router and must be run one at a time.
 
-    node tests/frontend-suite.js      # 59 checks, no router needed
-    sh   tests/protocol-suite.sh      # 104 checks, sandbox router, no traffic
-    sh   tests/hardware-suite.sh      # 15 checks, sandbox router, real traffic
+    node tests/frontend-suite.js      # no router needed
+    sh   tests/protocol-suite.sh      # sandbox router, no traffic
+    sh   tests/hardware-suite.sh      # sandbox router, real traffic
 
 `protocol-suite.sh` takes a group name: conservation, protocol, bounds,
 attribution, hostile, lifecycle, acl, ai, hostmap, drilldown, or all
@@ -185,22 +185,16 @@ and this section stops being the interesting path.
 
 ## Where help is most useful
 
-Two open items need hardware the author does not have. Both are documented in
-[docs/DESIGN.md](docs/DESIGN.md) 8, with the exact observation that would
-settle them:
+One open item is documented in [docs/DESIGN.md](docs/DESIGN.md) 8, with the
+observation that would settle it:
 
-1. **NAT dual-capture attribution.** Needs a real client routed *through* the
-   device so netifyd produces both an internal (`br-lan`) and an external
-   (`wan`) capture of the same flow. The deciding question is what netifyd
-   4.4.7 puts in `local_mac` / `other_mac` when `ip_nat` is true, which
-   determines whether the current rule double-counts or drops.
-2. **Late re-point stranding.** If netifyd first reports a flow unclassified
-   and identifies it only later, bytes counted before that point stay under
-   "Unknown". This has not been observed in the wild and its magnitude is
-   unmeasured. A socket capture correlating per-digest `flow` /
-   `flow_stats` / detection-update ordering would settle it.
+**Late re-point stranding.** If netifyd first reports a flow unclassified and
+identifies it only later, bytes counted before that point stay under "Unknown".
+This has not been observed in the wild and its magnitude is unmeasured. A socket
+capture correlating per-digest `flow` / `flow_stats` / detection-update ordering
+would settle it.
 
-Reports of either, even without a patch, are genuinely valuable.
+A report, even without a patch, is genuinely valuable.
 
 ### A note for translators: argument order
 

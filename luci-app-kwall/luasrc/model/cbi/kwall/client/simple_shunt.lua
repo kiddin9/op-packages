@@ -118,8 +118,9 @@ function m.on_before_save(self)
 	if self:get(current_node_id, "shunt_mode") ~= "simple" then
 		self:set(current_node_id, "shunt_mode", "simple")
 	end
-	if self:get(current_node_id, "remarks") ~= "简洁分流" then
-		self:set(current_node_id, "remarks", "简洁分流")
+	local cur_rmk = api.trim(tostring(self:get(current_node_id, "remarks") or ""))
+	if cur_rmk == "" then
+		self:set(current_node_id, "remarks", translate("Simple Shunt"))
 	end
 
 	local apply_now = (http.formvalue("pw_apply_simple_shunt") == "1")
@@ -920,12 +921,12 @@ o_banner.cfgvalue = function()
 				var pParts = ((protoSel && protoSel.value) || "tcp:443").split(":");
 				XHR.get('%s', { target: q, source: srcVal, network: pParts[0] || "tcp", port: pParts[1] || "443" }, function(x, res) {
 					box.style.display = "inline-flex";
+					var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
 					if (!x || x.status !== 200 || !res || !res.ok) {
-						box.innerHTML = '<span class="pw-pill pw-pill-red">' + ((res && res.message) ? res.message : "Error") + '</span>';
+						box.innerHTML = '<span class="pw-pill pw-pill-red">' + esc((res && res.message) ? res.message : "Error") + '</span>';
 						return;
 					}
 					var cls = res.verdict === "direct" ? "pw-pill-green" : (res.verdict === "block" ? "pw-pill-red" : "pw-pill-blue");
-					var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
 					var detailTxt = res.matched_detail ? (" (" + esc(res.matched_detail) + ")") : "";
 					var extraLink = "";
 					if (res.stage === 0) {
@@ -1066,7 +1067,7 @@ o_banner.cfgvalue = function()
 				</button>
 				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToDefaultOutbound && window.pwScrollToDefaultOutbound()" title="%s" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">4. %s →</div>
-					<div style="font-size:12.5px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</div>
+					<div style="font-size:12.5px;font-weight:600;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.35;word-break:break-word;">%s</div>
 				</button>
 			</div>
 			<div class="pw-spl-try-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">

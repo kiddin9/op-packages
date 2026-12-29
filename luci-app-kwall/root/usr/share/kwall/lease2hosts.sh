@@ -10,7 +10,7 @@ DNSMASQ_LEASE_FILE=${DNSMASQ_LEASE_FILE:-/tmp/dhcp.leases}
 ODHCPD_LEASE_FILE=$(uci -q get dhcp.odhcpd.leasefile)
 ODHCPD_LEASE_FILE=${ODHCPD_LEASE_FILE:-/tmp/odhcpd.leases}
 HOSTS_FILE="$TMP_PATH2/dhcp-hosts"
-TMP_FILE="/tmp/dhcp-hosts.tmp"
+TMP_FILE="${HOSTS_FILE}.tmp.$$"
 
 exec 9>"$LOCK_FILE"
 flock -n 9 || exit 0
@@ -59,9 +59,9 @@ read_odhcpd_leases() {
 
 reload_dnsmasq_pids() {
 	local pidfile pid
-	find $TMP_PATH/acl -type f -name 'dnsmasq.pid' 2>/dev/null | while read pidfile; do
+	find "$TMP_PATH/acl" -type f -name 'dnsmasq.pid' 2>/dev/null | while IFS= read -r pidfile; do
 		if [ -s "$pidfile" ]; then
-			read pid < "$pidfile"
+			IFS= read -r pid < "$pidfile"
 			if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 				kill -HUP "$pid"
 			fi
@@ -165,7 +165,7 @@ sync_overall_dnsmasq() {
 			if [ -n "$sf" ]; then
 				cmd=$(sed '1,2d' "$sf" 2>/dev/null)
 				if [ -n "$cmd" ]; then
-					new_pid=$(sh -c "${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&- 2>/dev/null)
+					new_pid=$(sh -c "${cmd} </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&- 2>/dev/null)
 					if [ -n "$new_pid" ]; then
 						sleep 0.05 2>/dev/null || true
 						stime=$(get_process_start_time "$new_pid")

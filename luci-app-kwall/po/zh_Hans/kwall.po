@@ -6880,8 +6880,8 @@ msgstr "快速搜索并跳转至任意 KWall 设置项 (Ctrl+K 或按 /)"
 msgid "Global Settings Quick Jump"
 msgstr "全局设置快速直达"
 
-msgid "Search any feature or keyword (e.g. FakeDNS, TUN, QUIC, Side-Router, AdGuard, Fragment, QR)..."
-msgstr "搜索任意功能或关键字（如：FakeDNS、TUN、QUIC、旁路由、AdGuard、分片、二维码）..."
+msgid "Search any setting or keyword (e.g. FakeDNS, TUN, QUIC, AdGuard, WARP, QR)..."
+msgstr "搜索任意设置项或关键字（如：FakeDNS、TUN、QUIC、AdGuard、WARP、二维码）..."
 
 msgid "Navigate · Enter to jump & auto-expand · Esc to close"
 msgstr "选择 · Enter 直达并自动展开定位 · Esc 关闭"
@@ -8247,3 +8247,36 @@ msgstr "断开全部"
 
 msgid "Core Log"
 msgstr "核心日志"
+
+msgid "Auto Wrap"
+msgstr "自动换行"
+
+msgid "UDP Timeout"
+msgstr "UDP 超时"
+
+msgid "UDP Node"
+msgstr "UDP 节点"
+
+msgid "Unsaved edit draft found in current session"
+msgstr "当前会话存在未保存的编辑草稿"
+
+msgid "Restore Draft"
+msgstr "恢复草稿"
+
+msgid "Local SOCKS5 / HTTP Proxy Server"
+msgstr "本地 SOCKS5 / HTTP 代理服务"
+
+msgid "Expose independent local proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours"
+msgstr "在路由器上开启独立的本地代理监听端口，供浏览器插件、局域网终端或链式前置代理调用"
+
+msgid "Local Socks Instances"
+msgstr "本地 Socks 监听实例列表"
+
+msgid "Each instance listens on its own local port (Mixed SOCKS5 + HTTP by default) and can bind to any proxy node, URLTest group, or Follow Current Main Node."
+msgstr "每个实例监听独立的本地端口（默认开启 SOCKS5 + HTTP 混合监听），可绑定任意单节点、自动择优策略组或跟随当前主节点。"
+
+msgid "Dynamic Match Keywords cannot be empty when Custom Keyword Auto-Pool is selected."
+msgstr "选择「按自定义关键字动态择优池」时，动态匹配关键字不能为空。"
+
+msgid "Username cannot be empty or contain spaces, colons (:), or control characters."
+msgstr "用户名不能为空，且不能包含空格、英文冒号 (:) 或控制字符。"

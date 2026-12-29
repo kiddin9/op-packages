@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-kwall
 PKG_VERSION:=1.0
-PKG_RELEASE:=25
+PKG_RELEASE:=26
 PKG_PO_VERSION:=$(PKG_VERSION)
 
 PKG_CONFIG_DEPENDS:= \
@@ -20,25 +20,8 @@ LUCI_PKGARCH:=all
 LUCI_DEPENDS:=+coreutils +coreutils-base64 +coreutils-nohup +coreutils-timeout +curl \
 	+dnsmasq-full +ip-full +chinadns-ng \
 	+libuci-lua +lua +luci-compat +luci-lib-jsonc \
-	+resolveip +tcping +lyaml +openssl-util +sing-box-extended
-
-define Package/$(PKG_NAME)/config
-menu "Configuration"
-	depends on PACKAGE_$(PKG_NAME)
-
-config PACKAGE_$(PKG_NAME)_Nftables_Transparent_Proxy
-	bool "Nftables Transparent Proxy (fw4)"
-	select PACKAGE_firewall4
-	select PACKAGE_nftables
-	select PACKAGE_kmod-nft-socket
-	select PACKAGE_kmod-nft-tproxy
-	select PACKAGE_kmod-nft-nat
-	select PACKAGE_kmod-nf-reject
-	select PACKAGE_kmod-nf-reject6
-	default y
-
-endmenu
-endef
+	+resolveip +tcping +lyaml +openssl-util +sing-box-extended \
+	+firewall4 +kmod-nft-socket +kmod-nft-tproxy +kmod-nft-nat +kmod-nf-reject +kmod-nf-reject6 +kmod-tun
 
 define Package/$(PKG_NAME)/conffiles
 /etc/config/kwall

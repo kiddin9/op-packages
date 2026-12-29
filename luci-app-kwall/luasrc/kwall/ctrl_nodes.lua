@@ -62,11 +62,28 @@ local function add_node()
 	end
 end
 
+local ALLOWED_SET_NODE_OPTS = {
+	node = true,
+	udp_node = true,
+	default_node = true,
+}
+
 local function set_node()
-	local type = http.formvalue("type")
-	local config = http.formvalue("config")
-	local section = http.formvalue("section")
+	local type = api.trim(http.formvalue("type") or "")
+	local config = api.trim(http.formvalue("config") or "")
+	local section = api.trim(http.formvalue("section") or "")
 	local enable_global = http.formvalue("enable_global")
+	if type == "" or not ALLOWED_SET_NODE_OPTS[config] then
+		http.redirect(api.url("node_list"))
+		return
+	end
+	if type ~= "@global[0]" then
+		local tsec = uci_get(type)
+		if not tsec or (tsec[".type"] ~= "nodes" and tsec[".type"] ~= "socks" and tsec[".type"] ~= "simple_shunt_rule") then
+			http.redirect(api.url("node_list"))
+			return
+		end
+	end
 	if type == "@global[0]" then
 		local node_protocol = uci_get(section, "protocol")
 		if node_protocol == "_shunt" then
@@ -118,9 +135,10 @@ local function set_node()
 	end
 	uci_set(type, config, section)
 	uci_save(true, true)
-	local ref = http.getenv("HTTP_REFERER") or ""
+	local ref = (http.getenv("HTTP_REFERER") or ""):gsub("[\r\n]", "")
 	local ref_path = ref:match("^https?://[^/]+(/.*)$") or ref
-	if ref_path ~= "" and ref_path:find("/" .. appname, 1, true) and not ref_path:find("/" .. appname .. "/log", 1, true) then
+	if ref_path ~= "" and ref_path:sub(1, 1) == "/" and ref_path:sub(2, 2) ~= "/"
+		and ref_path:find("/" .. appname, 1, true) and not ref_path:find("/" .. appname .. "/log", 1, true) then
 		http.redirect(ref_path)
 	else
 		http.redirect(api.url("node_list"))
@@ -550,15 +568,21 @@ end
 
 local function reassign_group()
 	local ids = http.formvalue("ids") or ""
-	local group = http.formvalue("group") or "default"
-	for id in ids:gmatch("([^,]+)") do
-		if group ~="" and group ~= "default" then
-			api.sh_uci_set(c_config, id, "group", group)
-		else
-			api.sh_uci_del(c_config, id, "group")
+	local group = api.trim(http.formvalue("group") or "default")
+	local changed = false
+	for id in ids:gmatch("([^,%s]+)") do
+		if id:match("^[%w_%-]+$") and uci_get(id) then
+			if group ~= "" and group ~= "default" then
+				uci_set(id, "group", group)
+			else
+				uci_del(id, "group")
+			end
+			changed = true
 		end
 	end
-	api.sh_uci_commit(c_config)
+	if changed then
+		persist_uci_without_procd_reload()
+	end
 	http_write_json({ status = "ok" })
 end
 
@@ -608,11 +632,17 @@ local function sync_renamed_sub_group(old_remark, new_remark)
 end
 
 local function upsert_subscribe_item(section, remark, current_url)
-	current_url = (current_url or ""):gsub("%s+", ""):gsub("%z", "")
-	if not section:match("^[%w_%-]+$") or current_url == "" then
+	if not section or not section:match("^[%w_%-]+$") then
 		return false, i18n.translate("Subscribe URL cannot be empty.")
 	end
 	local existing = uci_get(section)
+	current_url = (current_url or ""):gsub("%s+", ""):gsub("%z", "")
+	if current_url == "" and existing and existing.url then
+		current_url = tostring(existing.url):gsub("%s+", ""):gsub("%z", "")
+	end
+	if current_url == "" then
+		return false, i18n.translate("Subscribe URL cannot be empty.")
+	end
 	remark = api.trim(remark or (existing and existing.remark) or "")
 	if remark == "" then
 		return false, i18n.translate("Remark cannot be empty.")
@@ -755,6 +785,22 @@ local function subscribe_manual_all()
 	local sections = http.formvalue("sections") or ""
 	local urls = http.formvalue("urls") or ""
 	local remarks_json = http.formvalue("remarks_json") or ""
+	if sections == "" and urls == "" then
+		local has_sub = false
+		uci_foreach("subscribe_list", function(s)
+			if s.url and api.trim(s.url) ~= "" then
+				has_sub = true
+				return false
+			end
+		end)
+		if not has_sub then
+			http_write_json({ success = false, msg = i18n.translate("Subscribe URL cannot be empty.") })
+			return
+		end
+		start_manual_subscribe("start all manual")
+		http_write_json({ success = true, msg = "Subscribe triggered." })
+		return
+	end
 	if sections == "" or urls == "" then
 		http_write_json({ success = false, msg = "Missing section or URL, skip." })
 		return
@@ -839,15 +885,6 @@ local function fetch_cert_info()
 		spki_sha256 = info.spki_sha256 or "",
 		cert_sha256 = info.cert_sha256 or "",
 	})
-end
-
-local function gen_wireguard_key()
-	local key = api.gen_wireguard_key()
-	if key then
-		http_write_json_ok(key)
-	else
-		http_write_json_error()
-	end
 end
 
 local function gen_crypto_key()
@@ -1102,10 +1139,11 @@ local function quick_setup()
 			end
 		end
 	end)
-	local link_file = "/tmp/kwall_links.conf"
+	local link_file = "/tmp/kwall_links_" .. api.gen_random_char(6) .. ".conf"
 	fs.writefile(link_file, raw)
 	local grp = (group ~= "" and group:lower() ~= "default") and group or "default"
-	luci.sys.call("lua /usr/share/kwall/subscribe.lua add " .. util.shellquote(grp))
+	luci.sys.call("lua /usr/share/kwall/subscribe.lua add " .. util.shellquote(grp) .. " " .. util.shellquote(link_file))
+	pcall(fs.remove, link_file)
 	uci:load(c_config)
 	local after_count = 0
 	uci_foreach("nodes", function(n)
@@ -1815,8 +1853,12 @@ local function smart_import()
 	if csc_env.parseClashNode and (format_label ~= "URI") then
 		local function preview_fetch_prov(p_url)
 			if mode == "preview" then return nil, "preview_deferred" end
+			local clean_pu = api.trim(tostring(p_url or ""))
+			if clean_pu == "" or clean_pu:find("[\r\n%z%s]") or not clean_pu:match("^https?://") then
+				return nil, "invalid_url"
+			end
 			local p_tmp = "/tmp/kwl_imp_prov_" .. api.gen_random_char(6)
-			local rc = api.curl_auto(p_url, p_tmp, { "-skfL", "--connect-timeout 4", "--max-time 10" })
+			local rc = api.curl_auto(clean_pu, p_tmp, { "-skfL", "--connect-timeout 4", "--max-time 10" })
 			local body = (rc == 0 and fs.access(p_tmp)) and fs.readfile(p_tmp) or nil
 			api.remove(p_tmp)
 			return body, (not body) and "fetch_failed" or nil
@@ -1895,11 +1937,12 @@ local function smart_import()
 		return
 	end
 
-	-- Apply batch node import via subscribe.lua add <group>
+	-- Apply batch node import via subscribe.lua add <group> <tmpfile>
 	if group == "" then group = "default" end
-	fs.writefile("/tmp/kwall_links.conf", (converted_links ~= "") and converted_links or text)
-	local rc = luci.sys.call("lua /usr/share/" .. appname .. "/subscribe.lua add " .. util.shellquote(group) .. " >/dev/null 2>&1")
-	api.remove("/tmp/kwall_links.conf")
+	local imp_link_file = "/tmp/kwall_links_" .. api.gen_random_char(6) .. ".conf"
+	fs.writefile(imp_link_file, (converted_links ~= "") and converted_links or text)
+	local rc = luci.sys.call("lua /usr/share/" .. appname .. "/subscribe.lua add " .. util.shellquote(group) .. " " .. util.shellquote(imp_link_file) .. " >/dev/null 2>&1")
+	api.remove(imp_link_file)
 	http_write_json({
 		ok = (rc == 0),
 		kind = "nodes",
@@ -2255,40 +2298,7 @@ end
 -- P2-10: One-Click Add Unexempted Virtual Overlay Subnet to Direct Bypass List
 -- =============================================================================
 
-local function rename_subscription_group_refs(old_rmk, new_rmk)
-	if not old_rmk or old_rmk == "" or not new_rmk or new_rmk == "" or old_rmk == new_rmk then
-		return
-	end
-	local function rename_encoded_groups(raw)
-		if not raw or raw == "" then return nil end
-		local gs = ""
-		local changed = false
-		for g in tostring(raw):gmatch("%S+") do
-			if api.UrlDecode(g):lower() == old_rmk:lower() then
-				gs = gs .. " " .. api.UrlEncode(new_rmk)
-				changed = true
-			else
-				gs = gs .. " " .. g
-			end
-		end
-		return changed and api.trim(gs) or nil
-	end
-	uci_foreach("nodes", function(e)
-		if e.group and e.group:lower() == old_rmk:lower() then
-			uci_set(e[".name"], "group", new_rmk)
-		end
-		if e.protocol == "_urltest" and e.node_group then
-			local gs = rename_encoded_groups(e.node_group)
-			if gs then uci_set(e[".name"], "node_group", gs) end
-		end
-	end)
-	local fo_ng = rename_encoded_groups(uci_get("@global[0]", "failover_node_group"))
-	if fo_ng then uci_set("@global[0]", "failover_node_group", fo_ng) end
-	uci_foreach("socks", function(sk)
-		local s_ng = rename_encoded_groups(sk.backup_node_group)
-		if s_ng then uci_set(sk[".name"], "backup_node_group", s_ng) end
-	end)
-end
+local rename_subscription_group_refs = sync_renamed_sub_group
 
 local function save_subscribe_quick()
 	local id = api.trim(http.formvalue("id") or "")
@@ -2916,7 +2926,6 @@ M.subscribe_manual = subscribe_manual
 M.subscribe_manual_all = subscribe_manual_all
 M.fetch_certsha256 = fetch_certsha256
 M.fetch_cert_info = fetch_cert_info
-M.gen_wireguard_key = gen_wireguard_key
 M.gen_crypto_key = gen_crypto_key
 M.quick_toggle = quick_toggle
 M.quick_setup = quick_setup

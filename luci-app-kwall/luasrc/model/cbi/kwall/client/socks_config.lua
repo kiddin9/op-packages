@@ -156,9 +156,13 @@ o_auth.rmempty = false
 
 local o_user = s:option(Value, "username", translate("Username"))
 o_user:depends("enable_auth", true)
-o_user.rmempty = false
-o_user.validate = function(self, value)
+o_user.rmempty = true
+api.preserve_when_hidden(o_user, "enable_auth", true)
+o_user.validate = function(self, value, section)
 	local u = api.trim(tostring(value or ""))
+	if o_auth:formvalue(section) ~= "1" and u == "" then
+		return ""
+	end
 	if u == "" then
 		return nil, translate("Username cannot be empty when authentication is enabled.")
 	end
@@ -171,9 +175,13 @@ end
 local o_pass = s:option(Value, "password", translate("Password"))
 o_pass.password = true
 o_pass:depends("enable_auth", true)
-o_pass.rmempty = false
-o_pass.validate = function(self, value)
+o_pass.rmempty = true
+api.preserve_when_hidden(o_pass, "enable_auth", true)
+o_pass.validate = function(self, value, section)
 	local p = tostring(value or "")
+	if o_auth:formvalue(section) ~= "1" and api.trim(p) == "" then
+		return ""
+	end
 	if api.trim(p) == "" then
 		return nil, translate("Password cannot be empty when authentication is enabled.")
 	end

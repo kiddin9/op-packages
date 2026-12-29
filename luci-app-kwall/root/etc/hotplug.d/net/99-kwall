@@ -5,7 +5,7 @@
 
 CONFIG="kwall"
 TMP_PATH="/tmp/etc/${CONFIG}"
-[ -f "${TMP_PATH}/var_cache" ] || [ -d "${TMP_PATH}" ] || exit 0
+[ -f "${TMP_PATH}/var" ] || [ -d "${TMP_PATH}" ] || exit 0
 [ -f "/usr/share/${CONFIG}/utils.sh" ] || exit 0
 . "/usr/share/${CONFIG}/utils.sh"
 
@@ -27,13 +27,15 @@ PROXY_IPV6="$(config_n_get @global_forwarding[0] ipv6_tproxy 0)"
 	ip link set kwl-tun up 2>/dev/null || true
 	sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1 || true
 	ip route replace default dev kwl-tun table 106 2>/dev/null || true
-	if ! ip rule show 2>/dev/null | grep -q "lookup 106"; then
+	if ! ip rule show 2>/dev/null | grep -Eq "${TUN_FWMARK}.*lookup 106"; then
+		while ip rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null; do :; done
 		ip rule add fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 pref 106 2>/dev/null || true
 	fi
 	if [ "$PROXY_IPV6" = "1" ]; then
 		sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1 || true
 		ip -6 route replace default dev kwl-tun table 106 2>/dev/null || true
-		if ! ip -6 rule show 2>/dev/null | grep -q "lookup 106"; then
+		if ! ip -6 rule show 2>/dev/null | grep -Eq "${TUN_FWMARK}.*lookup 106"; then
+			while ip -6 rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null; do :; done
 			ip -6 rule add fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 pref 106 2>/dev/null || true
 		fi
 	fi

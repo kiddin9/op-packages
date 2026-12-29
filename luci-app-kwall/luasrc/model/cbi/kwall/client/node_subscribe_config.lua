@@ -102,10 +102,6 @@ o.write = function(self, section, value)
 		end)
 		local fo_ng = rename_encoded_groups(m:get("@global[0]", "failover_node_group"))
 		if fo_ng then self.map:set("@global[0]", "failover_node_group", fo_ng) end
-		m:foreach("socks", function(sk)
-			local s_ng = rename_encoded_groups(sk["backup_node_group"])
-			if s_ng then self.map:set(sk[".name"], "backup_node_group", s_ng) end
-		end)
 	end
 	return Value.write(self, section, value)
 end

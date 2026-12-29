@@ -458,7 +458,10 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		document.addEventListener("change", evaluateLiveGuardrails);
 		document.addEventListener("click", function(ev) {
 			if (ev.target && ev.target.closest && ev.target.closest("ul.cbi-tabmenu > li")) {
-				setTimeout(syncOtherPageDepends, 20);
+				setTimeout(function() {
+					syncOtherPageDepends();
+					try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+				}, 20);
 			}
 		});
 		document.addEventListener("input", function(ev) {

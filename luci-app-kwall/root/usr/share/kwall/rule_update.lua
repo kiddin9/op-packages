@@ -282,7 +282,7 @@ local function curl(url, file, cond_target_path)
 		end
 	end
 	if file then
-		args[#args + 1] = "-o " .. file
+		args[#args + 1] = "-o " .. api.util.shellquote(file)
 	end
 	local return_code, result = api.curl_github(url, nil, args, {
 		boot_socks = boot_socks,
@@ -1163,7 +1163,7 @@ local function try_hot_reload_nft_chnsets()
 		local nft4 = rule_path .. "/chnroute.nft"
 		if not fs.access(nft4) then return false end
 		if sys.call("nft list set inet kwall kwl_chn_static >/dev/null 2>&1") == 0 then
-			if sys.call('{ echo "flush set inet kwall kwl_chn_static"; cat ' .. nft4 .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
+			if sys.call('{ echo "flush set inet kwall kwl_chn_static"; cat ' .. api.util.shellquote(nft4) .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
 				return false
 			end
 		end
@@ -1172,7 +1172,7 @@ local function try_hot_reload_nft_chnsets()
 		local nft6 = rule_path .. "/chnroute6.nft"
 		if not fs.access(nft6) then return false end
 		if sys.call("nft list set inet kwall kwl_chn6_static >/dev/null 2>&1") == 0 then
-			if sys.call('{ echo "flush set inet kwall kwl_chn6_static"; cat ' .. nft6 .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
+			if sys.call('{ echo "flush set inet kwall kwl_chn6_static"; cat ' .. api.util.shellquote(nft6) .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
 				return false
 			end
 		end
@@ -1249,7 +1249,10 @@ do
 				if ok_m2 and type(latest_m) == "table" then
 					for _, su in ipairs(stale_urls) do
 						local meta = latest_m[su]
-						if type(meta) == "table" and meta.path then api.remove(meta.path) end
+						if type(meta) == "table" and type(meta.path) == "string" and meta.path ~= "" then
+							local stem = meta.path:gsub("%.srs$", ""):gsub("%.json$", "")
+							api.remove(meta.path, stem .. ".srs", stem .. ".json")
+						end
 						latest_m[su] = nil
 					end
 					fs.writefile(simple_util.CLASH_RULESET_MANIFEST, api.jsonc.stringify(latest_m))

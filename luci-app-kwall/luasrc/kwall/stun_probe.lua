@@ -322,7 +322,8 @@ local function resolve_stun_candidates(nx, custom_servers, dns_servers)
 		if ipv4_to_bytes(host) then
 			ip = host
 		else
-			if type(nx.getaddrinfo) == "function" then
+			ip = resolve_ipv4_direct_dns(nx, host, dns_servers, 420)
+			if not ip and type(nx.getaddrinfo) == "function" then
 				local ok_g, infos = pcall(nx.getaddrinfo, host, "inet", "dgram")
 				if ok_g and type(infos) == "table" then
 					for _, inf in ipairs(infos) do
@@ -332,9 +333,6 @@ local function resolve_stun_candidates(nx, custom_servers, dns_servers)
 						end
 					end
 				end
-			end
-			if not ip then
-				ip = resolve_ipv4_direct_dns(nx, host, dns_servers, 420)
 			end
 		end
 		if ip and not seen_ip[ip] then
@@ -358,7 +356,9 @@ local function tcp_recv_exact(nx, tcp, n, deadline_ms)
 		local rem = deadline_ms - read_monotonic_ms()
 		if rem <= 0 then return nil, "tcp_timeout" end
 		local chunk = tcp:recv(n - #buf)
-		if chunk and #chunk > 0 then
+		if chunk == "" then
+			return nil, "tcp_eof"
+		elseif chunk and #chunk > 0 then
 			buf = buf .. chunk
 		else
 			poll_wait(nx, tcp, "in", math.min(rem, 120))
@@ -460,8 +460,8 @@ local function open_socks5_udp_session(nx, socks_host, socks_port, timeout_ms)
 		pcall(function() tcp:close() end)
 		return nil, "socks_invalid_relay_port"
 	end
-	if relay_ip == "0.0.0.0" or relay_ip == "::" or relay_ip == "" then
-		relay_ip = socks_host
+	if relay_ip == "0.0.0.0" or relay_ip == "::" or relay_ip == "::1" or relay_ip == "localhost" or relay_ip == "" or not ipv4_to_bytes(relay_ip) then
+		relay_ip = ipv4_to_bytes(socks_host) and socks_host or "127.0.0.1"
 	end
 
 	local ok_u, udp = pcall(nx.socket, "inet", "dgram")
@@ -1014,7 +1014,7 @@ function M.probe_socks5_udp_fast(socks_host, socks_port, opts)
 	if result then
 		return result
 	end
-	return { ok = false, code = "udp_timeout", error = "UDP Timeout" }
+	return { ok = false, code = "udp_timeout", error = (api and api.i18n and api.i18n.translate("UDP Timeout")) or "UDP Timeout" }
 end
 
 return M

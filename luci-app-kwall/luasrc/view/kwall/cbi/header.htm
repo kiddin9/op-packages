@@ -1,7 +1,7 @@
 <%
 local map = self.map
 local api = map.api
-local _pw_ver = pcdata(api.get_version()) .. ".r64"
+local _pw_ver = pcdata(api.get_version()) .. ".r67"
 local _shunt_parent = api.finded_com("sing-box") and "simple_shunt" or "rule"
 local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 -%>
@@ -17,9 +17,12 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 		btn: "<%:Search Settings%>",
 		btn_tip: "<%:Quickly search & jump to any KWall setting (Ctrl+K or /)%>",
 		title: "<%:Global Settings Quick Jump%>",
-		placeholder: "<%:Search any feature or keyword (e.g. FakeDNS, TUN, QUIC, Side-Router, AdGuard, Fragment, QR)...%>",
+		placeholder: "<%:Search any setting or keyword (e.g. FakeDNS, TUN, QUIC, AdGuard, WARP, QR)...%>",
 		nav_hint: "<%:Navigate · Enter to jump & auto-expand · Esc to close%>",
-		empty: "<%:No matching settings found. Try keywords like DNS, TUN, QUIC, or Shunt.%>"
+		empty: "<%:No matching settings found. Try keywords like DNS, TUN, QUIC, or Shunt.%>",
+		draft_found: "<%:Unsaved edit draft found in current session%>",
+		draft_restore: "<%:Restore Draft%>",
+		draft_discard: "<%:Discard%>"
 	};
 	(function() {
 		var APP = "<%=api.appname%>";
@@ -87,12 +90,17 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 						Array.from(pUl.children).forEach(function(sib) {
 							if (sib !== itemLi && sib.classList) {
 								sib.classList.remove("active", "is-active", "cbi-tab");
+								sib.removeAttribute("aria-current");
 								var sa = sib.querySelector && sib.querySelector("a");
-								if (sa && sa.classList) sa.classList.remove("active", "is-active");
+								if (sa) {
+									if (sa.classList) sa.classList.remove("active", "is-active");
+									sa.removeAttribute("aria-current");
+								}
 							}
 						});
 					}
 					itemLi.classList.add("active");
+					targetLink.setAttribute("aria-current", "page");
 					hit = true;
 				} else {
 					var lp = targetLink.parentElement;
@@ -100,11 +108,15 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 					if (lp && lp.children) {
 						Array.from(lp.children).forEach(function(sib) {
 							if (sib.classList && sib.classList.contains("is-active")) useIsActive = true;
-							if (sib !== targetLink && sib.classList) sib.classList.remove("active", "is-active");
+							if (sib !== targetLink) {
+								if (sib.classList) sib.classList.remove("active", "is-active");
+								sib.removeAttribute("aria-current");
+							}
 						});
 					}
 					targetLink.classList.add("active");
 					if (useIsActive) targetLink.classList.add("is-active");
+					targetLink.setAttribute("aria-current", "page");
 					hit = true;
 				}
 			});

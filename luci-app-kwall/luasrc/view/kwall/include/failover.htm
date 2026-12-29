@@ -148,6 +148,7 @@ html[data-pw-dark="1"] .pw-fo-pill.is-error { color: #f87171; }
 .pw-fo-rtt {
 	display: inline-flex;
 	align-items: center;
+	gap: 4px;
 	padding: 1px 6px;
 	border-radius: 999px;
 	font-size: 11px;
@@ -743,7 +744,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 
 			let rttBadge = "";
 			if (ms > 0) {
-				const stgSuffix = (item.rtt_stage === "tcp") ? " TCP" : "ms";
+				const stgSuffix = (item.rtt_stage === "tcp") ? " ms · TCP" : " ms";
 				rttBadge = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + stgSuffix + '</span>';
 			} else if (isFail) {
 				rttBadge = '<span class="pw-fo-rtt is-slow"><%:Timeout%></span>';
@@ -871,8 +872,12 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 		}
 	}
 
+	let pollBusy = false;
 	function pollStatus() {
+		if (pollBusy) return;
+		pollBusy = true;
 		XHR.get(statusUrl, null, function(x, res) {
+			pollBusy = false;
 			if (x && x.status === 200 && res) {
 				updatePanel(res);
 			}

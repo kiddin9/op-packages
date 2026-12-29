@@ -254,7 +254,7 @@ const NETIFYD_TAGS = [
 // check below runs against that copy rather than against `c`.
 //
 // The first version of this group asked "is the returned string in the set of
-// strings passed to _()". That is weaker than it looks, and a panel named the
+// strings passed to _()". That is weaker than it looks, and a code review named the
 // general shape after an executed sabotage had already found one instance:
 // with the default identity translator, `_('Web')` and a runtime title-caser
 // both produce exactly `'Web'`, so a membership test can be satisfied by a
@@ -385,8 +385,8 @@ if (translated.size === 0) {
 	//
 	// SABOTAGE: index DEVICE_LABELS by the daemon's name rather than t.key.
 	[ 'kitchen-pi', 'Router', 'Multicast / Broadcast' ].forEach(function(name) {
-		const got = t9n.normDevice({ key: 'b4:2e:99:3a:d6:df',
-		                             mac: 'b4:2e:99:3a:d6:df', name: name }).name;
+		const got = t9n.normDevice({ key: '02:00:00:00:00:ab',
+		                             mac: '02:00:00:00:00:ab', name: name }).name;
 		if (got === name)
 			ok(`a real device named ${JSON.stringify(name)} keeps its own name`);
 		else
@@ -400,7 +400,7 @@ if (translated.size === 0) {
 // non-string. t.name is assumed to be a string by the .toUpperCase() two lines
 // later in normDevice, and a label is assumed to be a string by every caller.
 //
-// Raised independently by two reviewers against the contributor's patch, which
+// Found in code review of the contributor's patch, which
 // used a bare `DEVICE_LABELS[key] ||` lookup. color() in the same file already
 // guarded its own table this way; catLabel() did not.
 //
@@ -567,11 +567,11 @@ head('DEVICE IDENTITY: the key the drill-down is addressed by');
 // SABOTAGE: remove `t.key = ...` from normDevice. This goes red and nothing
 // else does, which is precisely why it had to be added.
 {
-	const d = c.normDevice({ key: 'b4:2e:99:3a:d6:df', mac: 'b4:2e:99:3a:d6:df',
-	                         ip: '192.168.72.20', name: 'Stang', bytes_total: 10 });
+	const d = c.normDevice({ key: '02:00:00:00:00:ab', mac: '02:00:00:00:00:ab',
+	                         ip: '192.168.1.20', name: 'laptop', bytes_total: 10 });
 
-	chk('normDevice carries the daemon key through', 'b4:2e:99:3a:d6:df', d.key);
-	chk('and still carries name, mac and ip', [ 'Stang', 'B4:2E:99:3A:D6:DF', '192.168.72.20' ],
+	chk('normDevice carries the daemon key through', '02:00:00:00:00:ab', d.key);
+	chk('and still carries name, mac and ip', [ 'laptop', '02:00:00:00:00:AB', '192.168.1.20' ],
 	    [ d.name, d.mac, d.ip ]);
 }
 
@@ -610,11 +610,11 @@ head('CLICKABLE CELLS: a label that names a thing is a way to see it');
 // SABOTAGE: have deviceCell pass dev.name instead of dev. The drill-down then
 // queries by name, which is not what the daemon keys on.
 {
-	const plain = c.deviceCell({ name: 'Stang', mac: 'B4:2E:99:3A:D6:DF', key: 'b4:2e' });
+	const plain = c.deviceCell({ name: 'laptop', mac: '02:00:00:00:00:AB', key: '02:00' });
 	chk('without a callback a device cell is not clickable',
 	    false, /af-pick/.test(JSON.stringify(plain)));
 
-	const live = c.deviceCell({ name: 'Stang', mac: 'B4:2E:99:3A:D6:DF', key: 'b4:2e' },
+	const live = c.deviceCell({ name: 'laptop', mac: '02:00:00:00:00:AB', key: '02:00' },
 	                          () => {});
 	chk('with a callback it is', true, /af-pick/.test(JSON.stringify(live)));
 }

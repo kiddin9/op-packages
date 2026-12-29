@@ -123,9 +123,9 @@ function copy_instance(var)
 	if fs.access(conf_file) then
 		for line in io.lines(conf_file) do
 			local filter
-			if line:find("kwall") or line:find("passwall") then filter = true end
-			if line:find("ubus") then filter = true end
-			if line:find("dhcp") then filter = true end
+			if line:find("kwall", 1, true) or line:find("passwall", 1, true) then filter = true end
+			if line:find("^enable%-ubus") or line:find("^ubus%-priv") then filter = true end
+			if line:find("^dhcp%-") then filter = true end
 			if line:find("server=") == 1 then filter = true end
 			if line:find("port=") == 1 then filter = true end
 			if line:find("min%-cache%-ttl") == 1 then filter = true end
@@ -224,12 +224,6 @@ function add_rule(var)
 								tinsert(conf_lines, string.format("cname=%s,%s", d, e.cname_target))
 							end
 						end
-					elseif e.kind == "cname" and e.cname_target and e.cname_target ~= "" then
-						for _, d in ipairs(e.exact or {}) do
-							if d ~= e.cname_target then
-								tinsert(conf_lines, string.format("cname=%s,%s", d, e.cname_target))
-							end
-						end
 					elseif e.kind == "rcode" then
 						for _, d in ipairs(all_d) do
 							tinsert(conf_lines, string.format("address=/%s/", d))
@@ -242,10 +236,17 @@ function add_rule(var)
 					end
 				end
 			end
+			local srv_count = 0
 			for s in string.gmatch(upstream_dns, '[^' .. "," .. ']+') do
-				tinsert(conf_lines, string.format("server=%s", s))
+				s = api.trim(s)
+				if s ~= "" then
+					srv_count = srv_count + 1
+					tinsert(conf_lines, string.format("server=%s", s))
+				end
 			end
-			tinsert(conf_lines, "all-servers")
+			if srv_count > 1 then
+				tinsert(conf_lines, "all-servers")
+			end
 			tinsert(conf_lines, "no-poll")
 			tinsert(conf_lines, "no-resolv")
 			if FLAG == "default" then

@@ -495,8 +495,8 @@ function agg_make(tbl, kind, key, name, now) {
 			// the process, so without this an operator polling status sees
 			// `devices: 384` and no sign that anything is being dropped -- the
 			// table looks healthy precisely when it has stopped accepting the
-			// device the user is looking for.  A security panel on 2026-08-25
-			// converged on this table being fillable by a LAN attacker
+			// device the user is looking for.  A security review on 2026-08-25
+			// found that a LAN attacker can fill this table
 			// (confirmed: six spoofed MACs produced six aggregates on
 			// hardware).  Evicting live data is already refused above, which is
 			// the right call; what was missing was any way to SEE the refusal.
@@ -878,8 +878,8 @@ function flow_drop(digest) {
 // destination is this router's WAN address; for router-originated traffic the
 // two are the same address:
 //
-//   src=192.168.1.50  dst=P ... src=P dst=192.168.72.10   <- client, NAT-ed
-//   src=192.168.72.10 dst=Q ... src=Q dst=192.168.72.10   <- router's own
+//   src=192.168.1.50  dst=P ... src=P dst=192.168.0.10   <- client, NAT-ed
+//   src=192.168.0.10 dst=Q ... src=Q dst=192.168.0.10   <- router's own
 //
 // Reading a snapshot is not free, so it is reused for CT_TTL_MS: a burst of new
 // flows shares one read, and an idle router never reads at all, because loading
@@ -970,7 +970,7 @@ function ct_nat_twin(f, now, fr) {
 	// on nothing afterwards: a `flow_stats` payload carries byte counters
 	// only. (This comment once said it carried addresses too. It does not, on
 	// 4.4.7 or 5.x, so the addresses now come from the record as well.) This key was built straight off the event, so every call
-	// made from an update produced "...|93.184.216.34|192.168.72.10||" with two
+	// made from an update produced "...|93.184.216.34|192.168.0.10||" with two
 	// empty fields, matched nothing, and returned null.
 	//
 	// Nothing detected that. reshadow() treats null as grounds to discard, so
