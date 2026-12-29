@@ -1104,11 +1104,29 @@ body[data-theme='dark'] .usque-app {
 /* 卡片底部操作条 */
 .usque-card-foot {
 	display: flex;
-	justify-content: flex-end;
-	gap: 10px;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
 	margin-top: 14px;
 	padding-top: 12px;
 	border-top: 1px solid var(--uq-hairline);
+}
+
+.usque-foot-msg {
+	margin: 0;
+	flex: 1 1 200px;
+}
+
+.usque-foot-msg.is-error {
+	color: var(--uq-red);
+}
+
+.usque-foot-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-left: auto;
 }
 
 /* 检测卡底部：一句话结论 + 按钮 */
@@ -1140,4 +1158,23 @@ body[data-theme='dark'] .usque-app {
 	font-family: var(--uq-mono);
 	font-size: 11px;
 	color: var(--uq-muted);
+}
+
+.usque-app [hidden] {
+	display: none !important;
+}
+
+.usque-job-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.usque-job-head .usque-hint {
+	margin: 0;
+}
+
+.usque-job-head .usque-button-link {
+	padding: 2px 8px;
 }

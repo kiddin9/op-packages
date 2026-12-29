@@ -5,12 +5,10 @@
 'require ui';
 'require fs';
 'require ota-uniwrt as ota';
+'require slow-uniwrt as slow';
 
 var callBoard = rpc.declare({ object: 'system', method: 'board' });
 var callInfo  = rpc.declare({ object: 'system', method: 'info' });
-var callIfDump = rpc.declare({ object: 'network.interface', method: 'dump', expect: { 'interface': [] } });
-var callWifi  = rpc.declare({ object: 'luci-rpc', method: 'getWirelessDevices', expect: { '': {} } });
-var callHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 var callAssoc = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ 'device' ], expect: { results: [] } });
 /* usteer (optional): stations of the other access points it peers with */
 var callUsteer = rpc.declare({ object: 'usteer', method: 'get_clients', expect: { '': {} } });
@@ -437,16 +435,20 @@ return view.extend({
 			var apIfs = (self._apIfs || []).slice(), radios = (self._surveyIfs || []).slice();
 			return Promise.all([
 				cached || L.resolveDefault(callInfo(), {}),
-				L.resolveDefault(callIfDump(), []),
-				L.resolveDefault(callWifi(), {}),
-				L.resolveDefault(callHints(), {}),
+				slow.get(),   /* interfaces, Wi-Fi networks and names: only when they can have changed */
 				L.resolveDefault(callNetDevs(), {}),
 				Promise.all(apIfs.map(function(ifn) { return L.resolveDefault(callAssoc(ifn), []); })),
 				L.resolveDefault(callUsteer(), {}),
 				Promise.all(radios.map(function(r) { return L.resolveDefault(callSurvey(r.ifname), []); })),
 				Promise.all((self.sensors || []).map(function(t) { return L.resolveDefault(fs.read(t.path), ''); })),
 				self.connMax ? L.resolveDefault(fs.read('/proc/sys/net/netfilter/nf_conntrack_count'), '') : ''
-			]).then(function(d) {
+			]).then(function(r) {
+				var macs = [];
+				r[3].forEach(function(l) { (Array.isArray(l) ? l : []).forEach(function(s) { if (s && s.mac) macs.push(s.mac); }); });
+				/* a port, a radio or a device changed: show it now, not in five seconds */
+				return slow.seen(r[2], macs) ? slow.get().then(function(n) { r[1] = n; return r; }) : r;
+			}).then(function(r) {
+				var d = [ r[0], r[1].ifaces, r[1].wifi, r[1].hints ].concat(r.slice(2));
 				self.readTemps(d[8]);
 				self.updateConn(d[9]);
 				self.staCount = {};
@@ -473,7 +475,9 @@ return view.extend({
 			(this.motionSetting() !== '0' && (this.cores || 1) >= 2);
 		if (this.fast) poll.add(function() {
 			if (document.hidden || !self._wan) return;
-			return L.resolveDefault(callNetDev(self._wan), null).then(function(st) {
+			/* the header has just asked for the same counters: share its answer */
+			var net = window.__uniwrtNet;
+			return (net && net.dev === self._wan && Date.now() - net.t < 500 ? net.answer : L.resolveDefault(callNetDev(self._wan), null)).then(function(st) {
 				if (!st || !st.statistics) return;
 				var devs = {}; devs[self._wan] = st;
 				self.updateThroughput(devs, self._ifaces);
@@ -498,8 +502,9 @@ return view.extend({
 		}
 
 		/* first interface/wifi/clients/throughput paint */
-		Promise.all([ L.resolveDefault(callIfDump(), []), L.resolveDefault(callWifi(), {}), L.resolveDefault(callHints(), {}), L.resolveDefault(callNetDevs(), {}) ])
-			.then(function(d) {
+		Promise.all([ slow.get(), L.resolveDefault(callNetDevs(), {}) ])
+			.then(function(r) {
+				var d = [ r[0].ifaces, r[0].wifi, r[0].hints, r[1] ];
 				self._ifaces = d[0]; self.updateIfaces(d[0]); self.updateWifi(d[1]); self.updateClients(d[2], d[3], d[0], d[1]); self.updateThroughput(d[3], d[0]);
 				var old = sget('snap') || {};
 				sset('snap', Object.assign(old, { ifaces: d[0], wifi: d[1], hints: d[2], wan: self._wan, wanName: self._wanName }));

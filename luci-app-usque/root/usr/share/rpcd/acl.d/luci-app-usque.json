@@ -36,6 +36,9 @@
 				],
 				"/usr/share/usque/pkg-info.sh refresh": [
 					"exec"
+				],
+				"/usr/share/usque/pkg-info.sh refresh-bg": [
+					"exec"
 				]
 			},
 			"uci": [

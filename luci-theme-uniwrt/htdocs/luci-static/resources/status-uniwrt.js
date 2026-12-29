@@ -45,7 +45,7 @@ function tween(el, to, fmt, ms) {
 
 return baseclass.extend({
 	prevStats: null, prevTime: null,
-	netDevice: null, netLabel: null, netChecked: false, linkSpeed: null,
+	netDevice: null, netLabel: null, netChecked: false,
 	numCores: 1,
 
 	__init__: function() {
@@ -214,6 +214,15 @@ return baseclass.extend({
 
 		if (!this.netChecked) {
 			this.netChecked = true;
+			/* which port leads to the internet: found once, then remembered for ten
+			   minutes, so a new page asks for its counters and nothing else */
+			var up = null;
+			try { up = JSON.parse(sessionStorage.getItem('uniwrt-uplink') || 'null'); } catch (e) {}
+			if (up && up.dev && Date.now() >= up.t && Date.now() - up.t < 600000) {
+				this.netDevice = up.dev; this.netLabel = up.label; this.netKept = true;
+				this.showNet();
+				return this.pollNet();
+			}
 			L.resolveDefault(callInterfaceDump(), []).then(function(ifaces) {
 				var find = function(test) { for (var i = 0; i < ifaces.length; i++) if (test(ifaces[i])) return ifaces[i]; };
 				/* 'wan' / 'wan6' by name; otherwise whatever holds the default
@@ -251,24 +260,37 @@ return baseclass.extend({
 			if (!self.netDevice) return;
 
 			L.resolveDefault(callDeviceStatus(self.netDevice), {}).then(function(phys) {
-				if (phys && phys.speed) {
-					var m = String(phys.speed).match(/^(\d+)/);
-					if (m) self.linkSpeed = parseInt(m[1], 10);
-				}
 				if (phys && phys.devtype === 'dsa' && phys['hw-tc-offload'] && phys.conduit) {
 					self.netLabel = self.netDevice;
 					self.netDevice = phys.conduit;
 				}
-				self.netEl = self.chip('net', _('Throughput'));
-				self.box.insertBefore(self.netEl, self.uptimeEl);
+				try { sessionStorage.setItem('uniwrt-uplink', JSON.stringify({ t: Date.now(), dev: self.netDevice, label: self.netLabel })); } catch (e) {}
+				self.showNet();
 				self.pollNet();
 			});
 		});
 	},
 
+	showNet: function() {
+		if (this.netEl) return;
+		this.netEl = this.chip('net', _('Throughput'));
+		this.box.insertBefore(this.netEl, this.uptimeEl);
+	},
+
 	pollNet: function() {
-		var self = this;
-		L.resolveDefault(callDeviceStatus(this.netDevice), {}).then(function(dev) { self.updateNet(dev); });
+		var self = this, answer = L.resolveDefault(callDeviceStatus(this.netDevice), {});
+		/* the Overview draws the same counters */
+		window.__uniwrtNet = { dev: this.netDevice, t: Date.now(), answer: answer };
+		answer.then(function(dev) {
+			/* the remembered port is gone: look for it again */
+			if (self.netKept && !(dev && dev.statistics)) {
+				try { sessionStorage.removeItem('uniwrt-uplink'); } catch (e) {}
+				self.netDevice = null; self.netLabel = null; self.netKept = self.netChecked = false;
+				self.prevStats = self.prevTime = null;
+				return;
+			}
+			self.updateNet(dev);
+		});
 	},
 
 	/* first line of /proc/stat: cpu user nice system idle iowait irq softirq steal ... */

@@ -55,6 +55,10 @@ import { open, readfile, writefile, popen, lsdir, stat, mkdir, unlink, rename, c
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
+// seconds this router runs. Not the time of day: most routers have no clock and jump by hours when they
+// get the time from the Internet, and nothing here should think that hours have passed
+function uptime() { return clock(true)[0]; }
+
 const PROTO = 1, API = 7, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
 const DIR = '/tmp/unisense', NAMES = DIR + '/names.json', BANS = DIR + '/bans.json';
 const UNDO = '/tmp/unisense-undo';           // not in DIR: disconnecting must not take the way back away
@@ -282,12 +286,12 @@ function heat() {
 // room for settings and packages: [ all, free ] in bytes. It hardly changes, so it is asked every ten minutes
 let flash, flash_at = 0;
 function room() {
-	if (flash && time() - flash_at < 600) return flash;
+	if (flash && uptime() - flash_at < 600) return flash;
 	let p = popen('df -k /overlay 2>/dev/null || df -k / 2>/dev/null', 'r'), l = split(trim(p?.read('all') ?? ''), /[[:space:]]+/);
 	p?.close();
 	// …, blocks, used, available, percent, where
 	let n = length(l), all = +(l[n - 5] ?? 0), free = +(l[n - 3] ?? 0);
-	flash_at = time();
+	flash_at = uptime();
 	return flash = all > 0 && free >= 0 ? [ all * 1024, free * 1024 ] : null;
 }
 
@@ -319,14 +323,14 @@ function lights() {
 
 function status(req) {
 	if (!allowed(req)) return { v: PROTO, error: 'not-paired' };
-	seen = time();
+	seen = uptime();
 	let u = bus();
 	if (!u) return { v: PROTO, error: 'no-ubus' };
 	let b = u.call('system', 'board') ?? {}, i = u.call('system', 'info') ?? {}, at = address(u);
 	let radios = [], stations = [];
 	for (let obj in sort(u.list() ?? [])) {
 		if (substr(obj, 0, 8) != 'hostapd.') continue;
-		if (time() - seen > 3) break;     // hostapd hangs: rpcd (all of LuCI) waits for us
+		if (uptime() - seen > 3) break;     // hostapd hangs: rpcd (all of LuCI) waits for us
 		let s = u.call(obj, 'get_status'), dev = substr(obj, 8);
 		if (!s?.ssid) continue;
 		let c = u.call(obj, 'get_clients')?.clients ?? {}, n = 0;
@@ -368,7 +372,7 @@ function names(req) {
 		if (++n >= MAX_NAMES) break;
 	}
 	mkdir(DIR, 0o700);
-	let data = sprintf('%J', { sig: whole('' + sig, /^[0-9a-f]{1,64}$/) ? sig : '', at: time(), names: out });
+	let data = sprintf('%J', { sig: whole('' + sig, /^[0-9a-f]{1,64}$/) ? sig : '', at: uptime(), names: out });
 	if (writefile(NAMES + '.new', data) == null || !chmod(NAMES + '.new', 0o600) || !rename(NAMES + '.new', NAMES))
 		return { v: PROTO, error: 'no-space' };
 	return { v: PROTO, ok: true, kept: n };
@@ -376,13 +380,13 @@ function names(req) {
 
 function info() {
 	let paired = !!login(), w = web();
-	return { v: PROTO, paired, manage: paired && manages(), seen: paired && seen ? max(0, time() - seen) : -1,
+	return { v: PROTO, paired, manage: paired && manages(), seen: paired && seen ? max(0, uptime() - seen) : -1,
 	         tls: w.scheme == 'https', error: w.error ?? '' };
 }
 
 function known() {
 	let paired = !!login(), d = paired ? known_names() : {};
-	return { paired, age: d.at ? max(0, time() - d.at) : -1, names: d.names ?? {} };
+	return { paired, age: d.at ? max(0, uptime() - d.at) : -1, names: d.names ?? {} };
 }
 
 function pair(req) {
@@ -497,7 +501,7 @@ function lans() {
 function pending() {
 	for (let f in lsdir(UNDO) ?? []) {
 		let m = whole(f, /^wireless\.([0-9a-f]{16})$/);
-		if (m) return { token: m[1], left: max(0, +(readfile(UNDO + '/until', 16) ?? 0) - time()) };
+		if (m) return { token: m[1], left: min(UNDO_MAX, max(0, +(readfile(UNDO + '/until', 16) ?? 0) - uptime())) };
 	}
 	return null;
 }
@@ -659,7 +663,7 @@ function wifi_set(req) {
 	// the way back first, then the change
 	let copy = UNDO + '/wireless.' + token, before = readfile(WIRELESS);
 	if (!length(before) || writefile(copy + '.new', before) != length(before) || !chmod(copy + '.new', 0o600) || !rename(copy + '.new', copy) ||
-	    !keep_for_boot(before) || writefile(UNDO + '/until', time() + secs) == null || !detached(restore(token, secs))) {
+	    !keep_for_boot(before) || writefile(UNDO + '/until', uptime() + secs) == null || !detached(restore(token, secs))) {
 		unlink(copy + '.new');
 		unlink(copy);
 		unlink(BOOT_COPY + '.new');
@@ -741,7 +745,7 @@ function bans() {
 // are lifted. "secs" stays under half an hour: hostapd counts in microseconds, in 32 bits
 function block(req) {
 	if (!may_manage(req)) return DENIED;
-	let secs = req.args?.secs, want = {}, mine = own_macs(), had = bans(), start = time(), n = 0, late = false;
+	let secs = req.args?.secs, want = {}, mine = own_macs(), had = bans(), start = uptime(), n = 0, late = false;
 	if (type(req.args?.macs) != 'array' || type(secs) != 'int') return { v: PROTO, error: 'bad' };
 	secs = min(max(secs, 60), 1800);
 	for (let m in slice(req.args.macs, 0, 256)) {
@@ -751,7 +755,7 @@ function block(req) {
 	let u = bus();
 	if (!u) return { v: PROTO, error: 'no-ubus' };
 	for (let obj in access_points(u)) {
-		if (time() - start > 3) { late = true; break; }
+		if (uptime() - start > 3) { late = true; break; }
 		let now = u.call(obj, 'list_bans')?.clients ?? [];
 		if (length(had)) for (let m in now) {
 			m = device_mac(m);
@@ -788,7 +792,7 @@ function kick(req) {
 const REPORT = /^([0-9a-f]{2}){13,128}$/;
 function roam(req) {
 	if (!may_manage(req)) return DENIED;
-	let a = req.args ?? {}, what = a.what, lists = a.lists ?? {}, u = bus(), n = 0, v = 0, own = [], start = time();
+	let a = req.args ?? {}, what = a.what, lists = a.lists ?? {}, u = bus(), n = 0, v = 0, own = [], start = uptime();
 	let done = (r) => { u?.disconnect(); return { v: PROTO, ...r }; };
 	if (index([ 'own', 'set', 'off' ], what) < 0 || type(lists) != 'object' || length(lists) > 32) return done({ error: 'bad' });
 	// these look after it themselves, and would take turns with UniSense in overwriting the list
@@ -798,7 +802,7 @@ function roam(req) {
 			if (type(list) != 'array' || length(list) > 32 || filter(list, (x) => type(x) != 'array' || length(x) != 2 || !device_mac(x[0]) || type(x[1]) != 'string' || !whole(x[1], REPORT) ||
 			    substr(x[1], 0, 12) != replace(mac_of(x[0]), /:/g, ''))[0]) return done({ error: 'bad' });
 	for (let obj in access_points(u)) {
-		if (time() - start > 3) break;                // hostapd hangs: all of LuCI waits for this. UniSense asks again
+		if (uptime() - start > 3) break;                // hostapd hangs: all of LuCI waits for this. UniSense asks again
 		let dev = substr(obj, 8), more = !!u.list(obj)?.[0]?.bss_transition_request;
 		if (what == 'own') {
 			let r = u.call(obj, 'rrm_nr_get_own')?.value, m = device_mac(r?.[0]), hexa = lc(r?.[2] ?? '');
@@ -894,7 +898,7 @@ function unpair() {
 
 // ---------------------------------------------------------------- for a Dev Logs report
 // what was asked, how long it took and what went wrong: counted in memory, never names or settings
-let calls = {}, last = [], started = time();
+let calls = {}, last = [], started = uptime();
 function now_ms() { let c = clock(true); return c[0] * 1000 + c[1] / 1000000; }
 function counted(name, fn, note) {
 	return (req) => {
@@ -903,8 +907,8 @@ function counted(name, fn, note) {
 		if (length(bad)) c.errors++;
 		if (note || length(bad)) {
 			let e = last[-1];
-			if (e && e[1] == name && e[2] == bad) { e[0] = time(); e[3]++; }      // the same again: one line
-			else push(last, [ time(), name, bad, 1 ]);
+			if (e && e[1] == name && e[2] == bad) { e[0] = uptime(); e[3]++; }      // the same again: one line
+			else push(last, [ uptime(), name, bad, 1 ]);
 			if (length(last) > 30) last = slice(last, -30);
 		}
 		return r;
@@ -915,7 +919,7 @@ function counted(name, fn, note) {
 function diag() {
 	let u = bus(), g = guest_state(u), w = web(), d = known_names(), p = pending(), paired = !!login();
 	u?.disconnect();
-	return { paired, manage: paired && manages(), seen: paired && seen ? max(0, time() - seen) : -1, web: w.error ?? w.scheme,
+	return { paired, manage: paired && manages(), seen: paired && seen ? max(0, uptime() - seen) : -1, web: w.error ?? w.scheme,
 	         pending: p ? p.left : -1, undone: !!stat(UNDO + '/undone'), at_boot: !!stat(BOOT), blocked: length(bans()), names: length(d.names ?? {}),
 	         guest: g ? { error: g.error, devices: length(g.leases), rate: g.rate } : null, home: home_state(), sys: { temp: heat(), flash: room(), ports: ports() }, calls, last, since: started };
 }

@@ -399,8 +399,8 @@ msgstr "还没有从本页执行过升级。"
 msgid "Upgrade running. This page refreshes while it works."
 msgstr "升级进行中，页面会自动刷新。"
 
-msgid "The last upgrade failed. The log above shows why."
-msgstr "上次升级失败，原因见上方日志。"
+msgid "The last upgrade failed. The log below shows why."
+msgstr "上次升级失败，原因见下方日志。"
 
 msgid "The last upgrade finished."
 msgstr "上次升级已完成。"
@@ -512,3 +512,9 @@ msgstr "已是最新版本。"
 
 msgid "Package lists refreshed. No release found in the configured source."
 msgstr "已刷新软件源索引，当前源里还没有发布版本。"
+
+msgid "Hide log"
+msgstr "收起日志"
+
+msgid "Refreshing package lists…"
+msgstr "正在刷新软件源索引…"

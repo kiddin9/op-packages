@@ -7,9 +7,9 @@
 
 var FEED_SETUP = 'wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh';
 
-function readInfo(refresh) {
+function readInfo(mode) {
 	return fs
-		.exec('/usr/share/usque/pkg-info.sh', refresh ? ['refresh'] : [])
+		.exec('/usr/share/usque/pkg-info.sh', mode ? [mode] : [])
 		.then(shared.readJSON)
 		.catch(function () {
 			return { unavailable: true, packages: [] };
@@ -25,6 +25,10 @@ function readJob() {
 		});
 }
 
+function isFailedState(state) {
+	return !!(state && (state.indexOf('failed') === 0 || state === 'interrupted'));
+}
+
 return view.extend({
 	load: function () {
 		return Promise.all([shared.readStatus(), readInfo(), readJob()]);
@@ -37,10 +41,30 @@ return view.extend({
 		self.job = data[2];
 		self.busy = false;
 		self.checking = false;
+		self.wasRunning = !!(self.job && self.job.running);
+		self.dismissedFailed = false;
+		self.bgRefreshTimer = null;
 
 		self.table = E('div', { class: 'usque-pkg-table' });
+		self.footMsg = E('p', { class: 'usque-hint usque-foot-msg', role: 'status' });
 		self.jobBox = E('pre', { class: 'usque-log' });
 		self.jobState = E('p', { class: 'usque-hint' });
+		self.logToggle = E(
+			'button',
+			{
+				type: 'button',
+				class: 'usque-button usque-button-link',
+				click: function () {
+					self.dismissedFailed = true;
+					paintJob();
+				}
+			},
+			_('Hide log')
+		);
+		self.jobCard = E('section', { class: 'usque-card' }, [
+			E('div', { class: 'usque-job-head' }, [self.jobState, self.logToggle]),
+			self.jobBox
+		]);
 		self.feedHint = E('div', { class: 'usque-note' });
 
 		function isUpgradable(pkg) {
@@ -52,6 +76,11 @@ return view.extend({
 			return (info.packages || []).filter(isUpgradable);
 		}
 
+		function setFootMsg(text, isError) {
+			self.footMsg.textContent = text || '';
+			self.footMsg.classList.toggle('is-error', !!isError);
+		}
+
 		self.checkButton = E(
 			'button',
 			{
@@ -61,19 +90,20 @@ return view.extend({
 					if (self.checking || self.busy || self.job.running) return Promise.resolve();
 					self.checking = true;
 					button.classList.add('is-busy');
+					setFootMsg(_('Refreshing package lists…'));
 					paintButtons();
-					return readInfo(true)
+					return readInfo('refresh')
 						.then(function (info) {
 							self.info = info;
 							paintInfo();
 							if (info.unavailable || info.refresh_failed) {
-								shared.notify(_('Could not refresh package lists.'), true);
+								setFootMsg(_('Could not refresh package lists.'), true);
 							} else if (updatable(info).length > 0) {
-								shared.notify(_('Updates are available.'));
+								setFootMsg(_('Updates are available.'));
 							} else if ((info.packages || []).some(function (pkg) { return !!pkg.latest; })) {
-								shared.notify(_('Packages are up to date.'));
+								setFootMsg(_('Packages are up to date.'));
 							} else {
-								shared.notify(_('Package lists refreshed. No release found in the configured source.'));
+								setFootMsg(_('Package lists refreshed. No release found in the configured source.'));
 							}
 						})
 						.finally(function () {
@@ -95,12 +125,13 @@ return view.extend({
 					if (self.busy || self.checking) return Promise.resolve();
 					self.busy = true;
 					button.classList.add('is-busy');
+					setFootMsg('');
 					paintButtons();
 					return fs
 						.exec('/usr/share/usque/pkg-update.sh', ['start'])
 						.then(function (result) {
 							if (!result || result.code !== 0) {
-								shared.notify(
+								setFootMsg(
 									result && (result.stdout || '').indexOf('busy') === 0
 										? _('An upgrade is already running.')
 										: _('The upgrade could not be started.'),
@@ -108,6 +139,7 @@ return view.extend({
 								);
 								return;
 							}
+							self.dismissedFailed = false;
 							return self.refreshJob();
 						})
 						.finally(function () {
@@ -150,7 +182,9 @@ return view.extend({
 							var state = !pkg.installed
 								? _('Not installed')
 								: !pkg.latest
-									? _('Not in repository')
+									? info.index_state === 'running'
+										? _('Refreshing package lists…')
+										: _('Not in repository')
 									: isUpgradable(pkg)
 										? _('Update available')
 										: _('Up to date');
@@ -180,7 +214,7 @@ return view.extend({
 						E('code', { class: 'usque-code' }, FEED_SETUP)
 					])
 				);
-			} else if ((info.packages || []).every(function (pkg) { return !pkg.latest; })) {
+			} else if (info.index_state !== 'running' && (info.packages || []).every(function (pkg) { return !pkg.latest; })) {
 				self.feedHint.appendChild(
 					E('p', {}, _('The source is configured but has no release of these packages yet.'))
 				);
@@ -189,16 +223,61 @@ return view.extend({
 
 		function paintJob() {
 			var job = self.job || {};
-			self.jobBox.textContent = (job.log || []).length
-				? job.log.join('\n')
+			var running = !!job.running;
+			var failed = isFailedState(job.state);
+			var lines = job.log || [];
+
+			if (running && !self.wasRunning) {
+				self.dismissedFailed = false;
+			} else if (!running && self.wasRunning && job.state === 'done') {
+				setFootMsg(_('The last upgrade finished.'));
+			}
+			self.wasRunning = running;
+
+			// 仅在升级进行中或上次升级失败时展示日志卡；升级完毕自动收起保持页面简洁
+			var showCard = running || (failed && !self.dismissedFailed);
+			self.jobCard.hidden = !showCard;
+			self.jobBox.textContent = lines.length
+				? lines.join('\n')
 				: _('Nothing has been upgraded from this page yet.');
-			self.jobState.textContent = job.running
+			self.jobState.textContent = running
 				? _('Upgrade running. This page refreshes while it works.')
-				: job.state && job.state.indexOf('failed') === 0
-					? _('The last upgrade failed. The log above shows why.')
-					: job.state === 'done'
-						? _('The last upgrade finished.')
-						: '';
+				: failed
+					? _('The last upgrade failed. The log below shows why.')
+					: '';
+			self.logToggle.hidden = running || !failed;
+		}
+
+		function pollBgIndex(tries) {
+			if (self.bgRefreshTimer) {
+				window.clearTimeout(self.bgRefreshTimer);
+				self.bgRefreshTimer = null;
+			}
+			if (tries <= 0 || self.checking || self.job.running) return;
+			self.bgRefreshTimer = window.setTimeout(function () {
+				self.bgRefreshTimer = null;
+				if (self.checking || self.job.running) return;
+				readInfo().then(function (info) {
+					self.info = info;
+					paintInfo();
+					if (info.index_state === 'running') {
+						pollBgIndex(tries - 1);
+					}
+				});
+			}, 2000);
+		}
+
+		function triggerAutoRefresh() {
+			if (!self.info || !self.info.feed || self.job.running) return;
+			readInfo('refresh-bg').then(function (res) {
+				if (res && res.started) {
+					self.info.index_state = 'running';
+					paintInfo();
+					pollBgIndex(25);
+				} else if (self.info.index_state === 'running') {
+					pollBgIndex(25);
+				}
+			});
 		}
 
 		self.refreshJob = function () {
@@ -217,13 +296,17 @@ return view.extend({
 			E('section', { class: 'usque-card' }, [
 				self.table,
 				self.feedHint,
-				E('div', { class: 'usque-card-foot' }, [self.checkButton, self.upgradeButton])
+				E('div', { class: 'usque-card-foot' }, [
+					self.footMsg,
+					E('div', { class: 'usque-foot-actions' }, [self.checkButton, self.upgradeButton])
+				])
 			]),
-			E('section', { class: 'usque-card' }, [self.jobState, self.jobBox])
+			self.jobCard
 		]);
 
 		paintInfo();
 		paintJob();
+		triggerAutoRefresh();
 		poll.add(function () {
 			return self.refreshJob();
 		}, 5);

@@ -4,6 +4,7 @@
 'require poll';
 'require ui';
 'require uci';
+'require slow-uniwrt as slow';
 
 /*
  * UniWRT Network Map
@@ -31,11 +32,8 @@ document.addEventListener('uniwrt-internet', function(ev) {
 	document.querySelectorAll('.u-nm-live').forEach(function(el) { el.setAttribute('data-state', ev.detail.ok ? 'up' : 'down'); });
 });
 
-var callHints   = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
-var callWifi    = rpc.declare({ object: 'luci-rpc', method: 'getWirelessDevices', expect: { '': {} } });
 var callNetDevs = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 var callBoard   = rpc.declare({ object: 'luci-rpc', method: 'getBoardJSON', expect: { '': {} } });
-var callIfDump  = rpc.declare({ object: 'network.interface', method: 'dump', expect: { 'interface': [] } });
 var callAssoc   = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ 'device' ], expect: { results: [] } });
 var callUfp     = rpc.declare({ object: 'fingerprint', method: 'fingerprint', expect: { '': {} } });
 var callKnown   = rpc.declare({ object: 'unisense.ap', method: 'known', expect: { '': {} } });
@@ -239,10 +237,8 @@ return view.extend({
 
 	fetch: function() {
 		var self = this, assoc = {}, fdb = {}, calls = [
-			L.resolveDefault(callHints(), {}),
-			L.resolveDefault(callWifi(), {}),
-			L.resolveDefault(callNetDevs(), {}),
-			L.resolveDefault(callIfDump(), [])
+			slow.get(),   /* names, Wi-Fi networks and interfaces: only when they can have changed */
+			L.resolveDefault(callNetDevs(), {})
 		];
 		/* everything below joins the same batched request */
 		/* station lists for the AP interfaces we already know */
@@ -275,6 +271,7 @@ return view.extend({
 		if (self.ap && self.discover && !(self.us.paired && self.noIp === 0) && Date.now() - (self.lastDiscover || 0) > 300000) {
 			self.lastDiscover = Date.now();
 			calls.push(L.resolveDefault(callExec('/usr/libexec/uniwrt-discover'), null));
+			slow.expect(20000);   /* it adds to the names and addresses while it runs */
 		}
 		/* names and addresses from a connected UniSense firewall (unisense-ap):
 		   an access point does not know them itself */
@@ -282,7 +279,7 @@ return view.extend({
 			calls.push(L.resolveDefault(callKnown(), {}).then(function(r) { self.us = r || {}; }));
 		self.tick++;
 		return Promise.all(calls).then(function(r) {
-			return { hints: r[0], wifi: r[1], devs: r[2], ifaces: r[3], assoc: assoc, fdb: fdb, t: Date.now() / 1000 };
+			return { hints: r[0].hints, wifi: r[0].wifi, devs: r[1], ifaces: r[0].ifaces, assoc: assoc, fdb: fdb, t: Date.now() / 1000 };
 		});
 	},
 
@@ -512,7 +509,12 @@ return view.extend({
 				/* first refresh learns the AP interfaces; fetch their stations right away */
 				if (!self.learned) { self.learned = true; if (self.wifiIfs.length === 0) { self.model(d, self.board); return self.fetch(); } }
 				return d;
-			}).then(function(d) { self.lastData = d; self.update(self.model(d, self.board)); });
+			}).then(function(d) {
+				var m = self.model(d, self.board), macs = [];
+				self.lastData = d; self.update(m);
+				m.groups.forEach(function(g) { g.clients.forEach(function(c) { macs.push(c.mac); }); });
+				slow.seen(d.devs, macs);
+			});
 		};
 		refresh();
 		poll.add(refresh, this.interval);

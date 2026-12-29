@@ -62,68 +62,113 @@ function _(key) {
 function getDefaultText(key) {
 	var defaults = {
 		'title': 'Run安装器',
-		'desc': '在路由器上上传并执行脚本或安装包，注意架构务必匹配。',
-		'drop_tip': '拖入文件，或从电脑选择。',
-		'choose_file': '选择 .run 或 .sh 文件',
-		'choose_ipk': '选择 .ipk 包',
-		'choose_apk': '选择 .apk 包',
-		'execute': '执行',
+		'desc': '把文件拖进下面的框里（或点击选择），上传完成后会自动开始执行。',
+		'drop_tip': '拖入文件，或点击从电脑选择',
+		'drop_sub': '支持 .run / .sh / .ipk / .apk，最大 256 MiB · 上传完成后自动执行',
+		'drop_uploading': '正在上传…',
+		'drop_done': '上传完成，准备自动执行',
+		'drop_uploaded_idle': '文件已上传，可重试执行',
+		'execute': '立即执行',
 		'clean_up': '清理',
 		'upload_title': '上传文件',
 		'log_title': '执行日志',
+		'log_empty': '等待执行…',
+		'log_lines': '%s 行',
+		'follow_log': '自动跟随',
+		'clear_log': '清空',
+		'ready': '就绪。拖入文件即可，上传完成后自动执行。',
 		'clean_done': '临时文件与日志已清理。',
-		'only_supported': '仅支持 .run、.sh、.ipk 和 .apk 文件。',
+		'unsupported_fmt': '这个文件的格式（%s）不支持。\n\n只支持以下 4 种文件：\n· .run 和 .sh —— 脚本，上传后直接运行\n· .ipk —— 老版本 OpenWrt（24 及更早）的安装包\n· .apk —— 新版本 OpenWrt（25 系列）的安装包',
+		'unsupported_short': '不支持的文件格式：%s',
+		'no_extension': '无扩展名',
+		'err_short_ipk': '这个 .ipk 包不适用于当前系统',
+		'err_short_apk': '这个 .apk 包不适用于当前系统',
+		'upload_idle_cancelled': '已取消执行。文件已上传，可点「立即执行」重试。',
+		'busy_wait': '当前有任务正在执行，请等待完成后再选择新文件。',
 		'prepare_upload': '准备上传：%s (%s)',
 		'upload_failed': '上传失败。',
 		'uploading': '正在上传 %s：%d%%',
 		'upload_err': '上传请求失败。',
-		'upload_invalid': '上传返回格式无效。',
 		'upload_done': '上传完成：%s (%s)',
 		'starting': '正在启动安装器...',
 		'started': '安装器已启动，PID %d。',
 		'running': '安装器正在运行。',
 		'last_file': '上一次安装包：%s',
-		'err_no_opkg': '您的系统不支持 ipk 包安装，请选择 apk 包。',
-		'err_no_apk': '您的系统不支持 apk 包安装，请选择 ipk 包。',
-		'script_args': '脚本参数（如 -q -h）',
-		'args_hint': '您可以输入脚本参数或留空',
+		'tip_title': '温馨提示',
+		'got_it': '我知道了',
+		'err_no_opkg': '你的路由器是新版本 OpenWrt（25 系列），只能安装 .apk 格式的安装包，这个 .ipk 文件装不上。请到软件作者那里下载对应系统的 .apk 包再试。',
+		'err_no_apk': '你的路由器是 OpenWrt 24 或更早版本，只能安装 .ipk 格式的安装包，这个 .apk 文件装不上。请到软件作者那里下载对应系统的 .ipk 包再试。',
+		'script_args': '脚本参数',
+		'args_hint': '您可以输入脚本参数（如 -q -h），留空直接回车即可执行',
+		'args_note': '参数将以空格分隔传给脚本',
 		'cancel': '取消',
-		'confirm': '确定',
+		'confirm': '执行',
 		'auto_cleaned': '执行完毕，已自动清理临时文件。',
 		'download_run': '下载并执行 .run',
 		'download_url': '请输入 .run 文件的下载地址',
+		'download_note': '仅支持 .run 文件的下载地址，例如 https://example.com/firmware.run',
 		'downloading': '正在下载...',
-		'only_run': '仅支持 .run 文件下载',
-		'no_file': '请先选择sh文件'
+		'only_run': '这个链接看起来不是 .run 文件，请输入以 .run 结尾的下载地址。',
+		'gh_home': 'GitHub 项目主页'
 	};
 	return defaults[key] || null;
 }
 
-function cleanupStaleDialogs() {
-	var allDivs = document.getElementsByTagName('div');
-	for (var i = allDivs.length - 1; i >= 0; i--) {
-		var div = allDivs[i];
-		if (!div || !div.parentNode) continue;
-		var style = window.getComputedStyle ? window.getComputedStyle(div) : div.style;
-		var isFixed = style.position === 'fixed' || (div.style && div.style.position === 'fixed');
-		var hasHighZ = (style.zIndex && parseInt(style.zIndex) >= 9000) || (div.style.zIndex && parseInt(div.style.zIndex) >= 9000);
-		var isOurDialog = div.style && (div.style.zIndex === '9999' || div.style.background && div.style.background.indexOf('rgba(0,0,0,0.5)') !== -1);
-		if (isFixed && (hasHighZ || isOurDialog)) {
-			div.parentNode.removeChild(div);
-		}
-	}
-}
+var PROJECT_URL = 'https://github.com/wukongdaily/luci-app-run';
+
+var CSS = [
+	'.run-page{max-width:960px}',
+	'.run-head{display:flex;align-items:center;gap:10px;margin:0 0 4px}',
+	'.run-head h2{margin:0;font-size:20px}',
+	'.run-ver{font-size:12px;color:var(--muted-color,#8a93a6);border:1px solid var(--border-color-high,#dfe3ec);border-radius:99px;padding:2px 10px;background:var(--container-bg-color,#fff);font-family:ui-monospace,Menlo,Consolas,monospace}',
+	'.run-gh{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;opacity:.7;transition:opacity .15s,background .15s}',
+	'.run-gh:hover{opacity:1;background:rgba(138,147,166,.12)}',
+	'.run-desc{color:var(--muted-color,#8a93a6);margin:0 0 16px}',
+	'.run-card{background:var(--container-bg-color,#fff);border:1px solid var(--border-color-low,#e5e9f0);border-radius:10px;padding:16px 18px;margin-bottom:14px;box-shadow:none}',
+	'.run-card-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--muted-color,#8a93a6);margin:0 0 12px}',
+	'.run-card-title::before{content:"";width:4px;height:14px;border-radius:2px;background:#2563eb}',
+	'.run-dropzone{border:2px dashed var(--border-color-high,#dfe3ec);border-radius:10px;padding:32px 18px;text-align:center;color:var(--muted-color,#8a93a6);cursor:pointer;transition:border-color .15s,background .15s}',
+	'.run-dropzone:hover,.run-dropzone.drag{border-color:#2563eb;background:rgba(37,99,235,.05)}',
+	'.run-dropzone.has-file{border-style:solid;border-color:#16a34a;background:rgba(22,163,74,.05)}',
+	'.run-dz-icon{font-size:30px;line-height:1;display:block;margin-bottom:10px;opacity:.55}',
+	'.run-dz-main{font-size:15px;color:var(--text-color,#333);margin-bottom:5px;font-weight:500}',
+	'.run-dz-sub{font-size:12.5px}',
+	'.run-file-chip{display:inline-flex;align-items:center;gap:8px;background:rgba(22,163,74,.12);color:#16a34a;border-radius:99px;padding:4px 14px;font-size:13px;margin-top:8px}',
+	'.run-file-chip .ext{font-size:11px;opacity:.8}',
+	'.run-progress{height:6px;border-radius:3px;background:var(--border-color-low,#e5e9f0);margin-top:14px;overflow:hidden;display:none}',
+	'.run-progress-fill{height:100%;width:0;background:#2563eb;border-radius:3px;transition:width .15s linear}',
+	'.run-progress-meta{display:none;margin-top:6px;font-size:12px;color:var(--muted-color,#8a93a6);justify-content:space-between}',
+	'.run-btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}',
+	'.run-btn{border-radius:7px;padding:8px 16px;font-size:13.5px;cursor:pointer;border:1px solid var(--border-color-high,#dfe3ec);background:transparent;color:var(--text-color,#333);transition:border-color .12s,color .12s,background .12s;text-transform:none;font-weight:400;box-shadow:none!important;text-shadow:none!important;line-height:1.2;opacity:1!important;white-space:pre-line}',
+	'.run-btn:hover{border-color:#2563eb;color:#2563eb;background:rgba(37,99,235,.05)}',
+	'.run-btn.run-btn-primary{background:#2563eb;border-color:#2563eb;color:#fff}',
+	'.run-btn.run-btn-primary:hover{background:#1d4fd8;color:#fff}',
+	'.run-btn.run-btn-danger{color:#dc2626;border-color:rgba(220,38,38,.35);margin-left:auto}',
+	'.run-btn.run-btn-danger:hover{background:rgba(220,38,38,.06);border-color:#dc2626;color:#dc2626}',
+	'.run-btn:disabled{opacity:.45;cursor:not-allowed}',
+	'.run-status{margin-top:12px;font-size:12.5px;color:var(--muted-color,#8a93a6);display:flex;align-items:center;gap:8px;min-height:18px}',
+	'.run-dot{width:8px;height:8px;border-radius:50%;background:var(--muted-color,#8a93a6);flex:none}',
+	'.run-dot.running{background:#2563eb;animation:runpulse 1.2s ease infinite}',
+	'.run-dot.done{background:#16a34a}',
+	'.run-dot.error{background:#dc2626}',
+	'@keyframes runpulse{50%{opacity:.35}}',
+	'.run-log-tools{margin-left:auto;display:flex;gap:14px;align-items:center;font-weight:400}',
+	'.run-log-tools label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;font-size:12.5px}',
+	'.run-log-count{font-size:12px}',
+	'.run-log-clear{border:1px solid var(--border-color-high,#dfe3ec);background:transparent;border-radius:6px;padding:3px 12px;font-size:12px;cursor:pointer;color:var(--muted-color,#8a93a6);text-transform:none}',
+	'.run-log-clear:hover{color:#2563eb;border-color:#2563eb}',
+	'.run-log{background:#16181d;color:#d5dae2;border-radius:8px;padding:14px 16px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.55;height:360px;min-height:200px;overflow-y:auto;overflow-wrap:break-word;white-space:pre-wrap}',
+	'.run-log .log-empty{color:#7f8794}'
+].join('\n');
+
+/* GitHub octicon mark-github, inline data URI */
+var GH_ICON_URI = 'url("data:image/svg+xml;charset=utf-8,' +
+	encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#8a93a6"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.615-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.44 0 1.77-.015 3.195-.015 3.625 0 .36.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>') + '")';
 
 var uploadStart = rpc.declare({
 	object: 'luci-app-run',
 	method: 'upload_start',
 	params: ['filename', 'size']
-});
-
-var uploadChunk = rpc.declare({
-	object: 'luci-app-run',
-	method: 'upload_chunk',
-	params: ['id', 'data', 'index']
 });
 
 var uploadFinish = rpc.declare({
@@ -180,15 +225,24 @@ function formatBytes(size) {
 	return '%d B'.format(size);
 }
 
-function bufferToBase64(buffer) {
-	var bytes = new Uint8Array(buffer);
-	var parts = [];
-	var chunk = 0x8000;
+function fileExt(name) {
+	var m = name.match(/\.(run|sh|ipk|apk)$/i);
+	return m ? m[0].toLowerCase() : null;
+}
 
-	for (var i = 0; i < bytes.length; i += chunk)
-		parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunk)));
-
-	return btoa(parts.join(''));
+function showTipModal(message) {
+	ui.showModal(_('tip_title'), [
+		E('p', { style: 'margin:4px 0 18px;line-height:1.75;white-space:pre-line' }, [message]),
+		E('div', { class: 'right' }, [
+			E('button', {
+				class: 'cbi-button cbi-button-apply',
+				click: function (ev) {
+					ev.stopPropagation();
+					ui.hideModal();
+				}
+			}, _('got_it'))
+		])
+	]);
 }
 
 return view.extend({
@@ -199,319 +253,346 @@ return view.extend({
 	logOffset: 0,
 	currentUploadId: null,
 	currentFileType: null,
-	appVersion: 'unknown',
+	currentFileName: null,
+	appVersion: '',
 	capabilities: { opkg: 1, apk: 1 },
+	active: false,
+
+	/* log rendering state */
+	logPending: '',
+	logNode: null,
+	logLines: 0,
+
+	/* ui element refs (set in render) */
+	els: null,
 
 	load: function () {
 		var self = this;
-		return loadI18N().then(function () {
-			return getVersion().then(function (res) {
-				if (res && res.version) {
-					self.appVersion = res.version;
-					var storedVersion = localStorage.getItem('luci-app-run-version');
-					if (storedVersion && storedVersion !== self.appVersion) {
-						localStorage.setItem('luci-app-run-version', self.appVersion);
-						window.location.reload(true);
-					} else {
-						localStorage.setItem('luci-app-run-version', self.appVersion);
-					}
+
+		return loadI18N().catch(function () {}).then(function () {
+			return Promise.all([
+				getVersion().catch(function () { return null; }),
+				getCapabilities().catch(function () { return null; }),
+				getStatus().catch(function () { return {}; })
+			]);
+		}).then(function (res) {
+			var ver = res[0], cap = res[1], status = res[2] || {};
+
+			if (ver && ver.version) {
+				self.appVersion = ver.version;
+				var stored = localStorage.getItem('luci-app-run-version');
+				localStorage.setItem('luci-app-run-version', self.appVersion);
+				if (stored && stored !== self.appVersion) {
+					window.location.reload();
+					return status;
 				}
-				return getCapabilities().then(function (cap) {
-					if (cap) {
-						self.capabilities = {
-							opkg: cap.opkg || 0,
-							apk: cap.apk || 0
-						};
-					}
-					return getStatus().catch(function () {
-						return {};
-					});
-				}).catch(function () {
-					return getStatus().catch(function () {
-						return {};
-					});
-				});
-			}).catch(function () {
-				return getCapabilities().then(function (cap) {
-					if (cap) {
-						self.capabilities = {
-							opkg: cap.opkg || 0,
-							apk: cap.apk || 0
-						};
-					}
-					return getStatus().catch(function () {
-						return {};
-					});
-				}).catch(function () {
-					return getStatus().catch(function () {
-						return {};
-					});
-				});
-			});
-		}).catch(function () {
-			return getStatus().catch(function () {
-				return {};
-			});
+			}
+
+			if (cap) {
+				self.capabilities = {
+					opkg: cap.opkg || 0,
+					apk: cap.apk || 0
+				};
+			}
+
+			if (status.running)
+				self.active = true;
+
+			return status;
 		});
 	},
 
 	render: function (status) {
 		var self = this;
 
-		cleanupStaleDialogs();
+		if (!document.getElementById('luci-app-run-style')) {
+			document.head.appendChild(E('style', { id: 'luci-app-run-style', type: 'text/css' }, [CSS]));
+			var ghRule = document.createElement('style');
+			ghRule.id = 'luci-app-run-gh-style';
+			ghRule.textContent = '.run-gh{background:no-repeat center/18px;background-image:' + GH_ICON_URI + '}';
+			document.head.appendChild(ghRule);
+		}
 
-		var fileInput = E('input', {
-			'type': 'file',
-			accept: '.run,.sh,.ipk,.apk,application/x-shellscript,application/octet-stream',
-			style: 'display:none'
-		});
+		var fileInput = E('input', { type: 'file', accept: '.run,.sh,.ipk,.apk', style: 'display:none' });
 
-		var ipkInput = E('input', {
-			'type': 'file',
-			accept: '.ipk',
-			style: 'display:none'
-		});
+		var dzMain = E('div', { class: 'run-dz-main' }, _('drop_tip'));
+		var dzFile = E('div', { class: 'run-dz-file' });
 
-		var apkInput = E('input', {
-			'type': 'file',
-			accept: '.apk',
-			style: 'display:none'
-		});
+		var progress = E('div', { class: 'run-progress' }, [
+			E('div', { class: 'run-progress-fill' })
+		]);
+		var progressFill = progress.firstChild;
+		var progressMeta = E('div', { class: 'run-progress-meta' }, [
+			E('span', {}), E('span', {})
+		]);
 
-		var progress = E('progress', {
-			max: 100,
-			value: 0,
-			style: 'width:100%;display:none'
-		});
+		var stDot = E('span', { class: 'run-dot' });
+		var stText = E('span', {}, _('ready'));
 
-		var state = E('div', { 'class': 'cbi-value-description' }, _('drop_tip'));
+		var log = E('div', { class: 'run-log' }, [
+			E('span', { class: 'log-empty' }, _('log_empty'))
+		]);
+		var logCount = E('span', { class: 'run-log-count' });
+		var follow = E('input', { type: 'checkbox', checked: true });
 
-		var log = E('pre', {
-			id: 'run-log',
-			style: 'min-height:16em;max-height:32em;overflow:auto;background:#111;color:#eee;padding:1em;white-space:pre-wrap',
-		}, ['']);
-
-		var pickButton = E('button', {
-			class: 'cbi-button cbi-button-apply run-btn',
-			style: 'background:#333!important;background-color:#333!important;background-image:none!important;color:#fff!important;border-color:#333!important;box-shadow:none!important;text-shadow:none!important;opacity:1!important',
+		var retryButton = E('button', {
+			class: 'run-btn run-btn-primary',
+			style: 'display:none',
 			click: function (ev) {
 				ev.preventDefault();
-				cleanupStaleDialogs();
+				if (self.currentFileType === '.sh')
+					self.showInputModal(_('script_args'), _('args_hint'), _('args_note'),
+						function (v) { self.startRun(v.trim()); });
+				else
+					self.startRun('');
+			}
+		}, _('execute'));
+
+		var dropzone = E('div', {
+			class: 'run-dropzone',
+			click: function () {
+				if (self.active) {
+					showTipModal(_('busy_wait'));
+					return;
+				}
 				fileInput.value = '';
 				fileInput.click();
-			}
-		}, [_('choose_file')]);
-
-		var ipkButton = E('button', {
-			class: 'cbi-button cbi-button-add run-btn',
-			style: 'margin-left:10px;background:#2E7D32!important;background-color:#2E7D32!important;background-image:none!important;color:#fff!important;border-color:#2E7D32!important;box-shadow:none!important;text-shadow:none!important;opacity:1!important',
-			click: function (ev) {
+			},
+			dragover: function (ev) { ev.preventDefault(); dropzone.classList.add('drag'); },
+			dragleave: function () { dropzone.classList.remove('drag'); },
+			drop: function (ev) {
 				ev.preventDefault();
-				cleanupStaleDialogs();
-				ipkInput.value = '';
-				ipkInput.click();
+				dropzone.classList.remove('drag');
+				if (ev.dataTransfer.files && ev.dataTransfer.files.length)
+					self.handleFile(ev.dataTransfer.files[0]);
 			}
-		}, [_('choose_ipk')]);
+		}, [
+			E('span', { class: 'run-dz-icon' }, '↲'),
+			dzMain,
+			E('div', { class: 'run-dz-sub' }, _('drop_sub')),
+			dzFile,
+			retryButton
+		]);
 
-		var apkButton = E('button', {
-			class: 'cbi-button cbi-button-add run-btn',
-			style: 'margin-left:10px;background:#1565C0!important;background-color:#1565C0!important;background-image:none!important;color:#fff!important;border-color:#1565C0!important;box-shadow:none!important;text-shadow:none!important;opacity:1!important',
-			click: function (ev) {
-				ev.preventDefault();
-				cleanupStaleDialogs();
-				apkInput.value = '';
-				apkInput.click();
-			}
-		}, [_('choose_apk')]);
-
-		var downloadButton = E('button', {
-			class: 'cbi-button cbi-button-action run-btn',
-			style: 'margin-left:10px;background:#E65100!important;background-color:#E65100!important;background-image:none!important;color:#fff!important;border-color:#E65100!important;box-shadow:none!important;text-shadow:none!important;opacity:1!important',
-			click: function (ev) {
-				ev.preventDefault();
-				cleanupStaleDialogs();
-				self.showDownloadDialog(function (url) {
-					if (url !== null) {
-						log.textContent = '';
-						self.startDownload(runButton, state, url.trim());
-					}
-				});
-			}
-		}, [_('download_run')]);
-
-		var runButton = E('button', {
-			class: 'cbi-button cbi-button-action run-btn',
-			disabled: false,
-			style: 'min-width:140px;margin-left:15px;background:#7B1FA2!important;background-color:#7B1FA2!important;background-image:none!important;color:#fff!important;border-color:#7B1FA2!important;box-shadow:none!important;text-shadow:none!important;opacity:1!important;pointer-events:auto!important;cursor:pointer!important',
-			click: function (ev) {
-				ev.preventDefault();
-				ev.stopPropagation();
-
-				cleanupStaleDialogs();
-
-				log.textContent = '';
-
-				if (self.currentFileType === '.sh') {
-					self.showArgsDialog(function (args) {
-						if (args !== null) {
-							self.startRun(runButton, state, args.trim());
-						}
-					});
-				} else {
-					self.startRun(runButton, state, '');
-				}
-				return false;
-			}
-		}, [_('execute')]);
+		fileInput.addEventListener('change', function () {
+			var f = fileInput.files && fileInput.files[0];
+			fileInput.value = '';
+			if (f)
+				self.handleFile(f);
+		});
 
 		var cleanButton = E('button', {
-			class: 'cbi-button cbi-button-reset run-btn',
-			style: 'margin-left:35px;background:#C62828!important;background-color:#C62828!important;background-image:none!important;color:#fff!important;border-color:#C62828!important;box-shadow:none!important;text-shadow:none!important;opacity:1!important',
+			class: 'run-btn run-btn-danger',
 			click: function (ev) {
 				ev.preventDefault();
-				cleanupStaleDialogs();
+
 				cleanup().then(function (res) {
 					if (res && res.error)
 						throw new Error(res.error);
 
-					self.currentUploadId = null;
-					self.currentFileType = null;
-					self.logOffset = 0;
+					self.resetUploadState();
+					self.active = false;
 					self.prevRunning = false;
 					self.autoCleanType = null;
-					log.textContent = '';
+
+					dropzone.classList.remove('has-file');
+					dzFile.textContent = '';
+					dzMain.textContent = _('drop_tip');
+					retryButton.style.display = 'none';
 					progress.style.display = 'none';
-					fileInput.value = '';
-					ipkInput.value = '';
-					apkInput.value = '';
-					state.textContent = _('clean_done');
+					progressFill.style.width = '0%';
+
+					self.clearLogView(log);
+					logCount.textContent = '';
+					stDot.className = 'run-dot done';
+					stText.textContent = _('clean_done');
 				}).catch(function (err) {
+					stDot.className = 'run-dot error';
 					ui.addNotification(null, E('p', [err.message || err]), 'danger');
 				});
 			}
-		}, [_('clean_up')]);
+		}, _('clean_up'));
 
-		var drop = E('div', {
-			class: 'cbi-section',
-			style: 'border:2px dashed var(--border-color-high,#999);padding:2em;text-align:center',
-			dragover: function (ev) {
+		var downloadButton = E('button', {
+			class: 'run-btn',
+			click: function (ev) {
 				ev.preventDefault();
-				drop.style.borderStyle = 'solid';
-			},
-			dragleave: function () {
-				drop.style.borderStyle = 'dashed';
-			},
-			drop: function (ev) {
-				ev.preventDefault();
-				cleanupStaleDialogs();
-				drop.style.borderStyle = 'dashed';
-				if (ev.dataTransfer.files && ev.dataTransfer.files.length)
-					self.uploadFile(ev.dataTransfer.files[0], progress, state, runButton);
+				if (self.active) {
+					showTipModal(_('busy_wait'));
+					return;
+				}
+				self.showInputModal(_('download_run'), _('download_url'), _('download_note'), function (value) {
+					var url = value.trim();
+					var filename = url.split('/').pop().split('?')[0];
+					if (!filename.match(/\.run($|\?)/i)) {
+						showTipModal(_('only_run'));
+						return;
+					}
+					self.clearLogView(log);
+					self.startDownload(url);
+				});
 			}
-		}, [
-			E('h3', [_('upload_title')]),
-			E('p', [state]),
-			E('p', [pickButton, ipkButton, apkButton]),
-			E('p', { style: 'margin-top:10px' }, [downloadButton, runButton, cleanButton]),
-			progress,
-			fileInput,
-			ipkInput,
-			apkInput
-		]);
+		}, _('download_run'));
 
-		fileInput.addEventListener('change', function () {
-			if (fileInput.files && fileInput.files.length) {
-				var selectedFile = fileInput.files[0];
-				fileInput.value = '';
-				self.uploadFile(selectedFile, progress, state, runButton);
-			}
-		});
-
-		ipkInput.addEventListener('change', function () {
-			if (ipkInput.files && ipkInput.files.length) {
-				var selectedFile = ipkInput.files[0];
-				ipkInput.value = '';
-				self.uploadFile(selectedFile, progress, state, runButton);
-			}
-		});
-
-		apkInput.addEventListener('change', function () {
-			if (apkInput.files && apkInput.files.length) {
-				var selectedFile = apkInput.files[0];
-				apkInput.value = '';
-				self.uploadFile(selectedFile, progress, state, runButton);
-			}
-		});
-
-		setTimeout(function () {
-			cleanupStaleDialogs();
-			runButton.disabled = false;
-			runButton.removeAttribute('disabled');
-			runButton.style.pointerEvents = 'auto';
-			runButton.style.cursor = 'pointer';
-		}, 100);
+		self.els = {
+			dropzone: dropzone,
+			dzMain: dzMain,
+			dzFile: dzFile,
+			progress: progress,
+			progressFill: progressFill,
+			progressMeta: progressMeta,
+			stDot: stDot,
+			stText: stText,
+			retryButton: retryButton,
+			log: log,
+			logCount: logCount,
+			follow: follow
+		};
 
 		poll.add(function () {
-			return self.refreshLog(log, state);
+			return self.refreshLog();
 		}, 1);
 
-		this.applyStatus(status, state);
+		this.applyStatus(status);
 
-		return E('div', { class: 'cbi-map' }, [
-			E('h2', [_('title')]),
-			E('div', { class: 'cbi-map-descr', style: 'margin-bottom:15px' }, [_('desc')]),
-			drop,
-			E('div', { class: 'cbi-section' }, [
-				E('h3', [_('log_title')]),
+		return E('div', { class: 'cbi-map run-page' }, [
+			E('div', { class: 'run-head' }, [
+				E('h2', [_('title')]),
+				E('span', { class: 'run-ver' }, self.appVersion ? ('v' + self.appVersion) : ''),
+				E('a', {
+					class: 'run-gh',
+					href: PROJECT_URL,
+					target: '_blank',
+					rel: 'noreferrer noopener',
+					title: _('gh_home')
+				})
+			]),
+			E('div', { class: 'run-desc' }, _('desc')),
+
+			E('div', { class: 'run-card' }, [
+				E('div', { class: 'run-card-title' }, _('upload_title')),
+				dropzone,
+				progress,
+				progressMeta,
+				E('div', { class: 'run-btns' }, [
+					downloadButton,
+					cleanButton
+				]),
+				E('div', { class: 'run-status' }, [stDot, stText]),
+				fileInput
+			]),
+
+			E('div', { class: 'run-card' }, [
+				E('div', { class: 'run-card-title' }, [
+					_('log_title'),
+					E('div', { class: 'run-log-tools' }, [
+						logCount,
+						E('label', {}, [follow, _('follow_log')]),
+						E('button', {
+							class: 'run-log-clear',
+							click: function (ev) {
+								ev.preventDefault();
+								self.clearLogView(log);
+								logCount.textContent = '';
+							}
+						}, _('clear_log'))
+					])
+				]),
 				log
 			])
 		]);
 	},
 
-	applyStatus: function (status, state) {
-		if (!status) return;
+	applyStatus: function (status) {
+		if (!status || !this.els) return;
 
-		if (status.running)
-			state.textContent = _('running');
-		else if (status.file)
-			state.textContent = _('last_file', status.file);
+		if (status.running) {
+			this.els.stDot.className = 'run-dot running';
+			this.els.stText.textContent = _('running');
+		} else if (status.file) {
+			this.els.stText.textContent = _('last_file', status.file);
+		}
 	},
 
-	uploadFile: function (file, progress, state, runButton) {
-		var self = this;
+	resetUploadState: function () {
+		this.currentUploadId = null;
+		this.currentFileType = null;
+		this.currentFileName = null;
+		this.logOffset = 0;
+	},
 
-		if (!file.name.match(/\.(run|sh|ipk|apk)$/i)) {
-			ui.addNotification(null, E('p', [_('only_supported')]), 'danger');
-			return Promise.reject();
+	/* -------- file entry point: validate -> upload -> auto run -------- */
+	handleFile: function (file) {
+		var self = this;
+		var els = this.els;
+
+		if (this.active) {
+			showTipModal(_('busy_wait'));
+			return;
 		}
 
-		self.currentUploadId = null;
-		self.logOffset = 0;
-		self.prevRunning = false;
-		self.autoCleanType = null;
+		var ext = fileExt(file.name);
 
-		var ext = file.name.match(/\.(run|sh|ipk|apk)$/i);
-		self.currentFileType = ext ? ext[0].toLowerCase() : null;
+		/* 1) supported format guard (before wasting any upload bytes) */
+		if (!ext) {
+			var dot = file.name.lastIndexOf('.');
+			var shownExt = dot > -1 ? file.name.substring(dot).toLowerCase() : _('no_extension');
+			els.stDot.className = 'run-dot error';
+			els.stText.textContent = _('unsupported_short', file.name);
+			showTipModal(_('unsupported_fmt', shownExt));
+			return;
+		}
 
-		progress.style.display = '';
-		progress.value = 0;
-		state.textContent = _('prepare_upload', file.name, formatBytes(file.size));
+		/* 2) package format vs system guard */
+		if (ext === '.ipk' && !this.capabilities.opkg) {
+			els.stDot.className = 'run-dot error';
+			els.stText.textContent = _('err_short_ipk');
+			showTipModal(_('err_no_opkg'));
+			return;
+		}
+		if (ext === '.apk' && !this.capabilities.apk) {
+			els.stDot.className = 'run-dot error';
+			els.stText.textContent = _('err_short_apk');
+			showTipModal(_('err_no_apk'));
+			return;
+		}
+
+		this.resetUploadState();
+		this.currentFileType = ext;
+		this.currentFileName = file.name;
+		els.retryButton.style.display = 'none';
+		els.dropzone.classList.remove('has-file');
+		els.dzFile.textContent = '';
+		els.dzMain.textContent = _('drop_uploading');
+		els.progress.style.display = 'block';
+		els.progressFill.style.width = '0%';
+		els.progressMeta.style.display = 'flex';
+		els.progressMeta.children[0].textContent = file.name;
+		els.progressMeta.children[1].textContent = '0%';
+		els.stDot.className = 'run-dot';
+		els.stText.textContent = _('prepare_upload', file.name, formatBytes(file.size));
 
 		return uploadStart(file.name, file.size).then(function (res) {
 			if (res && res.error)
 				throw new Error(res.error);
 
 			self.currentUploadId = res.id;
-			return self.uploadFileFast(res, file, progress, state, runButton);
+			return self.uploadViaCGI(res, file);
 		}).catch(function (err) {
-			progress.style.display = 'none';
-			state.textContent = _('upload_failed');
-			ui.addNotification(null, E('p', [err.message || err]), 'danger');
+			els.progress.style.display = 'none';
+			els.progressMeta.style.display = 'none';
+			els.dzMain.textContent = _('drop_tip');
+			els.stDot.className = 'run-dot error';
+			els.stText.textContent = _('upload_failed');
+			if (err && err.message)
+				ui.addNotification(null, E('p', [err.message]), 'danger');
 		});
 	},
 
-	uploadFileFast: function (session, file, progress, state, runButton) {
+	uploadViaCGI: function (session, file) {
 		var self = this;
+		var els = this.els;
+		var ext = this.currentFileType;
 		var url = '/cgi-bin/luci-app-run-upload?id=' +
 			encodeURIComponent(session.id) + '&token=' + encodeURIComponent(session.token);
 
@@ -522,8 +603,10 @@ return view.extend({
 
 			xhr.upload.onprogress = function (ev) {
 				if (!ev.lengthComputable) return;
-				progress.value = Math.floor(ev.loaded * 100 / ev.total);
-				state.textContent = _('uploading', file.name, progress.value);
+				var pct = Math.floor(ev.loaded * 100 / ev.total);
+				els.progressFill.style.width = pct + '%';
+				els.progressMeta.children[1].textContent = pct + '%';
+				els.stText.textContent = _('uploading', file.name, pct);
 			};
 
 			xhr.onerror = function () {
@@ -531,271 +614,285 @@ return view.extend({
 			};
 
 			xhr.onload = function () {
-				progress.value = 100;
+				els.progressFill.style.width = '100%';
+				els.progressMeta.children[1].textContent = '100%';
 
-				uploadFinish(session.id).then(function () {
-					state.textContent = _('upload_done', file.name, formatBytes(file.size));
-				}).catch(function () {
-					state.textContent = _('upload_done', file.name, formatBytes(file.size));
-				});
+				var done = function () {
+					els.dropzone.classList.add('has-file');
+					els.dzFile.innerHTML = '';
+					els.dzFile.appendChild(E('span', { class: 'run-file-chip' }, [
+						file.name,
+						E('span', { class: 'ext' }, formatBytes(file.size) + ' · ' + ext)
+					]));
+					els.progress.style.display = 'none';
+					els.progressMeta.style.display = 'none';
+					els.stDot.className = 'run-dot done';
+					els.stText.textContent = _('upload_done', file.name, formatBytes(file.size));
 
-				resolve();
+					/* auto-run; .sh gets one (enter-through) args prompt */
+					self.clearLogView(els.log);
+					if (ext === '.sh') {
+						self.showInputModal(_('script_args'), _('args_hint'), _('args_note'),
+							function (v) { self.startRun(v.trim()); },
+							function () { self.showRetry(); });
+					} else {
+						self.startRun('');
+					}
+					resolve();
+				};
+
+				uploadFinish(session.id).then(done).catch(done);
 			};
 
 			xhr.send(file);
 		});
 	},
 
-	startRun: function (runButton, state, args) {
+	showRetry: function () {
+		var els = this.els;
+		els.dzMain.textContent = _('drop_uploaded_idle');
+		els.retryButton.style.display = '';
+		els.stDot.className = 'run-dot';
+		els.stText.textContent = _('upload_idle_cancelled');
+	},
+
+	/* -------- run / download -------- */
+	startRun: function (args) {
 		var self = this;
+		var els = this.els;
 
-		if (!this.currentUploadId) {
-			ui.addNotification(null, E('p', [_('no_file')]), 'danger');
+		if (!this.currentUploadId)
 			return;
-		}
 
-		state.textContent = _('starting');
-		self.autoCleanType = null;
+		this.active = true;
+		this.autoCleanType = null;
+		els.retryButton.style.display = 'none';
+		els.dzMain.textContent = _('drop_uploading');
+		els.stText.textContent = _('starting');
+		els.stDot.className = 'run-dot';
 
 		return runInstaller(this.currentUploadId, args || '').then(function (res) {
 			if (res && res.error) {
-				var errorMsg = res.error;
 				if (res.error === 'ERR_NO_OPKG') {
-					errorMsg = _('err_no_opkg');
+					self.active = false;
+					showTipModal(_('err_no_opkg'));
+					return;
 				} else if (res.error === 'ERR_NO_APK') {
-					errorMsg = _('err_no_apk');
+					self.active = false;
+					showTipModal(_('err_no_apk'));
+					return;
 				}
-				throw new Error(errorMsg);
-			}
-
-			self.logOffset = 0;
-			self.prevRunning = true;
-			if (self.currentFileType === '.sh' || self.currentFileType === '.run') {
-				self.autoCleanType = self.currentFileType;
-			}
-			state.textContent = _('started', res.pid);
-		}).catch(function (err) {
-			ui.addNotification(null, E('p', [err.message || err]), 'danger');
-		});
-	},
-
-	showArgsDialog: function (callback) {
-		var closed = false;
-		function closeDialog(result) {
-			if (closed) return;
-			closed = true;
-			document.removeEventListener('keydown', escHandler);
-			if (dialog.parentNode) {
-				document.body.removeChild(dialog);
-			}
-			callback(result);
-		}
-
-		function escHandler(ev) {
-			if (ev.key === 'Escape' || ev.keyCode === 27) {
-				closeDialog(null);
-			}
-		}
-
-		var dialog = E('div', {
-			style: 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999',
-			click: function (ev) {
-				if (ev.target === dialog) {
-					closeDialog(null);
-				}
-			}
-		}, [
-			E('div', {
-				style: 'background:#fff;border-radius:8px;padding:20px;width:400px;box-shadow:0 4px 20px rgba(0,0,0,0.3)',
-				click: function (ev) { ev.stopPropagation(); }
-			}, [
-				E('input', {
-					type: 'text',
-					placeholder: _('args_hint'),
-					style: 'width:100%;padding:10px;margin-bottom:15px;border:1px solid #ccc;border-radius:4px;box-sizing:border-box;font-size:14px',
-					id: 'run-args-dialog-input',
-					keydown: function (ev) {
-						if (ev.key === 'Enter' || ev.keyCode === 13) {
-							ev.preventDefault();
-							var args = this.value;
-							closeDialog(args);
-						}
-					}
-				}),
-				E('div', {
-					style: 'display:flex;justify-content:flex-end;gap:10px'
-				}, [
-					E('button', {
-						class: 'cbi-button cbi-button-reset',
-						style: 'padding:8px 20px;text-transform:none',
-						click: function () {
-							closeDialog(null);
-						}
-					}, [_('cancel')]),
-					E('button', {
-						class: 'cbi-button cbi-button-action',
-						style: 'padding:8px 20px;text-transform:none',
-						click: function () {
-							var args = document.getElementById('run-args-dialog-input').value;
-							closeDialog(args);
-						}
-					}, [_('confirm')])
-				])
-			])
-		]);
-
-		document.addEventListener('keydown', escHandler);
-		document.body.appendChild(dialog);
-		setTimeout(function () {
-			var input = document.getElementById('run-args-dialog-input');
-			if (input) input.focus();
-		}, 50);
-	},
-
-	showDownloadDialog: function (callback) {
-		var closed = false;
-		function closeDialog(result) {
-			if (closed) return;
-			closed = true;
-			document.removeEventListener('keydown', escHandler);
-			if (dialog.parentNode) {
-				document.body.removeChild(dialog);
-			}
-			callback(result);
-		}
-
-		function escHandler(ev) {
-			if (ev.key === 'Escape' || ev.keyCode === 27) {
-				closeDialog(null);
-			}
-		}
-
-		var dialog = E('div', {
-			style: 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999',
-			click: function (ev) {
-				if (ev.target === dialog) {
-					closeDialog(null);
-				}
-			}
-		}, [
-			E('div', {
-				style: 'background:#fff;border-radius:8px;padding:20px;width:400px;box-shadow:0 4px 20px rgba(0,0,0,0.3)',
-				click: function (ev) { ev.stopPropagation(); }
-			}, [
-				E('input', {
-					type: 'text',
-					placeholder: _('download_url'),
-					style: 'width:100%;padding:10px;margin-bottom:15px;border:1px solid #ccc;border-radius:4px;box-sizing:border-box;font-size:14px',
-					id: 'run-download-url-input',
-					keydown: function (ev) {
-						if (ev.key === 'Enter' || ev.keyCode === 13) {
-							ev.preventDefault();
-							confirmBtn.click();
-						}
-					}
-				}),
-				E('div', {
-					style: 'display:flex;justify-content:flex-end;gap:10px'
-				}, [
-					E('button', {
-						class: 'cbi-button cbi-button-reset',
-						style: 'padding:8px 20px;text-transform:none',
-						click: function () {
-							closeDialog(null);
-						}
-					}, [_('cancel')]),
-					E('button', {
-						class: 'cbi-button cbi-button-action confirm-btn',
-						style: 'padding:8px 20px;text-transform:none',
-						click: function () {
-							var url = document.getElementById('run-download-url-input').value.trim();
-							if (!url) {
-								closeDialog(null);
-								return;
-							}
-
-							var filename = url.split('/').pop().split('?')[0];
-							if (!filename.match(/\.run$/i)) {
-								ui.addNotification(null, E('p', [_('only_run')]), 'danger');
-								return;
-							}
-
-							closeDialog(url);
-						}
-					}, [_('confirm')])
-				])
-			])
-		]);
-
-		var confirmBtn = dialog.querySelector('.confirm-btn');
-
-		document.addEventListener('keydown', escHandler);
-		document.body.appendChild(dialog);
-		setTimeout(function () {
-			var input = document.getElementById('run-download-url-input');
-			if (input) input.focus();
-		}, 50);
-	},
-
-	startDownload: function (runButton, state, url) {
-		var self = this;
-
-		state.textContent = _('downloading');
-		self.prevRunning = false;
-		self.autoCleanType = null;
-
-		return downloadRun(url).then(function (res) {
-			if (res && res.error) {
 				throw new Error(res.error);
 			}
 
 			self.logOffset = 0;
 			self.prevRunning = true;
-			state.textContent = _('started', res.pid);
+			els.dzMain.textContent = _('running');
+			els.stDot.className = 'run-dot running';
+			if (self.currentFileType === '.sh' || self.currentFileType === '.run')
+				self.autoCleanType = self.currentFileType;
+			els.stText.textContent = _('started', res.pid);
 		}).catch(function (err) {
+			self.active = false;
+			self.showRetry();
+			els.stDot.className = 'run-dot error';
 			ui.addNotification(null, E('p', [err.message || err]), 'danger');
 		});
 	},
 
-	refreshLog: function (log, state) {
+	startDownload: function (url) {
 		var self = this;
+		var els = this.els;
+
+		this.active = true;
+		this.prevRunning = false;
+		this.autoCleanType = null;
+		els.stText.textContent = _('downloading');
+		els.stDot.className = 'run-dot';
+
+		return downloadRun(url).then(function (res) {
+			if (res && res.error)
+				throw new Error(res.error);
+
+			self.logOffset = 0;
+			self.prevRunning = true;
+			els.stDot.className = 'run-dot running';
+			els.stText.textContent = _('started', res.pid);
+		}).catch(function (err) {
+			self.active = false;
+			els.stDot.className = 'run-dot error';
+			ui.addNotification(null, E('p', [err.message || err]), 'danger');
+		});
+	},
+
+	/* -------- modal input (args / download url) -------- */
+	showInputModal: function (title, placeholder, note, callback, onCancel) {
+		var input = E('input', {
+			type: 'text',
+			placeholder: placeholder,
+			style: 'width:100%;box-sizing:border-box',
+			keydown: function (ev) {
+				if (ev.key === 'Enter' || ev.keyCode === 13) {
+					ev.preventDefault();
+					okButton.click();
+				}
+			}
+		});
+
+		var okButton = E('button', {
+			class: 'cbi-button cbi-button-apply',
+			click: function (ev) {
+				ev.stopPropagation();
+				ui.hideModal();
+				callback(input.value || '');
+			}
+		}, _('confirm'));
+
+		var children = [input];
+		if (note)
+			children.push(E('div', { class: 'run-dz-sub', style: 'margin-top:8px' }, [note]));
+		children.push(E('div', { class: 'right' }, [
+			E('button', {
+				class: 'cbi-button',
+				click: function (ev) {
+					ev.stopPropagation();
+					ui.hideModal();
+					if (onCancel)
+						onCancel();
+				}
+			}, _('cancel')),
+			okButton
+		]));
+
+		var modal = ui.showModal(title, children);
+
+		if (modal) {
+			var field = modal.querySelector('input[type=text]');
+			if (field)
+				setTimeout(function () { field.focus(); }, 50);
+		}
+	},
+
+	/* -------- log rendering engine --------
+	 * 1) \r terminal semantics: carriage return overwrites current line
+	 *    (curl/wget progress bars no longer produce garbage output)
+	 * 2) incremental text-node append, no full DOM rebuild per poll
+	 * 3) auto-scroll only when user is already pinned to the bottom
+	 */
+	clearLogView: function (log) {
+		log.textContent = '';
+		log.appendChild(E('span', { class: 'log-empty' }, _('log_empty')));
+		this.logPending = '';
+		this.logNode = null;
+		this.logLines = 0;
+	},
+
+	isLogAtBottom: function (log) {
+		return log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+	},
+
+	appendLogData: function (log, logCount, follow, raw) {
+		var out = '';
+		var buf = this.logPending;
+
+		for (var i = 0; i < raw.length; i++) {
+			var c = raw.charAt(i);
+			if (c === '\n') {
+				out += buf + '\n';
+				buf = '';
+			} else if (c === '\r') {
+				buf = '';
+			} else {
+				buf += c;
+			}
+		}
+		this.logPending = buf;
+
+		if (!out)
+			return;
+
+		if (log.firstChild && log.firstChild.classList &&
+				log.firstChild.classList.contains('log-empty'))
+			log.textContent = '';
+
+		var stick = this.isLogAtBottom(log);
+
+		if (!this.logNode) {
+			this.logNode = document.createTextNode(out);
+			log.appendChild(this.logNode);
+		} else {
+			this.logNode.textContent += out;
+		}
+
+		while (this.logNode) {
+			var full = this.logNode.textContent;
+			var idx = full.indexOf('\n');
+			if (idx === -1)
+				break;
+
+			this.logNode.textContent = full.substring(0, idx + 1);
+			this.logLines++;
+
+			var rest = full.substring(idx + 1);
+			if (rest.length === 0) {
+				this.logNode = null;
+			} else {
+				this.logNode = document.createTextNode(rest);
+				log.appendChild(this.logNode);
+			}
+		}
+
+		logCount.textContent = _('log_lines', this.logLines);
+
+		if (follow.checked && stick)
+			log.scrollTop = log.scrollHeight;
+	},
+
+	refreshLog: function () {
+		var self = this;
+		var els = this.els;
+
+		/* idle: no RPC round trip until an installer has been started */
+		if (!this.active || !els)
+			return;
 
 		return readLog(this.logOffset).then(function (res) {
 			if (!res || res.error) return;
 
-			if (res.data) {
-				log.textContent += res.data;
-				log.scrollTop = log.scrollHeight;
-			}
+			if (res.data)
+				self.appendLogData(els.log, els.logCount, els.follow, res.data);
 
 			self.logOffset = res.offset || self.logOffset;
 
 			if (res.running) {
-				state.textContent = _('running');
+				els.stDot.className = 'run-dot running';
+				els.stText.textContent = _('running');
 				self.prevRunning = true;
 			} else if (self.prevRunning) {
-				// Installer just finished
+				/* installer just finished */
 				self.prevRunning = false;
+				self.active = false;
 
-				// Auto-cleanup for .sh and .run files
 				if (self.autoCleanType) {
 					self.autoCleanType = null;
 					var oldUploadId = self.currentUploadId;
-					var oldFileType = self.currentFileType;
+					els.dzMain.textContent = _('drop_tip');
+					els.retryButton.style.display = 'none';
 					cleanup().then(function () {
-						// Only clear state if user hasn't uploaded a new file in the meantime
-						if (self.currentUploadId === oldUploadId) {
-							self.currentUploadId = null;
-							self.currentFileType = null;
-						}
-						if (oldFileType) {
-							state.textContent = _('auto_cleaned');
-						} else {
-							state.textContent = _('clean_done');
-						}
+						if (self.currentUploadId === oldUploadId)
+							self.resetUploadState();
+						els.dzFile.textContent = '';
+						els.dropzone.classList.remove('has-file');
+						els.stDot.className = 'run-dot done';
+						els.stText.textContent = _('auto_cleaned');
 					}).catch(function () {
-						state.textContent = _('clean_done');
+						els.stDot.className = 'run-dot done';
+						els.stText.textContent = _('clean_done');
 					});
+				} else {
+					els.dzMain.textContent = _('drop_tip');
+					els.stDot.className = 'run-dot done';
+					/* ipk/apk finished: keep chip, offer new pick */
 				}
 			}
 		}).catch(function () { });

@@ -111,13 +111,13 @@ function unisense(d) {
 	} else say('smart-home network: none');
 
 	if (length(d.calls)) {
-		say(''); say('[unisense requests]  since %d min: count, average, slowest, refused', int((time() - d.since) / 60));
+		say(''); say('[unisense requests]  since %d min: count, average, slowest, refused', int((clock(true)[0] - d.since) / 60));
 		for (let n in sort(keys(d.calls))) {
 			let c = d.calls[n], avg = int(c.sum / max(1, c.count));
 			say('%s: %d, %d ms, %d ms, %d', word(n), c.count, avg, c.max, c.errors);
 			if (n == 'status' && c.count >= 5 && avg > 500) look('Each question from UniSense takes this router %d ms: LuCI waits that long, too', avg);
 		}
-		for (let e in slice(d.last, -15)) say('  %s ago: %s%s%s', e[0] ? int((time() - e[0]) / 60) + ' min' : '?', word(e[1]), length(e[2]) ? ' refused: ' + word(e[2]) : ' done', e[3] > 1 ? ' x' + e[3] : '');
+		for (let e in slice(d.last, -15)) say('  %s ago: %s%s%s', e[0] ? int((clock(true)[0] - e[0]) / 60) + ' min' : '?', word(e[1]), length(e[2]) ? ' refused: ' + word(e[2]) : ' done', e[3] > 1 ? ' x' + e[3] : '');
 	}
 }
 
