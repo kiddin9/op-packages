@@ -833,6 +833,9 @@ o.write = function(self, section, value)
 end
 o.remove = function() end
 
+o = s:option(DummyValue, "_underlay_bar", "")
+o.template = m:template_path("/global/underlay_bar")
+
 ---- Group 2: Forwarding Ports (Localhost / Client scope & port exemptions live in Advanced Settings -> Forwarding Settings)
 local COMMON_TCP_PORTS = "22,25,53,80,143,443,853,873,5222,8080,8443,9418"
 

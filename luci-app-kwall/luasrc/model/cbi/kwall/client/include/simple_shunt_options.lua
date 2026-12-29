@@ -5,6 +5,7 @@ if not data.node or not data.node[".name"] then
 end
 
 local api = m.api
+local appname = api.appname
 local util = require "luci.util"
 local ok_xml, luci_xml = pcall(require, "luci.xml")
 local pcdata = (ok_xml and luci_xml and luci_xml.pcdata) or util.pcdata

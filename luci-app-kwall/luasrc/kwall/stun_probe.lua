@@ -1014,7 +1014,8 @@ function M.probe_socks5_udp_fast(socks_host, socks_port, opts)
 	if result then
 		return result
 	end
-	return { ok = false, code = "udp_timeout", error = (api and api.i18n and api.i18n.translate("UDP Timeout")) or "UDP Timeout" }
+	local ok_i18n, i18n = pcall(require, "luci.i18n")
+	return { ok = false, code = "udp_timeout", error = (ok_i18n and i18n and i18n.translate and i18n.translate("UDP Timeout")) or "UDP Timeout" }
 end
 
 return M

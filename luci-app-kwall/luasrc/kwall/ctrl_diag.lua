@@ -4274,7 +4274,7 @@ local function google_area_check()
 		region = (region_code ~= "") and region_code or "Global",
 		cn_marked = is_cn_marked,
 		rtt_ms = rtt_ms,
-		via_proxy = (socks_port ~= nil),
+		via_proxy = (socks_server ~= ""),
 		verdict = verdict,
 		warp_supported = warp_sup,
 		warp_active = warp_on,

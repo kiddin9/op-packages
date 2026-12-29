@@ -3152,7 +3152,7 @@ function build_singbox_simple(ctx)
 		if ips.is_private then ip_is_private = true end
 
 		for _, inline_drs in ipairs(doms.rulesets) do
-			local spec = parse_ruleset_spec(base, inline_drs, gh_proxy, false)
+			local spec = parse_ruleset_spec(base, inline_drs, false)
 			local tag, cat = register_ruleset(inline_drs)
 			if tag == "__ip_is_private__" then
 				ip_is_private = true

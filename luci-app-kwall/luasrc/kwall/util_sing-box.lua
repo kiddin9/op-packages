@@ -1,8 +1,12 @@
 module("luci.kwall.util_sing-box", package.seeall)
 local api = require "luci.kwall.api"
+local appname = api.appname
+local uci = api.uci
 local sys = api.sys
 local jsonc = api.jsonc
 local fs = api.fs
+local ok_nixio, _nixio_mod = pcall(require, "nixio")
+local nixio = api.nixio or (ok_nixio and _nixio_mod) or nil
 local CACHE_PATH = api.CACHE_PATH
 local ECH_DNS_TAG = "ech-dns"
 
@@ -5086,9 +5090,9 @@ function gen_config(var)
 		end
 		if (run_in_global or flag == "global" or tostring(flag or ""):find("^acl_"))
 			and os.getenv("KWALL_SKIP_JSON_OVERRIDE") ~= "1"
-			and uci:get(appname, "@global_singbox[0]", "custom_override_enable") == "1" then
-			local raw_patch = api.trim(tostring(uci:get(appname, "@global_singbox[0]", "custom_override_json") or ""))
-			local ov_mode = api.trim(tostring(uci:get(appname, "@global_singbox[0]", "custom_override_mode") or "override"))
+			and api.uci_get_c("@global_singbox[0]", "custom_override_enable") == "1" then
+			local raw_patch = api.trim(tostring(api.uci_get_c("@global_singbox[0]", "custom_override_json") or ""))
+			local ov_mode = api.trim(tostring(api.uci_get_c("@global_singbox[0]", "custom_override_mode") or "override"))
 			if raw_patch ~= "" and raw_patch:sub(1, 1) == "{" then
 				config = apply_protected_singbox_override(config, raw_patch, ov_mode)
 			end

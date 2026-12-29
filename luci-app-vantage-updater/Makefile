@@ -13,8 +13,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vantage-updater
-PKG_VERSION:=1.5.1
-PKG_RELEASE:=8
+PKG_VERSION:=1.5.2
+PKG_RELEASE:=9
 PKG_LICENSE:=GPL-3.0-or-later
 
 LUCI_TITLE:=Vantage updater (in-LuCI upgrades)

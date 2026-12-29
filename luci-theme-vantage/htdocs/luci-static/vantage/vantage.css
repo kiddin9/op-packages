@@ -2446,7 +2446,7 @@ input[type="button"], input[type="reset"], input[type="submit"]) {
 	border-radius: var(--r-sm);
 	font-size: var(--fs-sm);
 }
-.cbi-dropdown[multiple] > ul > li > form { display: none; margin: 0; }
+.cbi-dropdown[multiple] > ul > li > form { display: none; margin: 0; pointer-events: none; }
 .cbi-dropdown[multiple] > ul > li > label { display: inline-flex; align-items: center; gap: .375rem; cursor: inherit; }
 
 .cbi-dropdown > .open, .cbi-dropdown > .more {

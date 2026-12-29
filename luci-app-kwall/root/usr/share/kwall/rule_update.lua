@@ -119,6 +119,7 @@ local BUILTIN_RULE_SOURCES = {
 }
 local asset_location = uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
 asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
+local log = function(...) api.log(...) end
 local tmpfs_asset_dir = "/tmp/etc/kwall_assets/"
 local FLASH_SAFE_RESERVE_BYTES = 1048576
 local backup_path = "/tmp/kwall_bak_v2ray/"
@@ -254,7 +255,7 @@ if arg3 == "cron" then
 	arg2 = nil
 end
 
-local log = function(...)
+log = function(...)
 	local msg = table.concat({...}, " ")
 	if msg:find("发生错误") or msg:find("失败") or msg:find("异常") then
 		rule_had_error = true

@@ -196,7 +196,7 @@ local simple_json = self.simple_map_json or "{}"
 			const rows = [];
 			let cur = fwdDiv;
 			while (cur) {
-				if (cur.nodeType === 1 && cur.classList && cur.classList.contains("cbi-value") && cur.id !== "pw_simple_underlay_bar") {
+				if (cur.nodeType === 1 && cur.classList && cur.classList.contains("cbi-value") && cur.id !== "pw_simple_underlay_bar" && !/-_underlay_bar$/.test(cur.id || "")) {
 					rows.push(cur);
 				}
 				cur = cur.nextElementSibling;
@@ -205,12 +205,18 @@ local simple_json = self.simple_map_json or "{}"
 		}
 
 		function ensureUnderlayBar(fwdDiv) {
-			let bar = document.getElementById("pw_simple_underlay_bar");
-			if (bar) return bar;
+			let bar = document.querySelector('div.cbi-value[id$="-_underlay_bar"]') || document.getElementById("pw_simple_underlay_bar");
+			if (bar) {
+				return bar.classList.contains("cbi-value") ? bar : (bar.closest(".cbi-value") || bar);
+			}
 			bar = document.createElement("div");
 			bar.id = "pw_simple_underlay_bar";
 			bar.className = "cbi-value";
-			bar.innerHTML = '<div style="width:100%;padding:10px 14px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.045));display:flex;flex-direction:column;gap:8px;font-size:12.5px;">'
+			const fwdIdx = parseInt(fwdDiv.getAttribute("data-index") || "", 10);
+			if (!isNaN(fwdIdx)) {
+				bar.setAttribute("data-index", String(fwdIdx));
+			}
+			bar.innerHTML = '<div style="width:100%;box-sizing:border-box;padding:10px 14px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.045));display:flex;flex-direction:column;gap:8px;font-size:12.5px;">'
 				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">'
 				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1 1 280px;">'
 				+ '<span id="pw_underlay_mode_pill" class="pw-pill pw-pill-green"></span>'
@@ -272,9 +278,10 @@ local simple_json = self.simple_map_json or "{}"
 				underlayChangeBound = true;
 				const refreshUnderlaySummary = function(ev) {
 					if (ev && ev.target && ev.target.id !== ("cbid." + APP + "." + SID + ".node")) {
-						const st = document.getElementById("pw_underlay_summary_txt");
-						const curVal = getCurrentSelectedNode();
-						if (st) st.textContent = buildUnderlayLiveSummary(!!(curVal && SIMPLE_NODES[curVal]));
+						syncUnderlayCollapse(getCurrentSelectedNode());
+						setTimeout(function() {
+							syncUnderlayCollapse(getCurrentSelectedNode());
+						}, 0);
 					}
 				};
 				info.fwdDiv.parentElement.addEventListener("change", refreshUnderlaySummary);
@@ -599,10 +606,19 @@ local simple_json = self.simple_map_json or "{}"
 			if (bindWhenReady() || tries > 60) return;
 			requestAnimationFrame(pollBind);
 		}
+		if (!bindWhenReady()) {
+			if (document.readyState === "loading") {
+				document.addEventListener("DOMContentLoaded", pollBind);
+			} else {
+				pollBind();
+			}
+		}
 		if (document.readyState === "loading") {
-			document.addEventListener("DOMContentLoaded", pollBind);
-		} else {
-			pollBind();
+			document.addEventListener("DOMContentLoaded", function() {
+				setTimeout(function() {
+					syncUnderlayCollapse(getCurrentSelectedNode());
+				}, 0);
+			});
 		}
 	})();
 	//]]>
