@@ -2111,29 +2111,43 @@ end
 			var LOG_DIAG_TRACE_URL = '<%=api.url("log")%>?tab=diag&autorun=entry_trace';
 			var _lastChainSnapshotText = "";
 
-			window.pwCopyChainText = function(val, label) {
+			window.pwCopyChainText = function(val, label, btn) {
 				var txt = String(val || "").trim();
 				if (!txt) return;
 				var done = function() {
 					if (window.pwToast) window.pwToast("📋 <%:Copied%>: " + (label || txt), "ok");
+					if (btn && !btn._pwCopyTimer) {
+						var orig = btn.textContent;
+						btn.textContent = "✓ <%:Copied%>";
+						btn._pwCopyTimer = setTimeout(function() {
+							btn.textContent = orig;
+							btn._pwCopyTimer = null;
+						}, 1400);
+					}
 				};
-				if (navigator.clipboard && navigator.clipboard.writeText) {
-					navigator.clipboard.writeText(txt).then(done).catch(function() {
-						var ta = document.createElement("textarea");
-						ta.value = txt;
-						document.body.appendChild(ta);
-						ta.select();
-						try { document.execCommand("copy"); done(); } catch (e) {}
-						ta.remove();
-					});
-				} else {
+				var fallbackCopy = function() {
 					var ta = document.createElement("textarea");
 					ta.value = txt;
+					ta.setAttribute("readonly", "");
+					ta.style.cssText = "position:fixed;top:0;left:-9999px;opacity:0;";
 					document.body.appendChild(ta);
+					ta.focus();
 					ta.select();
-					try { document.execCommand("copy"); done(); } catch (e) {}
+					try { ta.setSelectionRange(0, ta.value.length); } catch (e) {}
+					var ok = false;
+					try { ok = document.execCommand("copy"); } catch (e) {}
 					ta.remove();
+					if (ok) done();
+				};
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(txt).then(done).catch(fallbackCopy);
+				} else {
+					fallbackCopy();
 				}
+			};
+
+			window.pwCopyChainSummary = function(btn) {
+				window.pwCopyChainText(_lastChainSnapshotText, "<%:Copy Summary%>", btn);
 			};
 
 			window.pwCloseIpChainModal = function() {
@@ -2231,11 +2245,12 @@ end
 						"Entry: " + (entry.remarks || "--") + " (" + (entry.ip || "--") + " · " + eLoc + " · " + eIsp + ")",
 						"Exit: " + (hops.length ? hops[hops.length - 1].remarks : "--") + " (" + (xIp || "--") + " · " + xLoc + " · " + xIsp + ")"
 					].join(" | ");
+					window._lastChainSnapshotText = _lastChainSnapshotText;
 
 					html += '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;padding-top:10px;border-top:1px dashed var(--pw-sub-border,rgba(127,127,127,0.22));">'
 						+ '<div style="display:inline-flex;flex-wrap:wrap;gap:6px;">'
 						+ '<a class="btn cbi-button cbi-button-action" style="margin:0 !important;text-decoration:none;font-size:12px;padding:3px 11px;" href="' + LOG_DIAG_TRACE_URL + '">🛣 <%:Trace Entry Route (MTR Snapshot)%> →</a>'
-						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:3px 10px;" onclick="pwCopyChainText(_lastChainSnapshotText, \'Chain Summary\')">📋 <%:Copy Summary%></button>'
+						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:3px 10px;" onclick="pwCopyChainSummary(this)">📋 <%:Copy Summary%></button>'
 						+ '</div>'
 						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:3px 10px;" onclick="pwOpenIpChainModal(event, true)">↻ <%:Refresh%></button>'
 						+ '</div>';

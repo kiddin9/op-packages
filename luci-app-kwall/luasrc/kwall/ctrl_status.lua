@@ -2797,10 +2797,17 @@ local function get_node_with_group_chain(nid, sub_chain_map)
 	return cloned
 end
 
-local function resolve_concrete_node_from_virtual(start_id, fo_active, clash_proxies)
+local function resolve_concrete_node_from_virtual(start_id, fo_active, clash_proxies, is_root_global)
 	local visited = {}
 	local cur = api.trim(tostring(start_id or ""))
 	local via_labels = {}
+	if is_root_global and fo_active and api.get_cache_var("FAILOVER_TARGET") == "global" and cur ~= "socks_failover" then
+		local fn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
+		if fn ~= "" then
+			via_labels[#via_labels + 1] = i18n.translate("Smart Optimal")
+			cur = fn
+		end
+	end
 	for _ = 1, 32 do
 		if cur == "" or cur == "nil" or cur == "_direct" or cur == "_blackhole" then
 			return nil, cur, via_labels
@@ -2809,7 +2816,7 @@ local function resolve_concrete_node_from_virtual(start_id, fo_active, clash_pro
 			return nil, "cycle", via_labels
 		end
 		visited[cur] = true
-		if cur == "socks_failover" or (fo_active and api.get_cache_var("FAILOVER_TARGET") == "global" and #via_labels == 0) then
+		if cur == "socks_failover" then
 			via_labels[#via_labels + 1] = i18n.translate("Smart Optimal")
 			local fn = (fo_active and (api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")))
 				or select(1, api.resolve_failover_main_node())
@@ -2822,14 +2829,15 @@ local function resolve_concrete_node_from_virtual(start_id, fo_active, clash_pro
 			local proto = tostring(sec.protocol or "")
 			if proto == "_shunt" then
 				via_labels[#via_labels + 1] = i18n.translate("Simple Shunt")
+				local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+				local eff = (ok_su and simple_util and simple_util.get_effective_default_node)
+					and simple_util.get_effective_default_node(sec)
+					or sec.default_node
 				if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == cur then
 					via_labels[#via_labels + 1] = i18n.translate("Smart Optimal")
-					cur = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""))
+					local sfn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
+					cur = (sfn ~= "" and sfn ~= cur) and sfn or api.trim(tostring(eff or ""))
 				else
-					local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
-					local eff = (ok_su and simple_util and simple_util.get_effective_default_node)
-						and simple_util.get_effective_default_node(sec)
-						or sec.default_node
 					cur = api.trim(tostring(eff or ""))
 				end
 			elseif proto == "_urltest" then
@@ -2909,7 +2917,7 @@ local function entry_exit_chain_info()
 		end
 	end
 
-	local leaf_id, leaf_status, via_labels = resolve_concrete_node_from_virtual(run_node, fo_active, clash_proxies)
+	local leaf_id, leaf_status, via_labels = resolve_concrete_node_from_virtual(run_node, fo_active, clash_proxies, true)
 	local sub_chain_map = build_sub_group_chain_inheritance()
 	local hops = {}
 

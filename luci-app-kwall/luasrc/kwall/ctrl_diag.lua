@@ -4375,6 +4375,12 @@ local function resolve_active_first_hop_server()
 	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local cur = api.trim(default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node)
+	if fo_active and api.get_cache_var("FAILOVER_TARGET") == "global" and cur ~= "socks_failover" then
+		local fn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
+		if fn ~= "" then
+			cur = fn
+		end
+	end
 	local visited = {}
 	for _ = 1, 32 do
 		if cur == "" or cur == "nil" or cur == "_direct" or cur == "_blackhole" or visited[cur] then
@@ -4387,11 +4393,13 @@ local function resolve_active_first_hop_server()
 			local sec = uci_get(cur)
 			if type(sec) ~= "table" then return nil end
 			if sec.protocol == "_shunt" then
+				local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
+				local eff = (ok_su and su and su.get_effective_default_node and su.get_effective_default_node(sec)) or sec.default_node or ""
 				if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == cur then
-					cur = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""))
+					local sfn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
+					cur = (sfn ~= "" and sfn ~= cur) and sfn or api.trim(tostring(eff))
 				else
-					local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
-					cur = api.trim(tostring((ok_su and su and su.get_effective_default_node and su.get_effective_default_node(sec)) or sec.default_node or ""))
+					cur = api.trim(tostring(eff))
 				end
 			elseif sec.protocol == "_urltest" then
 				local picked = ""
