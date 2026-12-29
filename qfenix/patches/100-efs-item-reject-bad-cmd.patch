@@ -1,0 +1,79 @@
+From: André Valentin <a.valentin@ddimension.net>
+Subject: efs: a DIAG error reply to PUT/GET is a failure, not success
+
+A modem whose firmware does not implement EFS2_DIAG_PUT (38) or
+EFS2_DIAG_GET (39) answers DIAG_BAD_CMD_F (0x13) followed by an echo of
+the request. efs_put_item() read the errno from that echo, found the
+zero padding of the request there, and reported success: efspush printed
+"writing ... (item file)" and exited 0 although nothing was written.
+Measured on a Quectel RG502Q (RG502QEAACR13A04M4G) and RG650E
+(RG650EEU00AAR01A05G8G); both answer PUT with 13 4b 13 26 ... and GET
+with 13 4b 13 27 .... Accept only a subsystem reply (0x4b) as an answer.
+
+Do not fall back to open/write for an item file then: the firmware has
+no item interface, and an O_TRUNC open would only risk the item.
+
+--- a/diag.c
++++ b/diag.c
+@@ -1888,6 +1888,12 @@
+ 	n = diag_send(sess, cmd, 4 + path_len, resp, sizeof(resp));
+ 	if (n < 12)
+ 		return -1;
++	/* DIAG_BAD_CMD_F and friends echo the request: not an answer */
++	if (resp[0] != DIAG_SUBSYS_CMD_F) {
++		ux_debug("GET '%s': modem refused the command (0x%02x)\n",
++			 path, resp[0]);
++		return -1;
++	}
+ 
+ 	memcpy(&data_length, &resp[4], 4);
+ 	memcpy(&diag_errno, &resp[8], 4);
+@@ -1925,7 +1931,8 @@
+ }
+ 
+ /*
+- * PUT — atomic item file write (opcode 38).
++ * PUT — atomic item file write (opcode 38). Returns 0, -1 on an error
++ * answer, -2 when the modem does not know the command at all.
+  *
+  * Request format (int16 mode, verified against QPST):
+  *   [header 4][data_len uint16][pad 2][flags int32][mode int16][data][path\0]
+@@ -1966,6 +1973,16 @@
+ 	memcpy(&cmd[14 + data_len], path, path_len);	/* path\0 */
+ 
+ 	n = diag_send(sess, cmd, 14 + data_len + path_len, resp, sizeof(resp));
++	/*
++	 * A modem without PUT answers DIAG_BAD_CMD_F (0x13) followed by an
++	 * echo of the request, which has zeros where the errno would be;
++	 * only a subsystem reply is an answer.
++	 */
++	if (n > 0 && resp[0] != DIAG_SUBSYS_CMD_F) {
++		ux_err("PUT '%s': modem refused the command (0x%02x)\n",
++		       path, resp[0]);
++		return -2;
++	}
+ 	if (n >= 10) {
+ 		memcpy(&diag_errno, &resp[6], 2);	/* errno: int16 at offset 6 */
+ 		if (diag_errno == 0)
+@@ -2010,9 +2027,19 @@
+ 	if (data_len <= 6144) {
+ 		flags = EFS_O_CREAT | EFS_O_WRONLY | EFS_O_TRUNC |
+ 			EFS_O_ITEMFILE | EFS_O_AUTODIR;
+-		if (efs_put_item(sess, path, data, (int32_t)data_len,
+-				 flags, mode) == 0)
++		int pr = efs_put_item(sess, path, data, (int32_t)data_len,
++				      flags, mode);
++
++		if (pr == 0)
+ 			return 0;
++		/*
++		 * The firmware has no PUT at all: an item file cannot be
++		 * written another way, and the open/write fallback below
++		 * would truncate it through an interface the same firmware
++		 * does not serve for items. Stop here.
++		 */
++		if (pr == -2 && item_file)
++			return -1;
+ 	}
+ 
+ 	/* PUT failed or too large — fall back to open/write/close */

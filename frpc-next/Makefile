@@ -1,8 +1,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=frpc-next
-PKG_VERSION:=0.72.1
-PKG_RELEASE:=4
+PKG_VERSION:=0.73.0
+PKG_RELEASE:=5
 
 # Architecture mapping for pre-built binaries
 ifeq ($(ARCH),mipsel)
