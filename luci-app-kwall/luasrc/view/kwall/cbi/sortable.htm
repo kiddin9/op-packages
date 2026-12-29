@@ -83,6 +83,9 @@ end
 
 			// save origin order
 			root._origOrder = getCurrentOrder(root);
+			section._pwSyncSortableOrder = function() {
+				updateHiddenInput(root, section);
+			};
 
 			try {
 				root._sortable_instance = Sortable.create(root, {
@@ -125,6 +128,9 @@ end
 			if (hiddenInput) {
 				hiddenInput.value = changed ? newOrder.join(" ") : "";
 			}
+			try {
+				section.dispatchEvent(new CustomEvent("kwall-sortable-changed", { bubbles: true, detail: { order: newOrder, changed: changed } }));
+			} catch (e) {}
 		}
 
 		// === wait TypedSection ===

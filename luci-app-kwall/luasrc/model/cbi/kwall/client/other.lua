@@ -1305,6 +1305,9 @@ o.cfgvalue = function(t, n)
 				xml.pcdata(translate("Current Node")), xml.pcdata(rmk))
 		end
 	end
+	lines[#lines + 1] = string.format(
+		'<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:4px 0 0 0 !important;padding:1px 8px;font-size:11.5px;" data-sid="%s" onclick="window.pwOpenLanSocksShare && window.pwOpenLanSocksShare(this.getAttribute(\'data-sid\'))">📡 %s</button>',
+		xml.pcdata(n), xml.pcdata(translate("LAN Share")))
 	return string.format('<div class="_socks_status" socks_id="%s" data-active="%s" data-has-log="%s">%s</div>',
 		xml.pcdata(n), is_active, has_log, table.concat(lines, "<br />"))
 end
@@ -1330,6 +1333,138 @@ m:appendTemplate("/global/footer", {
 })
 m:appendTemplate("/cbi/sortable", {sectiontype = s2.sectiontype})
 
+do
+	local sh_dv = s_global:taboption("Socks", DummyValue, "_pw_lan_share_modal_host", "")
+	sh_dv.template = m:template_path("/cbi/fullwidth_html")
+	sh_dv.rawhtml = true
+	sh_dv.cfgvalue = function()
+		local cfg_j = (api.jsonc.stringify({
+			api_url = api.url("lan_socks_share_info"),
+			qr_js = "/luci-static/resources/view/" .. api.appname .. "/qrcode.min.js",
+			title = translate("LAN Proxy Sharing Hub"),
+			local_warn = translate("This instance has 'Bind Local (127.0.0.1)' enabled — LAN devices cannot connect until you disable Bind Local in instance settings."),
+			no_auth_tip = translate("Listening on 0.0.0.0 without password (safe on trusted home LAN; enable Authentication if ports are forwarded to WAN)."),
+			auth_ok = translate("Password authentication enabled"),
+			stopped_tip = translate("Instance is currently stopped; start Socks service for LAN devices to connect."),
+			http_lbl = translate("HTTP / HTTPS Proxy"),
+			socks_lbl = translate("SOCKS5 Proxy"),
+			shell_lbl = translate("Terminal Environment (macOS / Linux)"),
+			tg_lbl = translate("Telegram 1-Click Proxy"),
+			copy_btn = translate("Copy"),
+			copied = translate("Copied to clipboard"),
+			close_btn = translate("Close"),
+		}) or "{}"):gsub("</", "<\\/")
+		return [===[
+		<div id="pw_lan_share_modal" class="pw-modal-mask" onclick="if(event.target===this)this.classList.remove('is-open');">
+			<div class="cbi-section pw-modal-card" role="dialog" aria-modal="true" style="width:min(520px,95vw);">
+				<h3 id="pw_lan_share_title">📡 LAN Share</h3>
+				<div class="cbi-section-node pw-pad-node" id="pw_lan_share_body" style="display:flex;flex-direction:column;gap:9px;font-size:12.5px;"></div>
+			</div>
+		</div>
+		<script type="text/javascript">
+		(function() {
+			var LC = ]===] .. cfg_j .. [===[;
+			var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
+
+			function ensureQrLib(cb) {
+				if (typeof window.QRCode === "function") { cb(); return; }
+				var sc = document.createElement("script");
+				sc.src = LC.qr_js;
+				sc.onload = cb;
+				sc.onerror = cb;
+				document.head.appendChild(sc);
+			}
+
+			window.pwCopyLanShareStr = function(btn) {
+				var v = btn && btn.getAttribute("data-copy");
+				if (!v) return;
+				if (window.pwCopyTextFallback) {
+					window.pwCopyTextFallback(v, function(ok) {
+						if (ok && window.pwToast) window.pwToast("✓ " + LC.copied, "ok");
+					});
+				}
+			};
+
+			window.pwOpenLanSocksShare = function(sid) {
+				var modal = document.getElementById("pw_lan_share_modal");
+				var ttl = document.getElementById("pw_lan_share_title");
+				var body = document.getElementById("pw_lan_share_body");
+				if (!modal || !body) return;
+				if (modal.parentNode !== document.body) document.body.appendChild(modal);
+				if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+				if (ttl) ttl.textContent = "📡 " + LC.title;
+				body.innerHTML = '<div style="opacity:0.75;padding:10px 0;">⏳ Loading...</div>';
+				modal.classList.add("is-open");
+
+				fetch(LC.api_url, { credentials: "same-origin" })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (!res || !res.ok || !Array.isArray(res.instances)) return;
+						var inst = null;
+						for (var i = 0; i < res.instances.length; i++) {
+							if (res.instances[i].id === sid) { inst = res.instances[i]; break; }
+						}
+						if (!inst) inst = res.instances[0];
+						if (!inst) return;
+						var host = inst.bind_local ? "127.0.0.1" : (res.lan_ip || window.location.hostname || "192.168.1.1");
+						var authPfx = inst.has_auth ? (encodeURIComponent(inst.username) + ":" + encodeURIComponent(inst.password) + "@") : "";
+						var socksUrl = "socks5h://" + authPfx + host + ":" + inst.port;
+						var httpPort = inst.is_mixed ? inst.port : (inst.http_port > 0 ? inst.http_port : 0);
+						var httpUrl = httpPort > 0 ? ("http://" + authPfx + host + ":" + httpPort) : "";
+						var shellCmd = httpUrl
+							? ("export http_proxy=" + httpUrl + " https_proxy=" + httpUrl + " all_proxy=" + socksUrl)
+							: ("export all_proxy=" + socksUrl);
+						var tgUrl = "tg://socks?server=" + encodeURIComponent(host) + "&port=" + inst.port
+							+ (inst.has_auth ? ("&user=" + encodeURIComponent(inst.username) + "&pass=" + encodeURIComponent(inst.password)) : "");
+
+						var html = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+							+ '<span class="pw-pill pw-pill-blue">:' + inst.port + ' · ' + esc(inst.node_label) + '</span>'
+							+ (inst.has_auth ? '<span class="pw-pill pw-pill-green">🔒 ' + esc(LC.auth_ok) + '</span>' : '')
+							+ '</div>';
+						if (!inst.enabled) {
+							html += '<div style="padding:6px 10px;border-radius:7px;border:1px solid rgba(245,158,11,0.38);background:rgba(245,158,11,0.09);font-size:11.5px;">⚠ ' + esc(LC.stopped_tip) + '</div>';
+						}
+						if (inst.bind_local) {
+							html += '<div style="padding:7px 10px;border-radius:7px;border:1px solid rgba(220,38,38,0.36);background:rgba(220,38,38,0.08);font-size:11.5px;">🚫 ' + esc(LC.local_warn) + '</div>';
+						} else if (!inst.has_auth) {
+							html += '<div style="padding:6px 10px;border-radius:7px;border:1px solid rgba(59,130,246,0.28);background:rgba(59,130,246,0.06);font-size:11.5px;">🛡 ' + esc(LC.no_auth_tip) + '</div>';
+						}
+
+						function mkRow(lbl, val, extraHtml) {
+							return '<div style="display:flex;flex-direction:column;gap:3px;">'
+								+ '<span style="font-size:11.5px;font-weight:600;opacity:0.82;">' + esc(lbl) + '</span>'
+								+ '<div style="display:flex;align-items:center;gap:6px;">'
+								+ '<input type="text" class="cbi-input-text" readonly="readonly" value="' + esc(val) + '" style="flex:1;margin:0 !important;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;" />'
+								+ '<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" data-copy="' + esc(val) + '" onclick="window.pwCopyLanShareStr(this)">' + esc(LC.copy_btn) + '</button>'
+								+ (extraHtml || "")
+								+ '</div></div>';
+						}
+
+						if (httpUrl) html += mkRow(LC.http_lbl, httpUrl);
+						html += mkRow(LC.socks_lbl, socksUrl);
+						html += mkRow(LC.shell_lbl, shellCmd);
+						if (!inst.bind_local) {
+							html += mkRow(LC.tg_lbl, tgUrl, '<a class="btn cbi-button cbi-button-apply" href="' + esc(tgUrl) + '" style="margin:0 !important;padding:2px 9px;font-size:11.5px;text-decoration:none;">↗</a>');
+							html += '<div style="display:flex;justify-content:center;padding-top:4px;"><div id="pw_lan_share_qr" style="padding:10px;background:#ffffff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.10);"></div></div>';
+						}
+						html += '<div class="pw-modal-footer"><input class="btn cbi-button cbi-button-neutral" type="button" onclick="document.getElementById(\'pw_lan_share_modal\').classList.remove(\'is-open\')" value="' + esc(LC.close_btn) + '" /></div>';
+						body.innerHTML = html;
+
+						if (!inst.bind_local) {
+							ensureQrLib(function() {
+								var qEl = document.getElementById("pw_lan_share_qr");
+								if (qEl && typeof window.QRCode === "function") {
+									var rawB64 = window.btoa((inst.has_auth ? (inst.username + ":" + inst.password + "@") : "") + host + ":" + inst.port);
+									new window.QRCode(qEl, { text: "socks://" + rawB64 + "#KWall-LAN", width: 156, height: 156 });
+								}
+							});
+						}
+					});
+			};
+		})();
+		</script>]===]
+	end
+end
 m:appendTemplate("/include/port_scene_chips")
 
 return api.return_map(m)

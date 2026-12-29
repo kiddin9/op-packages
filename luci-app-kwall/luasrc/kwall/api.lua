@@ -352,31 +352,33 @@ function uci_commit_without_procd(cursor, config)
 		end
 		cmds[#cmds + 1] = "uci -q commit " .. q_cfg
 
+		local flock_sh = "if command -v flock >/dev/null 2>&1; then if ! flock -xn 9 2>/dev/null; then _fw=0; while [ $_fw -lt 15 ]; do sleep 1; flock -xn 9 2>/dev/null && break; _fw=$((_fw+1)); done; fi; fi"
 		if #cmds > 120 then
 			_uci_commit_seq = _uci_commit_seq + 1
 			local pid = (nixio and nixio.getpid and nixio.getpid()) or math.random(10000, 99999)
 			local tmp_sh = string.format("/tmp/.kwl_uci_%s_%d.sh", tostring(pid), _uci_commit_seq)
 			fs.writefile(tmp_sh, table.concat(cmds, "\n") .. "\n")
 			exec_call(string.format(
-				"( if command -v flock >/dev/null 2>&1; then flock -x -w 15 9; fi\n/bin/sh %s ) 9>%s",
-				util.shellquote(tmp_sh), q_lock
+				"( %s\n/bin/sh %s ) 9>%s",
+				flock_sh, util.shellquote(tmp_sh), q_lock
 			))
 			pcall(fs.unlink, tmp_sh)
 		else
 			exec_call(string.format(
-				"( if command -v flock >/dev/null 2>&1; then flock -x -w 15 9; fi\n%s ) 9>%s",
-				table.concat(cmds, "\n"), q_lock
+				"( %s\n%s ) 9>%s",
+				flock_sh, table.concat(cmds, "\n"), q_lock
 			))
 		end
 	else
+		local flock_sh = "if command -v flock >/dev/null 2>&1; then if ! flock -xn 9 2>/dev/null; then _fw=0; while [ $_fw -lt 15 ]; do sleep 1; flock -xn 9 2>/dev/null && break; _fw=$((_fw+1)); done; fi; fi"
 		local has_isolated_sid = (type(cursor.get_session_id) == "function")
 			and (cursor:get_session_id() ~= nil and cursor:get_session_id() ~= "")
 		if has_isolated_sid then
 			pcall(function() cursor:revert(config) end)
 		end
 		exec_call(string.format(
-			"( if command -v flock >/dev/null 2>&1; then flock -x -w 15 9; fi\nuci -q commit %s ) 9>%s",
-			q_cfg, q_lock
+			"( %s\nuci -q commit %s ) 9>%s",
+			flock_sh, q_cfg, q_lock
 		))
 	end
 end
@@ -405,6 +407,13 @@ function uci_save(cursor, config, commit, apply)
 	end
 end
 
+local function exec_locked_uci_batch(cmds_tbl)
+	if type(cmds_tbl) ~= "table" or #cmds_tbl == 0 then return 0, "" end
+	local q_lock = util.shellquote(LOCK_PREFIX .. "_uci_commit.lock")
+	local flock_sh = "if command -v flock >/dev/null 2>&1; then if ! flock -xn 9 2>/dev/null; then _fw=0; while [ $_fw -lt 15 ]; do sleep 1; flock -xn 9 2>/dev/null && break; _fw=$((_fw+1)); done; fi; fi"
+	return exec_call(string.format("( %s\n%s ) 9>%s", flock_sh, table.concat(cmds_tbl, "\n"), q_lock))
+end
+
 function sh_uci_get(config, section, option)
 	local target = string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
 	local _, val = exec_call("uci -q get " .. util.shellquote(target))
@@ -412,52 +421,63 @@ function sh_uci_get(config, section, option)
 end
 
 function sh_uci_set(config, section, option, val, commit)
+	local cmds = {}
 	if option == nil or option == "" then
 		local expr = string.format("%s.%s=%s", tostring(config), tostring(section), tostring(val or ""))
-		exec_call("uci -q set " .. util.shellquote(expr))
+		cmds[#cmds + 1] = "uci -q set " .. util.shellquote(expr)
 	elseif type(val) == "table" then
 		local prefix = string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
-		local cmds = { "uci -q delete " .. util.shellquote(prefix) }
+		cmds[#cmds + 1] = "uci -q delete " .. util.shellquote(prefix)
 		for _, item in ipairs(val) do
 			cmds[#cmds + 1] = "uci -q add_list " .. util.shellquote(prefix .. "=" .. tostring(item))
 		end
-		exec_call(table.concat(cmds, "\n"))
 	else
 		local expr = string.format("%s.%s.%s=%s", tostring(config), tostring(section), tostring(option), tostring(val))
-		exec_call("uci -q set " .. util.shellquote(expr))
+		cmds[#cmds + 1] = "uci -q set " .. util.shellquote(expr)
 	end
-	if commit then sh_uci_commit(config) end
+	if commit then
+		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(config))
+	end
+	exec_locked_uci_batch(cmds)
 end
 
 function sh_uci_del(config, section, option, commit)
 	local target = (option ~= nil and option ~= "")
 		and string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
 		or string.format("%s.%s", tostring(config), tostring(section))
-	exec_call("uci -q delete " .. util.shellquote(target))
-	if commit then sh_uci_commit(config) end
+	local cmds = { "uci -q delete " .. util.shellquote(target) }
+	if commit then
+		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(config))
+	end
+	exec_locked_uci_batch(cmds)
 end
-
 
 function sh_uci_reorder(config, section, index, commit)
 	local expr = string.format("%s.%s=%d", tostring(config), tostring(section), tonumber(index) or 0)
-	exec_call("uci -q reorder " .. util.shellquote(expr))
-	if commit then sh_uci_commit(config) end
+	local cmds = { "uci -q reorder " .. util.shellquote(expr) }
+	if commit then
+		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(config))
+	end
+	exec_locked_uci_batch(cmds)
 end
 
 function sh_uci_add(config, stype, commit)
-	local _, sid = exec_call("uci -q add " .. util.shellquote(tostring(config)) .. " " .. util.shellquote(tostring(stype)))
-	if commit then sh_uci_commit(config) end
+	local cmds = { "uci -q add " .. util.shellquote(tostring(config)) .. " " .. util.shellquote(tostring(stype)) }
+	if commit then
+		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(config))
+	end
+	local _, sid = exec_locked_uci_batch(cmds)
 	return trim(sid or "")
 end
 
 function sh_uci_commit(config)
-	exec_call("uci -q commit " .. util.shellquote(tostring(config)))
+	exec_locked_uci_batch({ "uci -q commit " .. util.shellquote(tostring(config)) })
 end
 
 function ensure_singleton_sections(types_list)
 	local list = types_list or { "global", "global_other", "global_delay", "global_forwarding", "global_singbox", "global_app" }
 	local cur = require("luci.model.uci").cursor()
-	local added = false
+	local cmds = {}
 	for _, st in ipairs(list) do
 		local exists = false
 		cur:foreach(c_config, st, function()
@@ -465,15 +485,16 @@ function ensure_singleton_sections(types_list)
 			return false
 		end)
 		if not exists then
-			sh_uci_add(c_config, st, false)
-			added = true
+			cmds[#cmds + 1] = "uci -q add " .. util.shellquote(tostring(c_config)) .. " " .. util.shellquote(tostring(st)) .. " >/dev/null"
 		end
 	end
-	if added then
-		sh_uci_commit(c_config)
+	if #cmds > 0 then
+		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(c_config))
+		exec_locked_uci_batch(cmds)
 		uci = require("luci.model.uci").cursor()
+		return true
 	end
-	return added
+	return false
 end
 
 function is_main_menu_hidden()
@@ -924,7 +945,7 @@ function curl_proxy(url, file, args)
 		tmp_args[#tmp_args + 1] = "-x socks5h://" .. socks_server
 		return curl_base(url, file, tmp_args)
 	end
-	return nil, nil
+	return 7, ""
 end
 
 function curl_logic(url, file, args)
@@ -954,8 +975,12 @@ function curl_direct(url, file, args)
 end
 
 function curl_auto(url, file, args)
-	if (uci_get_c("@global[0]", "localhost_proxy") or "1") == "1" then
-		return curl_base(url, file, args)
+	if get_cache_var("ENABLED_DEFAULT_ACL") == "1" and (uci_get_c("@global[0]", "localhost_proxy") or "1") == "1" then
+		local return_code, result = curl_base(url, file, args)
+		if not return_code or return_code ~= 0 then
+			return_code, result = curl_direct(url, file, args)
+		end
+		return return_code, result
 	end
 	return curl_logic(url, file, args)
 end
@@ -5769,20 +5794,32 @@ function fetch_cert_details(host, port, sni, timeout, http3)
 	local addr_host = is_ipv6(host) and ("[" .. get_ipv6_only(host) .. "]") or host
 	local q_connect = util.shellquote(addr_host .. ":" .. tostring(port))
 	local q_url = util.shellquote("https://" .. addr_host .. ":" .. tostring(port))
-	local pem_cmd
-	if http3 then
-		pem_cmd = string.format(
-			"timeout %d curl --noproxy '*' --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null | awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}'",
-			timeout, q_url
-		)
-	else
-		pem_cmd = string.format(
-			"timeout %d openssl s_client -connect %s -servername %s -showcerts </dev/null 2>/dev/null | awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}'",
-			timeout, q_connect, q_sni
-		)
+	local function run_with_timeout(sec, body_cmd)
+		sec = math.max(1, math.floor(tonumber(sec) or 5))
+		if fs.access("/usr/bin/timeout") or fs.access("/bin/timeout") then
+			return string.format("timeout %d %s", sec, body_cmd)
+		end
+		return string.format("( %s ) & _tp=$!; ( sleep %d; kill -9 $_tp 2>/dev/null ) & _wp=$!; wait $_tp 2>/dev/null; kill -9 $_wp 2>/dev/null", body_cmd, sec)
 	end
-	local _, pem = exec_call_as_direct(pem_cmd)
-	pem = trim(pem or "")
+	local function curl_supports_h3_certs()
+		local cv = (sys.exec("curl --version 2>/dev/null") or ""):lower()
+		if not cv:find("http3", 1, true) then return false end
+		return (cv:find("openssl", 1, true) or cv:find("gnutls", 1, true) or cv:find("quictls", 1, true) or cv:find("boringssl", 1, true) or cv:find("libressl", 1, true)) ~= nil
+	end
+	local awk_first_cert = "awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}'"
+	local pem = ""
+	if http3 and curl_supports_h3_certs() then
+		local h3_cmd = run_with_timeout(timeout, string.format("curl --noproxy '*' --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null", q_url)) .. " | " .. awk_first_cert
+		local _, h3_pem = exec_call_as_direct(h3_cmd)
+		pem = trim(h3_pem or "")
+	end
+	if not pem:find("BEGIN CERTIFICATE", 1, true) then
+		-- Fallback to TCP TLS handshake (covers standard OpenWrt libcurl-mbedtls/wolfssl without --http3 when port shares Caddy/Nginx TLS cert)
+		local tcp_to = http3 and math.min(timeout, 6) or timeout
+		local tcp_cmd = run_with_timeout(tcp_to, string.format("openssl s_client -connect %s -servername %s -showcerts </dev/null 2>/dev/null", q_connect, q_sni)) .. " | " .. awk_first_cert
+		local _, tcp_pem = exec_call_as_direct(tcp_cmd)
+		pem = trim(tcp_pem or "")
+	end
 	if not pem:find("BEGIN CERTIFICATE", 1, true) then
 		return nil
 	end
@@ -5839,31 +5876,11 @@ function fetch_cert_sha256(host, port, sni, timeout, http3)
 	sni = trim(tostring(sni or ""))
 	if sni == "" then sni = raw_host end
 	timeout = tonumber(timeout) or 5
-	local cmd
-	if http3 then
-		cmd = string.format(
-			"timeout %d curl --noproxy '*' --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null " ..
-			"| awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}' " ..
-			"| openssl x509 -outform der 2>/dev/null " ..
-			"| sha256sum 2>/dev/null",
-			timeout, util.shellquote(string.format("https://%s:%d", addr_host, port))
-		)
-	else
-		cmd = string.format(
-			"timeout %d openssl s_client -connect %s -servername %s -showcerts </dev/null 2>/dev/null " ..
-			"| awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}' " ..
-			"| openssl x509 -outform der 2>/dev/null " ..
-			"| sha256sum 2>/dev/null",
-			timeout, util.shellquote(string.format("%s:%d", addr_host, port)), util.shellquote(sni)
-		)
+	local info = fetch_cert_details(host, port, sni, timeout, http3)
+	if info and type(info.cert_sha256) == "string" and info.cert_sha256 ~= "" then
+		return info.cert_sha256:upper()
 	end
-	local _, result = exec_call_as_direct(cmd)
-	local out = trim(result or "")
-	local fp = out:match("^([0-9a-fA-F]+)")
-	if not fp or fp:lower():match("^e3b0c44298fc1c149afbf4c8996fb924") then
-		return ""
-	end
-	return fp:upper()
+	return 
 end
 
 function sha256_to_base64(str)
@@ -6495,10 +6512,27 @@ function build_hot_reload_state(custom_uci)
 	end
 
 	local flush_flag = tostring(cur_uci:get(c_config, "@global[0]", "flush_set") or "0")
+	local g_enabled_flag = tostring(cur_uci:get(c_config, "@global[0]", "enabled") or "0")
+	local normal_node_cnt = 0
+	for _, s in ipairs(sections) do
+		if s[".type"] == "nodes" and not tostring(s.protocol or ""):find("^_") then
+			normal_node_cnt = normal_node_cnt + 1
+		end
+	end
+	local g_proto = gn and tostring(gn.protocol or "") or ""
+	local fo_eligible_target = false
+	if is_shunt then
+		fo_eligible_target = (shunt_def ~= "" and not shunt_def:find("^_"))
+	elseif g_node == "socks_failover" or (gn and gn[".type"] == "nodes" and not g_proto:find("^_")) then
+		fo_eligible_target = true
+	end
 	return {
 		topology_hash = md5_string(table.concat(topo_parts, "\n")) or "",
 		firewall_hash = md5_string(table.concat(fw_parts, "\n")) or "",
 		global_runner_kind = global_runner_kind,
+		global_enabled = g_enabled_flag,
+		failover_enable = g_fo_en,
+		failover_should_run = (g_enabled_flag == "1" and g_fo_en == "1" and fo_eligible_target and normal_node_cnt >= 2),
 		mode = is_shunt and "shunt" or "global",
 		global_node = g_node,
 		shunt_default = shunt_def,
@@ -6647,11 +6681,22 @@ function can_hot_reload_cursor(custom_uci)
 	return true
 end
 
+local function is_failover_daemon_alive()
+	local pf = TMP_PATH .. "/socks_auto_switch_socks_failover.pid"
+	if not fs.access(pf) then return false end
+	local pid = trim(tostring(fs.readfile(pf) or ""))
+	return (pid:match("^%d+$") ~= nil) and fs.access("/proc/" .. pid)
+end
+
 local function check_fast_core_reload_eligibility(snap, cur)
 	if type(snap) ~= "table" or type(cur) ~= "table" then return false end
+	if cur.global_enabled and cur.global_enabled ~= "1" then return false end
 	if not snap.firewall_hash or snap.firewall_hash == "" then return false end
 	if cur.flush_set == "1" then return false end
 	if cur.mode ~= snap.mode then return false end
+	local fo_alive = is_failover_daemon_alive()
+	if cur.failover_should_run and not fo_alive then return false end
+	if cur.failover_enable == "0" and (fo_alive or get_cache_var("FAILOVER_ACTIVE") == "1") then return false end
 	if cur.global_runner_kind ~= "sing-box" then return false end
 	if cur.firewall_hash ~= snap.firewall_hash then return false end
 	if fs.access(TMP_PATH .. "/acl/default/DNS.json") then return false end
@@ -6823,7 +6868,10 @@ function try_clash_api_hot_reload()
 	if type(snap) ~= "table" or not snap.topology_hash then return false end
 
 	local ok, cur = pcall(build_hot_reload_state)
-	if not ok or not cur or cur.flush_set == "1" then return false end
+	if not ok or not cur or cur.flush_set == "1" or cur.global_enabled ~= "1" then return false end
+	local fo_alive = is_failover_daemon_alive()
+	if cur.failover_should_run and not fo_alive then return false end
+	if cur.failover_enable == "0" and (fo_alive or get_cache_var("FAILOVER_ACTIVE") == "1") then return false end
 	if cur.topology_hash ~= snap.topology_hash or cur.mode ~= snap.mode then
 		return false
 	end
@@ -7235,6 +7283,14 @@ function is_private_or_overlay_host(host)
 	return false
 end
 
+local _cached_sb_ge_115 = nil
+function is_singbox_ge_1_15()
+	if _cached_sb_ge_115 ~= nil then return _cached_sb_ge_115 end
+	local vok, lver = check_singbox_version()
+	_cached_sb_ge_115 = (vok and lver and compare_versions(lver, ">=", "1.15.0")) and true or false
+	return _cached_sb_ge_115
+end
+
 function audit_node_security(node)
 	if type(node) ~= "table" then return nil end
 	local proto = tostring(node.protocol or ""):lower()
@@ -7260,8 +7316,9 @@ function audit_node_security(node)
 				end
 			end
 		elseif tostring(node.reality or "0") ~= "1" and tostring(node.tls_allowInsecure or "0") == "1" then
-			local has_pin = (trim(tostring(node.tls_pinSHA256 or "")) ~= "") or (trim(tostring(node.tls_pubkeySHA256 or "")) ~= "")
-			if not has_pin then
+			local has_pubkey_pin = (trim(tostring(node.tls_pubkeySHA256 or "")) ~= "")
+			local has_cert_pin = is_singbox_ge_1_15() and (trim(tostring(node.tls_pinSHA256 or "")) ~= "")
+			if not (has_pubkey_pin or has_cert_pin) then
 				risk = "insecure_tls"
 			end
 		end
@@ -8550,6 +8607,32 @@ function validate_chain_proxy(node_id, chain_mode, hop_id, custom_nodes_map)
 		end
 	end
 
+	local function resolve_urltest_member_ids(gsec)
+		if type(gsec) ~= "table" or tostring(gsec.protocol or "") ~= "_urltest" then
+			return {}
+		end
+		if gsec.node_add_mode == "batch" and type(get_batch_nodes) == "function" then
+			return get_batch_nodes(gsec) or {}
+		end
+		local ut = gsec.urltest_node
+		if type(ut) == "table" then return ut end
+		if type(ut) == "string" and ut ~= "" then return split(ut, " ") end
+		return {}
+	end
+
+	-- Build set of _urltest groups that currently contain node_id, to detect reverse group-mediated cycles & 3-hop chains
+	local groups_containing_self = {}
+	for gid, gsec in pairs(nodes_by_id) do
+		if type(gsec) == "table" and tostring(gsec.protocol or "") == "_urltest" then
+			for _, mid in ipairs(resolve_urltest_member_ids(gsec)) do
+				if mid == node_id then
+					groups_containing_self[gid] = (gsec.remarks and gsec.remarks ~= "") and gsec.remarks or gid
+					break
+				end
+			end
+		end
+	end
+
 	-- 1. Check if target node hop_id itself has an active chain_proxy (cycle or 2-hop nesting)
 	local hop_cp = tostring(hop_sec.chain_proxy or "")
 	local hop_next = (hop_cp == "1" and trim(tostring(hop_sec.preproxy_node or "")))
@@ -8558,11 +8641,37 @@ function validate_chain_proxy(node_id, chain_mode, hop_id, custom_nodes_map)
 	if hop_next ~= "" then
 		if hop_next == node_id then
 			return false, string.format(i18n.translate("Chain Proxy cycle detected: target node '%s' already points back to this node!"), hop_rmk)
+		elseif groups_containing_self[hop_next] then
+			return false, string.format(i18n.translate("Chain Proxy cycle detected: target node '%s' uses Preproxy group '%s' which contains this node!"), hop_rmk, groups_containing_self[hop_next])
 		end
 		return false, string.format(i18n.translate("Multi-hop Chain Proxy is not supported: target node '%s' already configures its own Preproxy/Landing hop."), hop_rmk)
 	end
 
-	-- 2. Check if any other node already points to node_id as its preproxy_node or to_node
+	-- 2. When preproxy hop is a _urltest policy group, block self-inclusion & chained members (Sing-Box dependency cycle guard)
+	if chain_mode == "1" and hop_proto == "_urltest" then
+		local grp_members = resolve_urltest_member_ids(hop_sec)
+		for _, mid in ipairs(grp_members) do
+			if mid == node_id then
+				return false, string.format(i18n.translate("Chain Proxy cycle detected: Preproxy policy group '%s' includes this node itself! Exclude this node from the group first."), hop_rmk)
+			end
+			local msec = nodes_by_id[mid]
+			if type(msec) == "table" then
+				local mcp = tostring(msec.chain_proxy or "")
+				local mnext = (mcp == "1" and trim(tostring(msec.preproxy_node or "")))
+					or (mcp == "2" and trim(tostring(msec.to_node or "")))
+					or ""
+				if mnext ~= "" then
+					local mrmk = (msec.remarks and msec.remarks ~= "") and msec.remarks or mid
+					if mnext == node_id then
+						return false, string.format(i18n.translate("Chain Proxy cycle detected: member '%s' inside Preproxy group '%s' points back to this node!"), mrmk, hop_rmk)
+					end
+					return false, string.format(i18n.translate("Multi-hop Chain Proxy is not supported: member '%s' inside Preproxy group '%s' already configures Chain Proxy."), mrmk, hop_rmk)
+				end
+			end
+		end
+	end
+
+	-- 3. Check if any other node already points to node_id (directly or via a _urltest group containing node_id)
 	for other_id, other_sec in pairs(nodes_by_id) do
 		if other_id ~= node_id and type(other_sec) == "table" then
 			local o_cp = tostring(other_sec.chain_proxy or "")
@@ -8575,11 +8684,301 @@ function validate_chain_proxy(node_id, chain_mode, hop_id, custom_nodes_map)
 					return false, string.format(i18n.translate("Chain Proxy cycle detected: node '%s' already points to this node!"), o_rmk)
 				end
 				return false, string.format(i18n.translate("Multi-hop Chain Proxy is not supported: node '%s' already uses this node as its chain hop."), o_rmk)
+			elseif o_ref ~= "" and groups_containing_self[o_ref] then
+				local o_rmk = (other_sec.remarks and other_sec.remarks ~= "") and other_sec.remarks or other_id
+				if other_id == hop_id then
+					return false, string.format(i18n.translate("Chain Proxy cycle detected: target node '%s' uses Preproxy group '%s' which contains this node!"), hop_rmk, groups_containing_self[o_ref])
+				end
+				return false, string.format(i18n.translate("Multi-hop Chain Proxy is not supported: node '%s' uses Preproxy group '%s' which contains this node."), o_rmk, groups_containing_self[o_ref])
 			end
 		end
 	end
 
 	return true
+end
+
+-- Non-blocking Sing-Box multi-hop protocol capability advisory (never blocks valid Sing-Box detour topologies)
+function assess_chain_protocol_compat(front_sec, landing_sec)
+	if type(front_sec) ~= "table" or type(landing_sec) ~= "table" then
+		return nil
+	end
+	local f_proto = trim(tostring(front_sec.protocol or front_sec.socks_protocol or front_sec.type or "")):lower()
+	local f_trans = trim(tostring(front_sec.transport or "")):lower()
+	local l_proto = trim(tostring(landing_sec.protocol or landing_sec.socks_protocol or landing_sec.type or "")):lower()
+	local l_trans = trim(tostring(landing_sec.transport or "")):lower()
+
+	local landing_is_udp_transport = (l_proto == "hysteria2" or l_proto == "hysteria" or l_proto == "tuic"
+		or l_proto == "wireguard" or l_proto == "warp" or l_proto == "masque" or l_trans == "quic")
+
+	if f_proto == "http" and landing_is_udp_transport then
+		return {
+			level = "warn",
+			code = "front_http_no_udp",
+			message = i18n.translate("Protocol Warning: Front hop uses HTTP proxy (TCP-only) and cannot carry UDP packets required by the landing QUIC/WireGuard protocol."),
+		}
+	end
+	if (l_proto == "hysteria2" or l_proto == "hysteria" or l_proto == "tuic" or l_trans == "quic") and f_proto ~= "_urltest" then
+		return {
+			level = "info",
+			code = "quic_over_proxy",
+			message = i18n.translate("Protocol Tip: Landing hop uses QUIC (Hysteria2/TUIC); ensure the front transit node supports UDP relay to avoid QUIC-over-TCP head-of-line blocking."),
+		}
+	end
+	if l_trans == "xhttp" or f_trans == "xhttp" then
+		return {
+			level = "info",
+			code = "xhttp_in_chain",
+			message = i18n.translate("Protocol Tip: XHTTP split-stream transport inside a multi-hop chain increases handshake RTT and may restrict inner UDP relay."),
+		}
+	end
+	return nil
+end
+
+-- Pre-extraction static tar.gz safety audit (tar-bomb size cap, entry cap, symlink/hardlink/device rejection, .. traversal guard, and /tmp free-space check)
+function verify_tar_gz_safe(archive_path, opts)
+	opts = type(opts) == "table" and opts or {}
+	local max_comp = tonumber(opts.max_compressed_bytes) or (8 * 1024 * 1024)
+	local max_exp = tonumber(opts.max_expanded_bytes) or (16 * 1024 * 1024)
+	local max_ent = tonumber(opts.max_entries) or 256
+	local target_fs = opts.target_fs or "/tmp"
+
+	if not archive_path or archive_path == "" or not fs.access(archive_path) then
+		return false, i18n.translate("Archive file does not exist.")
+	end
+	local comp_sz = tonumber(fs.stat(archive_path, "size") or 0) or 0
+	if comp_sz < 20 then
+		return false, i18n.translate("Archive file is empty or truncated.")
+	end
+	if comp_sz > max_comp then
+		return false, i18n.translate("Archive file exceeds the maximum allowed compressed size limit.")
+	end
+
+	local fp = io.open(archive_path, "rb")
+	if not fp then
+		return false, i18n.translate("Unable to read archive file.")
+	end
+	local magic = fp:read(2) or ""
+	fp:close()
+	if #magic < 2 or magic:byte(1) ~= 0x1f or magic:byte(2) ~= 0x8b then
+		return false, i18n.translate("Invalid archive header (gzip .tar.gz format required).")
+	end
+
+	local cmd = "LC_ALL=C tar -tvzf " .. util.shellquote(archive_path) .. " 2>/dev/null; printf '\\n__RC__:%d' $?"
+	local raw = luci.sys.exec(cmd) or ""
+	local list_body, rc_s = raw:match("^(.*)\n__RC__:(%d+)%s*$")
+	if not list_body or tonumber(rc_s) ~= 0 then
+		return false, i18n.translate("Invalid or corrupted KWall backup archive.")
+	end
+
+	local entry_cnt = 0
+	local total_bytes = 0
+	for line in list_body:gmatch("[^\r\n]+") do
+		if line ~= "" then
+			entry_cnt = entry_cnt + 1
+			if entry_cnt > max_ent then
+				return false, i18n.translate("Archive rejected: contains too many files.")
+			end
+			local mchar = line:sub(1, 1)
+			if mchar ~= "-" and mchar ~= "d" then
+				return false, i18n.translate("Archive rejected: symbolic links or special device files are not allowed.")
+			end
+			if line:find(" %-> ") or line:find(" link to ", 1, true) then
+				return false, i18n.translate("Archive rejected: hard links or symbolic links are not allowed.")
+			end
+			-- BusyBox & GNU tar -tvzf format: perms owner/group SIZE YYYY-MM-DD HH:MM(:SS) PATH
+			local sz_s, member_path = line:match("^%S+%s+%S+%s+(%d+)%s+%d%d%d%d%-%d%d%-%d%d%s+[%d:]+%s+(.+)$")
+			if not sz_s then
+				sz_s, member_path = line:match("^%S+%s+%S+%s+(%d+)%s+%a+%s+%d+%s+[%d:]+%s+(.+)$")
+			end
+			if not sz_s or not member_path then
+				return false, i18n.translate("Archive rejected: unrecognized tar entry metadata.")
+			end
+			total_bytes = total_bytes + (tonumber(sz_s) or 0)
+			if total_bytes > max_exp then
+				return false, i18n.translate("Archive rejected: uncompressed payload exceeds the 16 MB safety limit.")
+			end
+			if member_path:find("%c") or member_path:sub(1, 1) == "/" then
+				return false, i18n.translate("Archive rejected: unsafe absolute or control-character member path.")
+			end
+			for seg in member_path:gmatch("[^/]+") do
+				if seg == ".." then
+					return false, i18n.translate("Archive rejected: path traversal (..) is not allowed.")
+				end
+			end
+		end
+	end
+
+	if entry_cnt == 0 then
+		return false, i18n.translate("Archive rejected: archive contains no files.")
+	end
+
+	local df_out = luci.sys.exec("df -Pk " .. util.shellquote(target_fs) .. " 2>/dev/null") or ""
+	local avail_kb = nil
+	for ln in df_out:gmatch("[^\r\n]+") do
+		local ak = ln:match("^%S+%s+%d+%s+%d+%s+(%d+)%s+")
+		if ak then avail_kb = tonumber(ak) end
+	end
+	local need_kb = math.ceil(total_bytes / 1024) + 2048
+	if avail_kb and avail_kb < need_kb then
+		return false, i18n.translate("Insufficient free memory in /tmp to safely extract this archive.")
+	end
+
+	return true, { entries = entry_cnt, total_bytes = total_bytes }
+end
+
+function get_router_lan_ipv4()
+	local raw_lip = uci:get("network", "lan", "ipaddr")
+	if type(raw_lip) == "table" then raw_lip = raw_lip[1] end
+	local lip = trim(tostring(raw_lip or ""))
+	if lip:find("%s") then lip = lip:match("^(%S+)") or lip end
+	if lip:find("/") then lip = lip:match("^([^/]+)") or lip end
+	if datatypes.ip4addr(lip) then
+		return lip
+	end
+	local out = luci.sys.exec("ip -4 -o addr show br-lan 2>/dev/null || ip -4 -o addr show lan 2>/dev/null") or ""
+	local cand = out:match("inet%s+([%d%.]+)")
+	if cand and datatypes.ip4addr(cand) then
+		return cand
+	end
+	return ""
+end
+
+-- On-demand port conflict process attribution (extracts ONLY binary short name + PID; never leaks cmdline arguments)
+function find_port_conflict_holder(port_num, raw_probe_output)
+	local p = tonumber(port_num)
+	if not p or p < 1 or p > 65535 then return nil end
+	local out = raw_probe_output
+	if type(out) ~= "string" then
+		out = luci.sys.exec("ss -tulnp 2>/dev/null || netstat -tulnp 2>/dev/null") or ""
+	end
+	local p_str = tostring(p)
+	for line in out:gmatch("[^\r\n]+") do
+		-- Match :PORT followed by whitespace in local address column
+		local has_port = false
+		for tok in line:gmatch("%S+") do
+			local tp = tok:match(":(%d+)$")
+			if tp == p_str then
+				has_port = true
+				break
+			end
+		end
+		if has_port then
+			-- ss format: users:(("mosdns",pid=2140,fd=7))
+			local s_proc, s_pid = line:match('users:%(%("([^"]+)",pid=(%d+)')
+			if s_proc and s_pid then
+				local clean_p = s_proc:match("([^/]+)$") or s_proc
+				return { proc = clean_p, pid = tonumber(s_pid) }
+			end
+			-- BusyBox/netstat -tulnp format: 2140/mosdns
+			local n_pid, n_proc = line:match("%s(%d+)/([%w_%-%.]+)%s*$")
+			if not n_pid then
+				n_pid, n_proc = line:match("%s(%d+)/([^%s/]+)")
+			end
+			if n_pid and n_proc then
+				local clean_p = n_proc:match("([^/]+)$") or n_proc
+				return { proc = clean_p, pid = tonumber(n_pid) }
+			end
+		end
+	end
+	return nil
+end
+
+function explain_core_startup_error(raw_reason, port_lookup_fn)
+	local msg = trim(tostring(raw_reason or ""))
+	if msg == "" then return msg end
+	local low = msg:lower()
+	local lookup = type(port_lookup_fn) == "function" and port_lookup_fn or find_port_conflict_holder
+
+	if low:find("address already in use", 1, true) or (low:find("bind:", 1, true) and low:find("in use", 1, true)) then
+		local port = msg:match(":(%d+)[^:%d]*address already in use")
+			or msg:match("listen [^:]*:(%d+)")
+			or msg:match(":(%d+)")
+		if port then
+			local holder = lookup(tonumber(port))
+			if holder and holder.proc then
+				return msg .. string.format(" → " .. i18n.translate("Port %s is occupied by %s (PID %s); change port or stop the conflicting service."), tostring(port), tostring(holder.proc), tostring(holder.pid or "?"))
+			end
+			return msg .. string.format(" → " .. i18n.translate("Port %s is already occupied by another local service."), tostring(port))
+		end
+	elseif low:find("/dev/net/tun", 1, true) or (low:find("tun", 1, true) and low:find("no such file or directory", 1, true)) then
+		return msg .. " → " .. i18n.translate("Kernel TUN driver (/dev/net/tun) is missing; install kmod-tun or switch TCP/UDP forwarding to TProxy/Redirect.")
+	elseif low:find("x509:", 1, true) and (low:find("expired", 1, true) or low:find("not yet valid", 1, true)) then
+		return msg .. " → " .. i18n.translate("TLS certificate time validation failed; check router system clock or server certificate expiry.")
+	elseif low:find("unknown method", 1, true) or low:find("unsupported cipher", 1, true) then
+		return msg .. " → " .. i18n.translate("Node uses a deprecated cipher rejected by Sing-Box; switch to AEAD (aes-128-gcm / chacha20-ietf-poly1305) or 2022-blake3.")
+	end
+	return msg
+end
+
+function is_self_dns_port53_loop(addr_str, lan_ip)
+	local v = trim(tostring(addr_str or ""))
+	if v == "" then return false end
+	v = v:match("^([^,]+)") or v
+	v = v:gsub("^%a[%w%+%-%.]*://", ""):gsub("/.*$", "")
+	local host, port = v:match("^%[([^%]]+)%]:(%d+)$")
+	if not host then host, port = v:match("^%[([^%]]+)%]$"), nil end
+	if not host then host, port = v:match("^([^:#]+)[:#](%d+)$") end
+	if not host then
+		if datatypes.ip6addr(v) then
+			host, port = v, nil
+		else
+			host, port = v, nil
+		end
+	end
+	host = trim(tostring(host or "")):lower()
+	local pnum = tonumber(port) or 53
+	if pnum ~= 53 then
+		return false
+	end
+	local lip = trim(tostring(lan_ip or "")):lower()
+	if host == "127.0.0.1" or host == "::1" or host == "0.0.0.0" or host == "::" or host == "localhost" or (lip ~= "" and host == lip) then
+		return true
+	end
+	return false
+end
+
+function audit_dns_topology(custom_cfg)
+	local warnings = {}
+	local lan_ip = (custom_cfg and custom_cfg.lan_ip) or get_router_lan_ipv4()
+	local d_mode = (custom_cfg and custom_cfg.direct_dns_mode) or uci_get_c("@global[0]", "direct_dns_mode") or "udp"
+	local d_val = (d_mode == "doh" or d_mode == "http3")
+		and ((custom_cfg and custom_cfg.direct_dns_doh) or uci_get_c("@global[0]", "direct_dns_doh") or "")
+		or ((custom_cfg and custom_cfg.direct_dns) or uci_get_c("@global[0]", "direct_dns") or "")
+	local r_mode = (custom_cfg and custom_cfg.v2ray_dns_mode) or uci_get_c("@global[0]", "v2ray_dns_mode") or "tcp"
+	local r_val = (r_mode == "doh" or r_mode == "http3")
+		and ((custom_cfg and custom_cfg.remote_dns_doh) or uci_get_c("@global[0]", "remote_dns_doh") or "")
+		or ((custom_cfg and custom_cfg.remote_dns) or uci_get_c("@global[0]", "remote_dns") or "")
+
+	if is_self_dns_port53_loop(d_val, lan_ip) then
+		warnings[#warnings + 1] = {
+			level = "error",
+			code = "DIRECT_DNS_LOOP_53",
+			message = i18n.translate("Direct DNS points to router port 53 (127.0.0.1 / LAN IP), creating a dnsmasq <-> Sing-Box forwarding loop! Use an external DNS IP or a non-53 local upstream port."),
+		}
+	end
+	if is_self_dns_port53_loop(r_val, lan_ip) then
+		warnings[#warnings + 1] = {
+			level = "error",
+			code = "REMOTE_DNS_LOOP_53",
+			message = i18n.translate("Remote DNS points to router local port 53, which causes recursive DNS resolution failure."),
+		}
+	end
+
+	-- Check if Direct DoH uses a domain hostname WITHOUT a bootstrap IP (,IP) while active node is also a domain
+	if (d_mode == "doh" or d_mode == "http3") and d_val ~= "" then
+		local url_part, boot_ip = d_val:match("^([^,]+),%s*(.+)$")
+		url_part = url_part or d_val
+		local doh_host = url_part:gsub("^https?://", ""):gsub("[/:?#].*$", ""):gsub("^%[([^%]]+)%]$", "%1")
+		if doh_host ~= "" and not datatypes.ipaddr(doh_host) and (not boot_ip or not datatypes.ipaddr(trim(boot_ip))) then
+			warnings[#warnings + 1] = {
+				level = "warn",
+				code = "DIRECT_DOH_NO_BOOTSTRAP_IP",
+				message = string.format(i18n.translate("Direct DoH (%s) uses a domain without a bootstrap IP (,IP); append ',223.5.5.5' or ',1.1.1.1' to avoid cold-boot resolution deadlock."), doh_host),
+			}
+		end
+	end
+
+	return warnings
 end
 
 
@@ -9427,7 +9826,13 @@ function sync_system_clock_direct()
 	local ntpd_bin = fs.access("/usr/sbin/ntpd") and "/usr/sbin/ntpd" or (fs.access("/sbin/ntpd") and "/sbin/ntpd" or nil)
 	local synced_method = nil
 	if ntpd_bin then
-		local rc = sys.call("timeout 5 " .. ntpd_bin .. " -q -n -p ntp.aliyun.com -p ntp.tencent.com -p time.apple.com >/dev/null 2>&1")
+		local ntpd_cmd = ntpd_bin .. " -q -n -p ntp.aliyun.com -p ntp.tencent.com -p time.apple.com >/dev/null 2>&1"
+		local rc
+		if fs.access("/usr/bin/timeout") or fs.access("/bin/timeout") then
+			rc = sys.call("timeout 5 " .. ntpd_cmd)
+		else
+			rc = sys.call("( " .. ntpd_cmd .. " ) & _tp=$!; ( sleep 5; kill -9 $_tp 2>/dev/null ) & _wp=$!; wait $_tp 2>/dev/null; _rc=$?; kill -9 $_wp 2>/dev/null; exit $_rc")
+		end
 		if rc == 0 then
 			synced_method = "ntp"
 		end
@@ -9788,13 +10193,15 @@ function start_controlled_pcap_capture(filter_ip, filter_port, duration_sec)
 	local dur = math.min(15, math.max(3, tonumber(duration_sec) or 12))
 	local now_ts = os.time() or 0
 	-- Fuse 2 & 3: `-s 160 -c 1500` (~250KB headers-only, hard < 2MB) + `timeout <dur>` watchdog
-	local cmd = string.format(
-		"(timeout %d %s -n -i any -s 160 -c 1500 -w %s %s >/dev/null 2>&1) </dev/null >/dev/null 2>&1 & echo $!",
-		dur,
+	local has_to = (fs.access("/usr/bin/timeout") or fs.access("/bin/timeout"))
+	local inner_cap = string.format("%s -n -i any -s 160 -c 1500 -w %s %s >/dev/null 2>&1",
 		util.shellquote(cap.tcpdump_bin),
 		util.shellquote(PCAP_OUTPUT_FILE),
 		util.shellquote(cap.bpf)
 	)
+	local cmd = has_to
+		and string.format("(timeout %d %s) </dev/null >/dev/null 2>&1 & echo $!", dur, inner_cap)
+		or string.format("( %s & _tp=$!; ( sleep %d; kill -9 $_tp 2>/dev/null ) >/dev/null 2>&1 & wait $_tp 2>/dev/null ) </dev/null >/dev/null 2>&1 & echo $!", inner_cap, dur)
 	local pid_s = trim(sys.exec(cmd) or ""):match("(%d+)%s*$") or ""
 	fs.writefile(PCAP_STATE_FILE, jsonc.stringify({
 		pid = pid_s,
@@ -10255,4 +10662,322 @@ function validate_custom_outbound_schema(parsed)
 		end
 	end
 	return true, nil
+end
+
+
+-- [[ r58: Meow-Inspired Zero-Side-Effect Enhancements (Display Log Masking, Zero-Wear Logbook & PCAP Summary) ]]
+
+LOGBOOK_RAM_FILE = TMP_PATH .. "/logbook.json"
+LOGBOOK_FLASH_FILE = "/etc/kwall/logbook.json"
+RUN_SENTINEL_FILE = "/etc/kwall/.run_sentinel"
+LOGBOOK_MAX_ENTRIES = 40
+
+local _CRED_QUERY_KEYS = {
+	token = true, access_token = true, api_key = true, apikey = true,
+	key = true, password = true, passwd = true, pass = true,
+	secret = true, auth = true, auth_str = true, psk = true,
+	private_key = true, license = true, uuid = true,
+}
+
+function mask_log_credentials(text)
+	if type(text) ~= "string" or text == "" then
+		return text or ""
+	end
+	local s = text
+	-- 1) URI userinfo credentials (e.g. vless://uuid@host, socks5://user:pass@host)
+	s = s:gsub("([%w%+%-%.]+://)([^/%s@\"'<>]+)@", function(scheme, userinfo)
+		local sl = scheme:lower()
+		if sl == "http://" or sl == "https://" or sl == "socks://" or sl == "socks5://" or sl == "socks5h://"
+			or sl == "vless://" or sl == "trojan://" or sl == "ss://" or sl == "ssr://"
+			or sl == "hysteria2://" or sl == "hy2://" or sl == "tuic://" or sl == "anytls://" or sl == "wireguard://" then
+			if #userinfo <= 6 then
+				return scheme .. "***@"
+			end
+			return scheme .. userinfo:sub(1, 3) .. "***@"
+		end
+		return scheme .. userinfo .. "@"
+	end)
+	-- 2) URL query credential parameters (?token=xxx&sni=yyy -> ?token=***&sni=yyy)
+	s = s:gsub("([%?&])([%w_%-]+)=([^&#%s\"'<>]+)", function(sep, k, v)
+		if _CRED_QUERY_KEYS[k:lower()] then
+			if #v > 8 then
+				return sep .. k .. "=" .. v:sub(1, 3) .. "***"
+			end
+			return sep .. k .. "=***"
+		end
+		return sep .. k .. "=" .. v
+	end)
+	-- 3) Standard 8-4-4-4-12 UUIDs -> preserve outer 4 hex chars for correlation while masking core secret
+	s = s:gsub("(%x%x%x%x)%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x(%x%x%x%x)", "%1****-****-****-****-********%2")
+	-- 4) JSON / structured log key=value / Bearer token secrets in debug dumps
+	s = s:gsub('("([%w_%-]*password[%w_%-]*)"%s*:%s*")([^"]+)(")', '%1***%4')
+	s = s:gsub('("([%w_%-]*secret[%w_%-]*)"%s*:%s*")([^"]+)(")', '%1***%4')
+	s = s:gsub('("([%w_%-]*token[%w_%-]*)"%s*:%s*")([^"]+)(")', '%1***%4')
+	s = s:gsub('("(private_key)"%s*:%s*")([^"]+)(")', '%1***%4')
+	s = s:gsub('("(auth_str)"%s*:%s*")([^"]+)(")', '%1***%4')
+	s = s:gsub('("(psk)"%s*:%s*")([^"]+)(")', '%1***%4')
+	s = s:gsub('([%s,;%(%[])([%w_%-]+)=(["\'])([^"\']+)(%3)', function(pre, k, q, v)
+		local kl = k:lower()
+		if _CRED_QUERY_KEYS[kl] or kl:find("password", 1, true) or kl:find("secret", 1, true) or kl:find("token", 1, true) then
+			return pre .. k .. "=" .. q .. "***" .. q
+		end
+		return pre .. k .. "=" .. q .. v .. q
+	end)
+	s = s:gsub('([%s,;%(%[])([%w_%-]+)=([^%s,;%)%]"<>]+)', function(pre, k, v)
+		local kl = k:lower()
+		if _CRED_QUERY_KEYS[kl] or kl:find("password", 1, true) or kl:find("secret", 1, true) or kl:find("token", 1, true) then
+			if v:sub(1, 1) == '"' or v:sub(1, 1) == "'" or v == "***" or v:find("%*%*%*%*", 1, true) then
+				return pre .. k .. "=" .. v
+			end
+			return pre .. k .. "=***"
+		end
+		return pre .. k .. "=" .. v
+	end)
+	s = s:gsub("([Bb]earer%s+)([%w%-_%.~%+/=]+)", function(p, tok)
+		if #tok > 8 then return p .. tok:sub(1, 4) .. "***" end
+		return p .. "***"
+	end)
+	return s
+end
+
+local function _acquire_logbook_lock()
+	if not nixio or type(nixio.open) ~= "function" then return nil end
+	fs.mkdirr("/var/lock")
+	local lf = nixio.open("/var/lock/kwall_logbook.lock", "w", 600)
+	if not lf then return nil end
+	for _ = 1, 4 do
+		if lf:lock("tlock") then
+			return lf
+		end
+		if nixio.nanosleep then pcall(nixio.nanosleep, 0, 15000000) end
+	end
+	pcall(function() lf:close() end)
+	return nil
+end
+
+local function _release_logbook_lock(lf)
+	if lf then
+		pcall(function() lf:lock("ulock") end)
+		pcall(function() lf:close() end)
+	end
+end
+
+local function _write_json_atomic(target_path, data_tbl)
+	local raw = jsonc.stringify(data_tbl) or "[]"
+	local tmp = target_path .. ".tmp." .. tostring((nixio and nixio.getpid and nixio.getpid()) or math.random(10000, 99999))
+	fs.writefile(tmp, raw)
+	if not os.rename(tmp, target_path) then
+		pcall(fs.remove, tmp)
+		fs.writefile(target_path, raw)
+	end
+end
+
+local function _load_logbook_unlocked()
+	fs.mkdirr(TMP_PATH)
+	if fs.access(LOGBOOK_RAM_FILE) then
+		local ok, tbl = pcall(jsonc.parse, fs.readfile(LOGBOOK_RAM_FILE) or "")
+		if ok and type(tbl) == "table" then
+			return tbl
+		end
+	end
+	if fs.access(LOGBOOK_FLASH_FILE) then
+		local ok, tbl = pcall(jsonc.parse, fs.readfile(LOGBOOK_FLASH_FILE) or "")
+		if ok and type(tbl) == "table" then
+			pcall(_write_json_atomic, LOGBOOK_RAM_FILE, tbl)
+			return tbl
+		end
+	end
+	return {}
+end
+
+function read_logbook()
+	local entries = _load_logbook_unlocked()
+	local warn_cnt, err_cnt, unclean_recent = 0, 0, false
+	local now_ts = os.time() or 0
+	for _, it in ipairs(entries) do
+		if type(it) == "table" then
+			local lv = tostring(it.level or "info")
+			local is_rec = (tonumber(it.recovered_ts) or 0) >= (tonumber(it.last_ts) or 0) and (tonumber(it.recovered_ts) or 0) > 0
+			if not is_rec then
+				if lv == "error" then
+					err_cnt = err_cnt + 1
+				elseif lv == "warn" then
+					warn_cnt = warn_cnt + 1
+				end
+			end
+			if it.kind == "engine.unclean_exit" and not it.ack and not is_rec and (now_ts - (tonumber(it.last_ts) or 0)) < 86400 then
+				unclean_recent = true
+			end
+		end
+	end
+	return {
+		entries = entries,
+		warn_count = warn_cnt,
+		error_count = err_cnt,
+		unclean_recent = unclean_recent,
+	}
+end
+
+function record_logbook_event(kind, level, subject, msg, persist_flash)
+	kind = trim(tostring(kind or "engine.event"))
+	level = trim(tostring(level or "info")):lower()
+	if level ~= "info" and level ~= "warn" and level ~= "error" then
+		level = "info"
+	end
+	subject = trim(tostring(subject or ""))
+	local clean_msg = trim(tostring(msg or "")):gsub("\27%[[0-9;]*m", ""):gsub("%s+", " ")
+	clean_msg = mask_log_credentials(clean_msg):sub(1, 240)
+	if clean_msg == "" then return false end
+
+	local lf = _acquire_logbook_lock()
+	local entries = _load_logbook_unlocked()
+	local now_ts = os.time() or 0
+	local folded = false
+
+	-- Fold consecutive or active same-(kind, subject, level) failures/warnings within 24h (ADR-0014 zero-spam invariant)
+	for idx = 1, math.min(#entries, 12) do
+		local e = entries[idx]
+		if type(e) == "table" and e.kind == kind and tostring(e.subject or "") == subject then
+			if e.level == level and (idx == 1 or (level ~= "info" and (now_ts - (tonumber(e.last_ts) or 0)) <= 86400)) then
+				e.count = (tonumber(e.count) or 1) + 1
+				e.last_ts = now_ts
+				e.msg = clean_msg
+				if idx > 1 then
+					table.remove(entries, idx)
+					table.insert(entries, 1, e)
+				end
+				folded = true
+			end
+			break
+		end
+	end
+
+	if not folded then
+		local next_id = 1
+		for _, e in ipairs(entries) do
+			if type(e) == "table" and tonumber(e.id) and tonumber(e.id) >= next_id then
+				next_id = tonumber(e.id) + 1
+			end
+		end
+		table.insert(entries, 1, {
+			id = next_id,
+			kind = kind,
+			level = level,
+			subject = (subject ~= "") and subject or nil,
+			msg = clean_msg,
+			count = 1,
+			first_ts = now_ts,
+			last_ts = now_ts,
+		})
+	end
+
+	while #entries > LOGBOOK_MAX_ENTRIES do
+		table.remove(entries)
+	end
+
+	pcall(_write_json_atomic, LOGBOOK_RAM_FILE, entries)
+	if persist_flash then
+		fs.mkdirr("/etc/kwall")
+		pcall(_write_json_atomic, LOGBOOK_FLASH_FILE, entries)
+	end
+	_release_logbook_lock(lf)
+	return true
+end
+
+-- Record recovery ONLY when the latest entry for (kind, subject) was in warn/error state (ADR-0014 logbook::failing)
+function record_logbook_recovery(kind, subject, msg)
+	kind = trim(tostring(kind or ""))
+	subject = trim(tostring(subject or ""))
+	if kind == "" then return false end
+	local lf = _acquire_logbook_lock()
+	local entries = _load_logbook_unlocked()
+	local need_rec = false
+	local now_ts = os.time() or 0
+	for _, e in ipairs(entries) do
+		if type(e) == "table" and e.kind == kind and tostring(e.subject or "") == subject then
+			if (e.level == "error" or e.level == "warn") and not e.recovered_ts then
+				e.recovered_ts = now_ts
+				need_rec = true
+			end
+			break
+		end
+	end
+	if need_rec then
+		pcall(_write_json_atomic, LOGBOOK_RAM_FILE, entries)
+	end
+	_release_logbook_lock(lf)
+	if need_rec then
+		return record_logbook_event(kind, "info", subject, msg, false)
+	end
+	return false
+end
+
+function sync_logbook_to_flash()
+	local lf = _acquire_logbook_lock()
+	if fs.access(LOGBOOK_RAM_FILE) then
+		local ok, tbl = pcall(jsonc.parse, fs.readfile(LOGBOOK_RAM_FILE) or "")
+		if ok and type(tbl) == "table" then
+			while #tbl > LOGBOOK_MAX_ENTRIES do table.remove(tbl) end
+			fs.mkdirr("/etc/kwall")
+			pcall(_write_json_atomic, LOGBOOK_FLASH_FILE, tbl)
+		end
+	end
+	_release_logbook_lock(lf)
+	return true
+end
+
+function clear_logbook()
+	local lf = _acquire_logbook_lock()
+	pcall(fs.remove, LOGBOOK_RAM_FILE)
+	pcall(fs.remove, LOGBOOK_FLASH_FILE)
+	_release_logbook_lock(lf)
+	return true
+end
+
+function preview_pcap_packets(max_pkts)
+	local lim = tonumber(max_pkts) or 50
+	if lim < 1 then lim = 1 elseif lim > 80 then lim = 80 end
+	if not fs.access(PCAP_OUTPUT_FILE) or (tonumber(fs.stat(PCAP_OUTPUT_FILE, "size") or 0) or 0) < 24 then
+		return { ok = false, message = i18n.translate("No active capture file in /tmp RAM (expired or already burned).") }
+	end
+	local tcpdump_bin = finded_com("tcpdump")
+	if not tcpdump_bin or tcpdump_bin == "" then
+		return { ok = false, message = i18n.translate("tcpdump binary not found.") }
+	end
+	-- Strictly -nn (zero blocking reverse DNS/port lookup) and -c <lim> bounded read
+	local cmd = string.format("%s -nn -t -c %d -r %s 2>/dev/null",
+		util.shellquote(tcpdump_bin), lim, util.shellquote(PCAP_OUTPUT_FILE))
+	local raw = luci.sys.exec(cmd) or ""
+	local rows = {}
+	for line in raw:gmatch("[^\r\n]+") do
+		local s = trim(line)
+		if s ~= "" then
+			local tag = "PKT"
+			if s:find("Flags %[R") then
+				tag = "RST"
+			elseif s:find("Flags %[S%.%]") then
+				tag = "SYN-ACK"
+			elseif s:find("Flags %[S") then
+				tag = "SYN"
+			elseif s:find("Flags %[F") then
+				tag = "FIN"
+			elseif s:find("ICMP") then
+				tag = "ICMP"
+			elseif s:find("%.53:") or s:find("%.53 ") or s:find("NXDomain") or s:find("ServFail") or s:find("A%?") or s:find("HTTPS%?") then
+				tag = "DNS"
+			elseif s:find("UDP") or s:find("quic") then
+				tag = "UDP"
+			end
+			rows[#rows + 1] = {
+				tag = tag,
+				summary = mask_log_credentials(s):sub(1, 220),
+			}
+		end
+	end
+	return {
+		ok = true,
+		count = #rows,
+		limit = lim,
+		packets = rows,
+	}
 end

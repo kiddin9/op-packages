@@ -496,7 +496,7 @@ local function encode_ss(node)
 		["aes-128-ctr"]=1, ["aes-192-ctr"]=1, ["aes-256-ctr"]=1, ["aes-128-cfb"]=1, ["aes-192-cfb"]=1, ["aes-256-cfb"]=1, ["rc4-md5"]=1, ["chacha20-ietf"]=1, ["xchacha20"]=1,
 	}
 	if not ss_method[node.cipher or ""] then
-		return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，因 Core 不支持 " .. (node.cipher or "") .. " 加密方式"
+		return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，加密算法 '" .. tostring(node.cipher or "empty") .. "' 已被现代内核弃用（建议改用 aes-128-gcm / chacha20-ietf-poly1305 / 2022-blake3 系列）"
 	end
 
 	local userinfo = node.cipher .. ":" .. node.password
@@ -3293,9 +3293,10 @@ function classify_sub_download_failure(curl_rc, http_code, body_head, access_mod
 		return {
 			stage = 1, code = "NET_TIMEOUT", may_pass = true,
 			title = "连接订阅服务器超时无响应",
-			why = "直连订阅服务器丢包超时（可能被墙阻断或机场订阅节点离线）。",
-			tip = "若主代理正在运行，可一键切换【通过代理更新】重试。",
+			why = (access_mode == "proxy") and "经当前代理通道拉取订阅超时（可能当前代理节点已失效或机场更换了入口）。" or "直连订阅服务器丢包超时（可能被墙阻断或机场订阅节点离线）。",
+			tip = (access_mode == "proxy") and "若所有节点均不可用，可点击【本次临时直连重试】应急拉取新节点（不会更改代理策略）。" or "若主代理正在运行，可一键切换【通过代理更新】重试。",
 			can_proxy_retry = (access_mode ~= "proxy"),
+			can_direct_retry = (access_mode == "proxy"),
 		}
 	elseif rc == 7 then
 		if access_mode == "proxy" then
@@ -3303,7 +3304,8 @@ function classify_sub_download_failure(curl_rc, http_code, body_head, access_mod
 				stage = 0, code = "LOCAL_PROXY_OFF", may_pass = false,
 				title = "本地代理端口未就绪，无法经代理更新",
 				why = "该订阅设为【通过代理更新】，但当前主代理未运行或已断连。",
-				tip = "请先启动可用节点，或临时将该订阅访问方式改为【自动/直连】。",
+				tip = "可先启动可用节点，或点击下方【本次临时直连重试】应急拉取（不会更改已保存的代理更新策略）。",
+				can_direct_retry = true,
 			}
 		end
 		return {
@@ -3325,8 +3327,9 @@ function classify_sub_download_failure(curl_rc, http_code, body_head, access_mod
 		stage = 1, code = (hc > 0) and ("HTTP_" .. tostring(hc)) or ("CURL_" .. tostring(rc)), may_pass = true,
 		title = "订阅拉取异常 (" .. ((hc > 0) and ("HTTP " .. tostring(hc)) or ("错误码 " .. tostring(rc))) .. ")",
 		why = "拉取订阅时在网络链路或远端出现异常。",
-		tip = "可尝试一键切换【通过代理更新】或检查订阅链接有效性。",
+		tip = (access_mode == "proxy") and "当前代理拉取异常，可尝试【本次临时直连重试】或检查订阅链接。" or "可尝试一键切换【通过代理更新】或检查订阅链接有效性。",
 		can_proxy_retry = (access_mode ~= "proxy"),
+		can_direct_retry = (access_mode == "proxy"),
 	}
 end
 

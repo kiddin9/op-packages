@@ -607,14 +607,21 @@ local function diag_domain()
 		resolved_ips[1] = clean_target
 	elseif g_enabled then
 		local is_takeover_dns = is_shunt and ((uci_get(g_node, "simple_takeover") or "1") ~= "0")
+		local _has_timeout_bin = (fs.access("/usr/bin/timeout") or fs.access("/bin/timeout")) and true or false
+		local function wrap_ns_timeout(sec, inner_cmd)
+			if _has_timeout_bin then
+				return "LC_ALL=C timeout " .. tostring(sec) .. " " .. inner_cmd
+			end
+			return "sh -c '( LC_ALL=C " .. inner_cmd .. " ) & _tp=$!; ( sleep " .. tostring(sec) .. "; kill -9 $_tp 2>/dev/null ) & _wp=$!; wait $_tp 2>/dev/null; _rc=$?; kill -9 $_wp 2>/dev/null; exit $_rc'"
+		end
 		local function query_local_nslookup()
 			local pnum = tonumber(dns_port) or 53
 			local ns_cmd
 			if pnum == 53 then
-				ns_cmd = "LC_ALL=C timeout 2 busybox nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1 2>/dev/null"
+				ns_cmd = wrap_ns_timeout(2, "busybox nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1 2>/dev/null")
 			else
-				ns_cmd = "LC_ALL=C timeout 2 busybox nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1:" .. tostring(pnum) .. " 2>/dev/null"
-					.. " || LC_ALL=C timeout 2 busybox nslookup " .. util.shellquote(clean_target) .. " '127.0.0.1#" .. tostring(pnum) .. "' 2>/dev/null"
+				ns_cmd = wrap_ns_timeout(2, "busybox nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1:" .. tostring(pnum) .. " 2>/dev/null")
+					.. " || " .. wrap_ns_timeout(2, "busybox nslookup " .. util.shellquote(clean_target) .. " '127.0.0.1#" .. tostring(pnum) .. "' 2>/dev/null")
 			end
 			local _, ns_out = api.exec_call_as_direct(ns_cmd)
 			local after_name = false
@@ -1819,7 +1826,7 @@ local function fault_selfcheck()
 	local sh = string.format([==[
 		D=%s
 		(curl -s -o /dev/null -w "%%{http_code}" --noproxy "*" --connect-timeout 2 --max-time 3 "https://connectivitycheck.platform.hicloud.com/generate_204" 2>/dev/null > "$D/wan") &
-		(timeout 3 nslookup www.baidu.com %s 2>/dev/null | grep -qE '([0-9]{1,3}\.){3}[0-9]{1,3}' && printf "ok" > "$D/dns" || printf "fail" > "$D/dns") &
+		(_run_t3() { if command -v timeout >/dev/null 2>&1; then timeout 3 "$@"; else ( "$@" ) & _p=$!; ( sleep 3; kill -9 $_p 2>/dev/null ) & _w=$!; wait $_p 2>/dev/null; _r=$?; kill -9 $_w 2>/dev/null; return $_r; fi; }; _run_t3 nslookup www.baidu.com %s 2>/dev/null | grep -qE '([0-9]{1,3}\.){3}[0-9]{1,3}' && printf "ok" > "$D/dns" || printf "fail" > "$D/dns") &
 		(%s > "$D/socks") &
 		(%s > "$D/node") &
 		wait
@@ -2267,16 +2274,20 @@ local function route_matrix_check(test_opts)
 		if not dns_port or dns_port <= 0 then
 			dns_port = tonumber(api.uci:get("dhcp", "@dnsmasq[0]", "port") or "") or 53
 		end
-		local dns_parts = { 'export PATH="/usr/sbin:/usr/bin:/sbin:/bin:$PATH"; nft list table inet kwall >/dev/null 2>&1 && printf "1" > ' .. util.shellquote(tmp_dir .. "/has_nft") .. ' || printf "0" > ' .. util.shellquote(tmp_dir .. "/has_nft") .. ';' }
+		local dns_parts = {
+			'export PATH="/usr/sbin:/usr/bin:/sbin:/bin:$PATH";',
+			'_kw_t3() { if command -v timeout >/dev/null 2>&1; then LC_ALL=C timeout 3 "$@"; else ( LC_ALL=C "$@" ) & _p=$!; ( sleep 3; kill -9 $_p 2>/dev/null ) & _w=$!; wait $_p 2>/dev/null; _r=$?; kill -9 $_w 2>/dev/null; return $_r; fi; };',
+			'nft list table inet kwall >/dev/null 2>&1 && printf "1" > ' .. util.shellquote(tmp_dir .. "/has_nft") .. ' || printf "0" > ' .. util.shellquote(tmp_dir .. "/has_nft") .. ';'
+		}
 		for idx, site in ipairs(MATRIX_SITES) do
 			local qh = util.shellquote(site.host)
 			local out_ns = util.shellquote(tmp_dir .. "/ns_" .. tostring(idx))
 			if dns_port == 53 then
-				dns_parts[#dns_parts + 1] = "( LC_ALL=C timeout 3 busybox nslookup " .. qh .. " 127.0.0.1 > " .. out_ns .. " 2>/dev/null ) &"
+				dns_parts[#dns_parts + 1] = "( _kw_t3 busybox nslookup " .. qh .. " 127.0.0.1 > " .. out_ns .. " 2>/dev/null ) &"
 			else
 				local pstr = tostring(dns_port)
-				dns_parts[#dns_parts + 1] = "( LC_ALL=C timeout 3 busybox nslookup " .. qh .. " 127.0.0.1:" .. pstr .. " > " .. out_ns .. " 2>/dev/null"
-					.. " || LC_ALL=C timeout 3 busybox nslookup " .. qh .. " '127.0.0.1#" .. pstr .. "' > " .. out_ns .. " 2>/dev/null ) &"
+				dns_parts[#dns_parts + 1] = "( _kw_t3 busybox nslookup " .. qh .. " 127.0.0.1:" .. pstr .. " > " .. out_ns .. " 2>/dev/null"
+					.. " || _kw_t3 busybox nslookup " .. qh .. " '127.0.0.1#" .. pstr .. "' > " .. out_ns .. " 2>/dev/null ) &"
 			end
 		end
 		dns_parts[#dns_parts + 1] = "wait"
@@ -2618,6 +2629,7 @@ local function route_matrix_check(test_opts)
 		}
 	end
 
+	local dns_warnings = (api.audit_dns_topology and api.audit_dns_topology()) or {}
 	http_write_json({
 		ok = true,
 		is_shunt = is_shunt,
@@ -2627,6 +2639,7 @@ local function route_matrix_check(test_opts)
 		warn_count = warn_cnt,
 		fail_count = fail_cnt,
 		has_drift = has_drift,
+		dns_warnings = (#dns_warnings > 0) and dns_warnings or nil,
 		results = results,
 	})
 end
@@ -3046,7 +3059,7 @@ local function dns_auto_tune()
 			uci_set("@global[0]", "direct_dns", d_dns)
 		end
 		ensure_normal_dns_mode()
-		uci_save(true, true)
+		uci_save(true, false)
 		local reloaded = trigger_background_service_reload()
 		http_write_json({
 			ok = true,
@@ -4196,6 +4209,11 @@ local function pcap_capture_action()
 	elseif act == "burn" then
 		local cap = api.stop_or_burn_pcap_capture(true)
 		http_write_json({ ok = true, cap = cap })
+		return
+	elseif act == "preview" then
+		api.stop_or_burn_pcap_capture(false)
+		local prev = (type(api.preview_pcap_packets) == "function") and api.preview_pcap_packets(50) or { ok = false, message = "Preview unavailable" }
+		http_write_json(prev)
 		return
 	elseif act == "download" then
 		api.stop_or_burn_pcap_capture(false)

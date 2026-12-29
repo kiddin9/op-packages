@@ -85,6 +85,7 @@ local function get_geosite_dat_path()
 	if dir:sub(-1) ~= "/" then dir = dir .. "/" end
 	local p = dir .. "geosite.dat"
 	if is_file_nonzero(p) then return p end
+	if is_file_nonzero("/tmp/etc/kwall_assets/geosite.dat") then return "/tmp/etc/kwall_assets/geosite.dat" end
 	if is_file_nonzero("/usr/share/v2ray/geosite.dat") then return "/usr/share/v2ray/geosite.dat" end
 	return nil
 end
@@ -301,7 +302,7 @@ local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out
 						end
 						if is_file_nonzero(srs_path) then
 							local tmp_json = TMP_PATH .. "/srs_dec_" .. cname .. "_" .. tostring(os.time()) .. ".json"
-							local rc = sys.call(string.format("%s rule-set decompile %q -o %q >/dev/null 2>&1", sb_bin, srs_path, tmp_json))
+							local rc = sys.call(string.format("%s rule-set decompile %s -o %s >/dev/null 2>&1", api.util.shellquote(sb_bin), api.util.shellquote(srs_path), api.util.shellquote(tmp_json)))
 							if rc == 0 and is_file_nonzero(tmp_json) then
 								local parsed = jsonc.parse(fs.readfile(tmp_json) or "")
 								api.remove(tmp_json)

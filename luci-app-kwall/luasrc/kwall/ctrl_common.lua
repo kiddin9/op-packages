@@ -98,12 +98,38 @@ local function detect_neighbor_proxy_conflict(force_refresh)
 		end
 	end
 
+	local function is_nft_neighbor_table_active(fam, tbl)
+		if not fam or not tbl or not fam:match("^[%w_]+$") or not tbl:match("^[%w_%-]+$") then
+			return false
+		end
+		local dump = luci.sys.exec("nft list table " .. fam .. " " .. tbl .. " 2>/dev/null") or ""
+		if dump == "" then return false end
+		for rl in dump:gmatch("[^\r\n]+") do
+			local s = api.trim(rl)
+			if s ~= "" and s ~= "}" and not s:find("^#")
+				and not s:find("^table%s") and not s:find("^chain%s")
+				and not s:find("^set%s") and not s:find("^map%s")
+				and not s:find("^type%s") and not s:find("^flags%s")
+				and not s:find("^elements%s*=") and not s:find("^auto%-merge")
+				and not s:find("^timeout%s") and not s:find("^gc%-interval%s")
+				and not s:find("^size%s") and not s:find("^policy%s") then
+				if s:find("tproxy", 1, true) or s:find("redirect", 1, true)
+					or s:find("dnat", 1, true) or s:find("jump ", 1, true)
+					or s:find("goto ", 1, true) or s:find("mark set", 1, true)
+					or s:find("queue", 1, true) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	local nft_out = luci.sys.exec("nft list tables 2>/dev/null") or ""
 	for line in nft_out:gmatch("[^\r\n]+") do
-		local tbl = line:match("^table%s+%S+%s+(%S+)")
-		if tbl then
+		local fam, tbl = line:match("^table%s+(%S+)%s+(%S+)")
+		if fam and tbl then
 			local tlow = tbl:lower()
-			if tlow ~= appname and NEIGHBOR_NFT_MAP[tlow] then
+			if tlow ~= appname and NEIGHBOR_NFT_MAP[tlow] and is_nft_neighbor_table_active(fam, tbl) then
 				add_hit(NEIGHBOR_NFT_MAP[tlow])
 			end
 		end
@@ -593,6 +619,7 @@ local function is_ip_in_chnroute(ip_or_u32)
 end
 
 local BUILTIN_GEOSITE_HINTS = {
+	["geosite/category-ads-all"] = { "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com", "admob.com", "app-measurement.com", "pos.baidu.com", "cpro.baidustatic.com", "hm.baidu.com", "e.qq.com", "gdt.qq.com", "ad.xiaomi.com", "mistat.xiaomi.com", "ads.tiktok.com", "pangolin-sdk-toutiao.com", "tanx.com", "umeng.com" },
 	["geosite/openai"] = { "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com" },
 	["geosite/anthropic"] = { "anthropic.com", "claude.ai", "claudeusercontent.com" },
 	["geosite/apple-intelligence"] = { "apple-relay.cloudflare.com", "apple-relay.fastly-edge.com", "cp4.cloudflare.com" },

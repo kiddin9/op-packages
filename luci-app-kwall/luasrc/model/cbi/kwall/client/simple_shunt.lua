@@ -871,7 +871,23 @@ o_banner.cfgvalue = function()
 		};
 	})();
 	</script>]]
-	return zero_guide .. overlay_html .. page_action_sw_script .. sri_jump_prefix .. shunt_probe_script .. string.format([[
+	local try_trace_i18n_script = string.format(
+		'<script type="text/javascript">window._pwTryTraceI18n=%s;</script>',
+		(api.jsonc.stringify({
+			dns_ip = translate("DNS→IP"),
+			dns_ip_tip = translate("Resolve domain via local DNS to also verify 2nd-stage IP/CIDR & GeoIP-CN rules"),
+			trace_btn = translate("Rule Waterfall"),
+			ip_sniff_hint = translate("Bare IP target: domain/GeoSite rules only trigger at runtime when TLS SNI / HTTP Host sniffing identifies a domain."),
+			resolved_lbl = translate("Resolved IP"),
+			fakeip_lbl = translate("FakeIP mode active (domain rules match directly before remote DNS)"),
+			indet_warn = translate("device policy rule(s) could intercept earlier depending on LAN source device (pick a device above to verify)."),
+			st_matched = translate("Matched"),
+			st_indet = translate("Device Needed"),
+			st_miss = translate("No Match"),
+			st_skip = translate("Skipped"),
+		}) or "{}"):gsub("</", "<\\/")
+	)
+	return zero_guide .. overlay_html .. page_action_sw_script .. sri_jump_prefix .. shunt_probe_script .. try_trace_i18n_script .. string.format([[
 		<input type="hidden" id="pw_apply_simple_shunt" name="pw_apply_simple_shunt" value="0" />
 		<script type="text/javascript">
 			window.pwSubmitSimpleShunt = function(btn) {
@@ -919,7 +935,17 @@ o_banner.cfgvalue = function()
 				var srcVal = devSel ? (devSel.value || "") : "";
 				var protoSel = document.getElementById("pw_spl_try_proto");
 				var pParts = ((protoSel && protoSel.value) || "tcp:443").split(":");
-				XHR.get('%s', { target: q, source: srcVal, network: pParts[0] || "tcp", port: pParts[1] || "443" }, function(x, res) {
+				var resChk = document.getElementById("pw_spl_try_resolve");
+				var traceBox = document.getElementById("pw_spl_try_trace_box");
+				var wantDetail = (window._pwTryTraceOpen || (resChk && resChk.checked)) ? "1" : "1";
+				XHR.get('%s', {
+					target: q,
+					source: srcVal,
+					network: pParts[0] || "tcp",
+					port: pParts[1] || "443",
+					detail: wantDetail,
+					resolve: (resChk && resChk.checked) ? "1" : "0"
+				}, function(x, res) {
 					box.style.display = "inline-flex";
 					var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
 					if (!x || x.status !== 200 || !res || !res.ok) {
@@ -953,9 +979,21 @@ o_banner.cfgvalue = function()
 					}
 					pinBtns += '</span>';
 					var sriLink = window._pwSriBaseUrl ? (' <a href="' + esc(window._pwSriBaseUrl + "?tab=srs_view&q=" + encodeURIComponent(tClean)) + '" style="font-size:12px;text-decoration:underline;white-space:nowrap;">📦 ' + esc(window._pwSriJumpLbl || "Rule-Set Inspector") + ' →</a>') : "";
+					var TI = window._pwTryTraceI18n || {};
 					var chainStr = (Array.isArray(res.outbound_chain) && res.outbound_chain.length > 0) ? res.outbound_chain.join(" ➔ ") : res.outbound;
 					var sniffTag = res.sniff_protocol ? ("[" + esc(res.sniff_protocol) + "] ") : "";
-					box.innerHTML = '<span class="pw-pill ' + cls + '">' + sniffTag + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(chainStr) + '</b></span>' + pinBtns + extraLink + sriLink;
+					var resIpPill = "";
+					if (res.resolved_ip) {
+						resIpPill = ' <span class="pw-pill pw-pill-slate" style="font-size:11px;">DNS→IP: <code>' + esc(res.resolved_ip) + '</code></span>';
+					} else if (res.resolved_fakeip) {
+						resIpPill = ' <span class="pw-pill pw-pill-purple" style="font-size:11px;">FakeIP</span>';
+					}
+					var traceBtnHtml = (Array.isArray(res.rule_trace) && res.rule_trace.length > 0)
+						? (' <button type="button" class="pw-bare-btn pw-pill ' + (window._pwTryTraceOpen ? 'pw-pill-blue' : 'pw-pill-slate') + '" style="cursor:pointer;font-size:11.5px;" onclick="window.pwToggleShuntTryTrace()">📋 ' + esc(TI.trace_btn || "Rule Waterfall") + ' (' + res.rule_trace.length + ')</button>')
+						: "";
+					box.innerHTML = '<span class="pw-pill ' + cls + '">' + sniffTag + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(chainStr) + '</b></span>' + resIpPill + traceBtnHtml + pinBtns + extraLink + sriLink;
+					window._pwLastTryRes = res;
+					if (typeof window.pwRenderShuntTryTrace === "function") window.pwRenderShuntTryTrace();
 					if (res.matched_rule_id) {
 						var hitRow = document.getElementById("cbi-kwall-" + res.matched_rule_id);
 						if (hitRow) {
@@ -966,6 +1004,57 @@ o_banner.cfgvalue = function()
 						}
 					}
 				});
+			};
+			window._pwTryTraceOpen = false;
+			window._pwLastTryRes = null;
+			window.pwToggleShuntTryTrace = function() {
+				window._pwTryTraceOpen = !window._pwTryTraceOpen;
+				window.pwRenderShuntTryTrace();
+				if (window._pwLastTryRes) {
+					var inp = document.getElementById("pw_spl_try_inp");
+					if (inp && inp.value && !Array.isArray(window._pwLastTryRes.rule_trace)) window.pwRunShuntTry();
+				}
+			};
+			window.pwRenderShuntTryTrace = function() {
+				var tbox = document.getElementById("pw_spl_try_trace_box");
+				var res = window._pwLastTryRes;
+				if (!tbox) return;
+				if (!res || (!window._pwTryTraceOpen && !res.ip_only_sniff_hint && !res.indeterminate_count)) {
+					tbox.style.display = "none";
+					tbox.innerHTML = "";
+					return;
+				}
+				var TI = window._pwTryTraceI18n || {};
+				var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
+				var notes = [];
+				if (res.ip_only_sniff_hint) {
+					notes.push('<div style="font-size:11.5px;padding:4px 8px;border-radius:6px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.24);">💡 ' + esc(TI.ip_sniff_hint || "Bare IP target") + '</div>');
+				}
+				if (res.indeterminate_count && res.indeterminate_count > 0) {
+					notes.push('<div style="font-size:11.5px;padding:4px 8px;border-radius:6px;background:rgba(245,158,11,0.10);border:1px solid rgba(245,158,11,0.32);">⚠ <b>' + res.indeterminate_count + '</b> ' + esc(TI.indet_warn || "device policy rule(s) could intercept earlier.") + '</div>');
+				}
+				var rowsHtml = "";
+				if (window._pwTryTraceOpen && Array.isArray(res.rule_trace) && res.rule_trace.length > 0) {
+					rowsHtml = '<div style="display:flex;flex-direction:column;gap:3px;max-height:210px;overflow-y:auto;padding-top:2px;">' + res.rule_trace.map(function(tr) {
+						var stPill = "";
+						if (tr.status === "matched") stPill = '<span class="pw-pill pw-pill-green" style="font-size:10.5px;">✓ ' + esc(TI.st_matched || "Matched") + '</span>';
+						else if (tr.status === "indeterminate") stPill = '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ ' + esc(TI.st_indet || "Device Needed") + '</span>';
+						else if (tr.status === "skipped") stPill = '<span class="pw-pill pw-pill-slate" style="font-size:10.5px;opacity:0.65;">· ' + esc(TI.st_skip || "Skipped") + '</span>';
+						else stPill = '<span class="pw-pill pw-pill-slate" style="font-size:10.5px;">– ' + esc(TI.st_miss || "No Match") + '</span>';
+						var rowStyle = (tr.status === "matched") ? "background:rgba(22,163,74,0.08);border:1px solid rgba(22,163,74,0.28);" : ((tr.status === "indeterminate") ? "background:rgba(245,158,11,0.07);border:1px solid rgba(245,158,11,0.24);" : "border:1px solid rgba(127,127,127,0.14);");
+						return '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:4px 8px;border-radius:6px;font-size:11.5px;' + rowStyle + '">'
+							+ '<div style="display:inline-flex;align-items:center;gap:6px;min-width:0;">' + stPill + '<b>' + esc(tr.title) + '</b> <span style="opacity:0.74;">→ ' + esc(tr.outbound) + '</span></div>'
+							+ '<span style="opacity:0.78;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;">' + esc(tr.reason) + '</span>'
+							+ '</div>';
+					}).join("") + '</div>';
+				}
+				if (!notes.length && !rowsHtml) {
+					tbox.style.display = "none";
+					tbox.innerHTML = "";
+					return;
+				}
+				tbox.innerHTML = notes.join("") + rowsHtml;
+				tbox.style.display = "flex";
 			};
 			window.pwQuickPinFromTry = function(targetVal, policy) {
 				if (!targetVal || !policy) return;
@@ -1080,10 +1169,16 @@ o_banner.cfgvalue = function()
 					<option value="udp:53">UDP:53 (DNS)</option>
 					<option value="udp:3478">UDP:3478 (STUN)</option>
 				</select>
-				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 250px;min-width:190px;max-width:420px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
+				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 230px;min-width:180px;max-width:390px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
+				<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;white-space:nowrap;opacity:0.88;" id="pw_spl_try_res_lbl">
+					<input type="checkbox" id="pw_spl_try_resolve" class="cbi-input-checkbox" style="margin:0;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();" />
+					<span id="pw_spl_try_res_txt">DNS→IP</span>
+				</label>
 				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 12px !important;font-size:12px;display:inline-flex;align-items:center;" onclick="window.pwRunShuntTry()">%s</button>
 				<span id="pw_spl_try_res" style="display:none;align-items:center;flex-wrap:wrap;gap:6px;"></span>
 			</div>
+			<div id="pw_spl_try_trace_box" style="display:none;flex-direction:column;gap:5px;margin-top:7px;padding-top:7px;border-top:1px dotted rgba(127,127,127,0.22);"></div>
+			<script type="text/javascript">(function(){var t=window._pwTryTraceI18n||{};var l=document.getElementById("pw_spl_try_res_lbl");var s=document.getElementById("pw_spl_try_res_txt");if(l&&t.dns_ip_tip)l.title=t.dns_ip_tip;if(s&&t.dns_ip)s.textContent=t.dns_ip;})();</script>
 		</div>
 	]],
 	xml.pcdata(current_node_id),

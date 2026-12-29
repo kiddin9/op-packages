@@ -37,6 +37,7 @@ start_service() {
 	/usr/bin/lua /usr/lib/lua/luci/kwall/server_app.lua prepare 9>&-
 	if [ ! -s "$MANIFEST" ]; then
 		exec 9>&-
+		( sleep 1; reload_fw4_memory ) </dev/null >/dev/null 2>&1 &
 		return 0
 	fi
 

@@ -545,7 +545,7 @@ do
 						CONFIG[#CONFIG + 1] = {
 							log = false,
 							currentNode = section,
-							remarks = "简洁分流" .. e.remarks .. "节点",
+							remarks = "简洁分流" .. tostring(e.remarks or e[".name"] or "") .. "节点",
 							set = function(o, server)
 								if not server or server == "" then
 									do_del()
@@ -2422,12 +2422,13 @@ local function select_node(nodes, config, parentConfig)
 		if config.currentNode["Socks"] then
 			server = config.currentNode.Socks
 		end
+		local cfg_label = tostring(config.remarks or config.remark or config.id or "未命名项")
 		-- 特别优先级 cfgid
 		if config.currentNode[".name"] then
 			for _, node in ipairs(nodes) do
 				if node[".name"] == config.currentNode[".name"] then
 					if config.log == nil or config.log == true then
-						log('更新【' .. config.remarks .. '】匹配节点：' .. (node.remarks or node[".name"]))
+						log('更新【' .. cfg_label .. '】匹配节点：' .. tostring(node.remarks or node.name or node[".name"] or ""))
 					end
 					server = node[".name"]
 					break
@@ -2452,7 +2453,7 @@ local function select_node(nodes, config, parentConfig)
 			end
 			if best then
 				if config.log == nil or config.log == true then
-					log('更新【' .. config.remarks .. '】第' .. (MATCH_LEVEL_CN[priority] or tostring(priority)) .. '匹配节点：' .. (best.remarks or best[".name"]))
+					log('更新【' .. cfg_label .. '】第' .. (MATCH_LEVEL_CN[priority] or tostring(priority)) .. '匹配节点：' .. tostring(best.remarks or best.name or best[".name"] or ""))
 				end
 				server = best[".name"]
 			end
@@ -2475,7 +2476,7 @@ local function select_node(nodes, config, parentConfig)
 					end
 					pick_node = pick_node or nodes_table[1]
 					if config.log == nil or config.log == true then
-						log('【' .. config.remarks .. '】' .. '无法找到最匹配的节点，当前已更换为：' .. pick_node.remarks)
+						log('【' .. cfg_label .. '】无法找到最匹配的节点，当前已更换为：' .. tostring(pick_node.remarks or pick_node.name or pick_node[".name"] or "N/A"))
 					end
 					server = pick_node[".name"]
 				end
@@ -3122,20 +3123,22 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 						end
 						local is_info_card = (result.address == "127.0.0.1" or result.address == "0.0.0.0")
 							or (api.is_failover_info_node and api.is_failover_info_node(result.remarks or ""))
+						local res_rmk = tostring(result.remarks or result.address or "未命名节点")
+						local res_typ = tostring(result.type or result.protocol or "未知")
 						if result.error_msg then
-							log('丢弃节点：' .. result.remarks .. " ，原因：" .. result.error_msg)
-							if not is_info_card then add_skip(result.remarks, result.error_msg) end
+							log('丢弃节点：' .. res_rmk .. " ，原因：" .. tostring(result.error_msg))
+							if not is_info_card then add_skip(res_rmk, result.error_msg) end
 						elseif not result.type then
-							log('丢弃节点：' .. result.remarks .. " ，找不到可使用二进制。")
-							if not is_info_card then add_skip(result.remarks, "未安装对应核心二进制") end
+							log('丢弃节点：' .. res_rmk .. " ，找不到可使用二进制。")
+							if not is_info_card then add_skip(res_rmk, "未安装对应核心二进制") end
 							-- 过滤无效物理网络节点（回环、全零等非网络出站卡片）
 						elseif add_mode == "2" and is_filter_keyword(keyword_filter, result.remarks) then
-							log('丢弃过滤节点：' .. result.type .. ' 节点，' .. result.remarks)
-							if not is_info_card then add_skip(result.remarks, "命中关键词过滤规则") end
+							log('丢弃过滤节点：' .. res_typ .. ' 节点，' .. res_rmk)
+							if not is_info_card then add_skip(res_rmk, "命中关键词过滤规则") end
 						elseif result.remarks == "NULL" or (not (api.is_auto_endpoint_node and api.is_auto_endpoint_node(result)) and (not result.address or result.address == "127.0.0.1" or result.address == "0.0.0.0" or
 								(not datatypes.hostname(result.address) and not (api.is_ip(result.address))))) then
-							log('丢弃过滤节点：' .. result.type .. ' 节点，' .. result.remarks)
-							if not is_info_card then add_skip(result.remarks, "服务器地址无效") end
+							log('丢弃过滤节点：' .. res_typ .. ' 节点，' .. res_rmk)
+							if not is_info_card then add_skip(res_rmk, "服务器地址无效") end
 						else
 							tinsert(node_list, result)
 						end
@@ -3171,20 +3174,31 @@ local execute = function()
 		local subscribe_list = {}
 		local fail_list = {}
 		if arg[2] ~= "all" then
-			string.gsub(arg[2], '[^' .. "," .. ']+', function(w)
-				subscribe_list[#subscribe_list + 1] = uci_get(w) or {}
+			string.gsub(tostring(arg[2] or ""), '[^,]+', function(w)
+				local clean_id = api.trim(w):gsub("^['\"]+", ""):gsub("['\"]+$", "")
+				if clean_id ~= "" then
+					local sec = uci_get(clean_id)
+					if type(sec) == "table" and sec[".type"] == "subscribe_list" and sec[".name"] and sec[".name"] ~= "" then
+						subscribe_list[#subscribe_list + 1] = sec
+					else
+						log("跳过失效或已删除的订阅任务 ID: " .. tostring(clean_id))
+					end
+				end
 			end)
 		else
 			uci_foreach("subscribe_list", function(o)
-				subscribe_list[#subscribe_list + 1] = o
+				if type(o) == "table" and o[".name"] and o[".name"] ~= "" then
+					subscribe_list[#subscribe_list + 1] = o
+				end
 			end)
 		end
 
 		local manual_sub = arg[3] == "manual"
+		local once_direct_override = (arg[4] == "once_direct" or os.getenv("KWALL_SUB_ONCE_DIRECT") == "1")
 		sub_total_cnt = #subscribe_list
 
 		for index, value in ipairs(subscribe_list) do
-			local cfgid = value[".name"]
+			local cfgid = value[".name"] or ("sub_" .. tostring(index))
 			local remark = value.remark or ""
 			local url = value.url or ""
 			if type(unwrap_import_url) == "function" and url ~= "" and not fs.access(url) then
@@ -3206,11 +3220,14 @@ local execute = function()
 				tmp_file = url
 			end
 			local is_auto_ua = (not value.user_agent or value.user_agent == "")
-			local access_mode = value.access_mode
+			local access_mode = once_direct_override and "direct" or value.access_mode
 			if not url_is_local then
 				ua = is_auto_ua and "clash.meta/v1.19.10" or value.user_agent
-				local result = (not access_mode) and "自动" or (access_mode == "direct" and "直连" or (access_mode == "proxy" and "代理" or "自动"))
+				local result = once_direct_override and "单次临时直连" or ((not access_mode) and "自动" or (access_mode == "direct" and "直连" or (access_mode == "proxy" and "代理" or "自动")))
 				log('正在订阅:【' .. remark .. '】' .. url .. ' [' .. result .. ']')
+				if once_direct_override and value.access_mode == "proxy" then
+					log('  - [应急逃生] 本次已确认绕过代理直连拉取（已保存的「通过代理更新」策略保持不变）。')
+				end
 				tmp_file = "/tmp/" .. cfgid
 				local return_code
 				local custom_hdrs = value.custom_headers
@@ -3383,6 +3400,7 @@ local execute = function()
 						if cfgid and cfgid ~= "" then
 							subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "unchanged" }
 						end
+						pcall(api.record_logbook_recovery, "sub.update", remark, string.format("订阅【%s】拉取已恢复正常（节点无变动，共 %d 个）。", remark, #parsed_nodes))
 						log_buffer = nil -- 无物理变动，直接丢弃暂存的丢弃与计数明细
 						log('订阅:【' .. remark .. '】没有变化，无需更新。')
 					else
@@ -3394,6 +3412,7 @@ local execute = function()
 							if cfgid and cfgid ~= "" then
 								subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "ok" }
 							end
+							pcall(api.record_logbook_event, "sub.update", "info", remark, string.format("订阅【%s】更新生效，解析有效节点 %d 个。", remark, #parsed_nodes), false)
 							nodeResult[#nodeResult + 1] = {
 								remark = remark,
 								list = parsed_nodes,
@@ -3405,6 +3424,7 @@ local execute = function()
 							if cfgid and cfgid ~= "" then
 								subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
 							end
+							pcall(api.record_logbook_event, "sub.update", "error", remark, string.format("订阅【%s】响应未解析出任何有效节点。", remark), false)
 						end
 					end
 				else
@@ -3425,10 +3445,13 @@ local execute = function()
 			sub_fail_cnt = sub_fail_cnt + #fail_list
 			for index, value in ipairs(fail_list) do
 				local dg = value._fail_diag
+				local s_rmk = tostring(value.remark or value[".name"] or "subscription")
 				if dg and dg.title then
 					log(string.format('【%s】订阅失败 [%s]：%s（%s）', (value.remark or ""), tostring(dg.code or value.http_code or 0), dg.title, dg.tip or dg.why or ""))
+					pcall(api.record_logbook_event, "sub.update", "error", s_rmk, string.format("订阅【%s】更新失败 [%s]：%s", s_rmk, tostring(dg.code or value.http_code or 0), tostring(dg.title)), false)
 				else
 					log(string.format('【%s】订阅失败，可能是订阅地址无效，或是网络问题，请诊断！[%s]', (value.remark or ""), tostring(value.http_code or 0)))
+					pcall(api.record_logbook_event, "sub.update", "error", s_rmk, string.format("订阅【%s】下载失败 (HTTP %s)", s_rmk, tostring(value.http_code or 0)), false)
 				end
 			end
 		end

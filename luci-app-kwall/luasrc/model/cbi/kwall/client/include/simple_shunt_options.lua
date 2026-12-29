@@ -359,7 +359,7 @@ s2.anonymous = true
 s2.addremove = true
 s2.extedit = api.url("simple_shunt_rules", "%s") .. "?" .. from_query
 
-local desc_html = translate("Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name or Quick Edit to configure rule sets, LAN devices, domains, and IPs in place.")
+local desc_html = translate("Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name, Quick Edit, or Quick Add to configure rule sets, LAN devices, domains, and IPs in place.")
 if rule_count == 0 then
 	local preset_url = string.format("%s?%s", api.url("init_simple_shunt_presets"), from_query)
 	local load_lbl = is_returnhome and translate("Load Return-to-China Presets") or translate("Load Common Rule Presets")
@@ -448,10 +448,23 @@ s2.create = function(self, section)
 		default_rmk = base_title .. " " .. tostring(idx)
 	end
 
+	local catchall_idx = nil
+	m:foreach("simple_shunt_rule", function(r)
+		local sname = r[".name"]
+		if sname == "spl_proxy" or sname == "spl_rh_cn" then
+			local ri = tonumber(r[".index"])
+			if ri and (not catchall_idx or ri < catchall_idx) then
+				catchall_idx = ri
+			end
+		end
+	end)
 	TypedSection.create(self, uid)
 	m:set(uid, "enabled", "1")
 	m:set(uid, "remarks", default_rmk)
 	m:set(uid, "node", "_default")
+	if catchall_idx then
+		pcall(function() m.uci:reorder(m.config, uid, catchall_idx) end)
+	end
 	m.uci:save(m.config)
 	luci.http.redirect(self.extedit:format(uid))
 end
@@ -571,6 +584,56 @@ for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" 
 	end
 end
 
+local rule_shadow_meta = {}
+m.uci:foreach(appname, s2.sectiontype, function(sec)
+	local sid = sec[".name"]
+	if not sid then return end
+	local function norm_tokens(val, lower_it)
+		local out = {}
+		for _, item in ipairs(simple_util.to_array(val)) do
+			for tok in tostring(item):gmatch("[^,%s]+") do
+				local t = api.trim(tok)
+				if t ~= "" and t:sub(1, 1) ~= "#" then
+					out[#out + 1] = lower_it and t:lower() or t
+				end
+			end
+		end
+		table.sort(out)
+		return out
+	end
+	local rs = norm_tokens(sec.rule_sets, true)
+	local rsu = norm_tokens(sec.rule_set_urls, true)
+	for _, u in ipairs(rsu) do rs[#rs + 1] = "url:" .. u end
+	table.sort(rs)
+	local doms = norm_tokens(sec.domains, true)
+	local cidrs = norm_tokens(sec.ip_cidrs, true)
+	local srcs = norm_tokens(sec.sources, true)
+	local inb = norm_tokens(sec.inbound, true)
+	local proto = norm_tokens(sec.protocol, true)
+	local net = norm_tokens(sec.network, true)
+	if #net == 2 and net[1] == "tcp" and net[2] == "udp" then net = {} end
+	local ports = norm_tokens(sec.port, true)
+	rule_shadow_meta[sid] = {
+		remarks = sec.remarks or sid,
+		invert = (tostring(sec.invert or "0") == "1"),
+		warp_exit = (tostring(sec.warp_exit or "0") == "1"),
+		proxy_tag = api.trim(sec.proxy_tag or ""),
+		sources = srcs,
+		inbound = inb,
+		protocol = proto,
+		network = net,
+		ports = ports,
+		targets = (function()
+			local t = {}
+			for _, x in ipairs(rs) do t[#t + 1] = "rs:" .. x end
+			for _, x in ipairs(doms) do t[#t + 1] = "dom:" .. x end
+			for _, x in ipairs(cidrs) do t[#t + 1] = "ip:" .. x end
+			return t
+		end)(),
+		rule_sets = rs,
+	}
+end)
+
 m:appendTemplate("/cbi/sortable", { sectiontype = s2.sectiontype })
 m:appendTemplate("/include/simple_shunt_options", {
 	node_id = current_node_id,
@@ -583,4 +646,5 @@ m:appendTemplate("/include/simple_shunt_options", {
 	from_query = from_query,
 	is_active_shunt = is_global_running,
 	drawer_node_opts = drawer_node_opts,
+	rule_shadow_meta = rule_shadow_meta,
 })

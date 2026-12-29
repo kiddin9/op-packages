@@ -85,6 +85,12 @@ config nodes 'simpleshunt'
 	option ruleset_url_base 'auto'
 	option ruleset_update_interval '1d'
 
+config simple_shunt_rule 'spl_adblock'
+	option enabled '1'
+	option remarks '去广告'
+	list rule_sets 'geosite/category-ads-all'
+	option node '_blackhole'
+
 config simple_shunt_rule 'spl_direct'
 	option enabled '1'
 	option remarks '国内直连'

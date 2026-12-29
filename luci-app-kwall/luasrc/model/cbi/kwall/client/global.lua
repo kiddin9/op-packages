@@ -118,17 +118,24 @@ end
 local l4_dns_validate = function(self, value, t)
 	local v = api.normalize_net_token(value or "", "nospace")
 	if v == "" then return "" end
+	local norm = nil
 	local h, p = v:match("^%[([^%]]+)%]:(%d+)$")
 	if not h then h, p = v:match("^([^:]+)#(%d+)$") end
 	if not h and select(2, v:gsub(":", "")) == 1 then h, p = v:match("^([^:]+):(%d+)$") end
 	if h and p then
 		if datatypes.ipaddr(h) and datatypes.port(p) then
-			return datatypes.ip6addr(h) and ("[" .. h .. "]:" .. p) or (h .. ":" .. p)
+			norm = datatypes.ip6addr(h) and ("[" .. h .. "]:" .. p) or (h .. ":" .. p)
 		end
 	elseif datatypes.ipaddr(v) then
-		return v
+		norm = v
 	end
-	return nil, translate("Not valid IP or IP:Port format, please re-enter!")
+	if not norm then
+		return nil, translate("Not valid IP or IP:Port format, please re-enter!")
+	end
+	if api.is_self_dns_port53_loop and api.is_self_dns_port53_loop(norm) then
+		return nil, translate("DNS upstream cannot point to router port 53 (127.0.0.1 / ::1 / LAN IP), which causes an infinite dnsmasq <-> Sing-Box forwarding loop. Use an external DNS IP or a non-53 custom local port.")
+	end
+	return norm
 end
 
 local OVERSEAS_REMOTE_DNS = {

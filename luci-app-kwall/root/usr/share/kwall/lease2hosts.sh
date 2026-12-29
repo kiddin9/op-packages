@@ -185,6 +185,7 @@ sync_overall_dnsmasq() {
 
 _tick=0
 while true; do
+	[ -d "$TMP_PATH" ] && [ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || exit 0
 	sync_overall_dnsmasq
 
 	if [ "$((_tick % 4))" -eq 0 ]; then

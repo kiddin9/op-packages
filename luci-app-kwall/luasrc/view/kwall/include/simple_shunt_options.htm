@@ -300,12 +300,28 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			</div>
 			<div class="pw-dr-grid2">
 				<div class="pw-dr-field">
-					<label class="pw-dr-lbl"><span><%:Custom Domains%> (<%:one per line%>)</span></label>
-					<textarea id="pw_dr_domains" class="cbi-input-textarea" rows="4" placeholder="example.com&#10;full:api.example.com&#10;keyword:claude"></textarea>
+					<label class="pw-dr-lbl" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;">
+						<span><%:Custom Domains%> (<%:one per line%>)</span>
+						<span style="display:inline-flex;flex-wrap:wrap;gap:3px;">
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:10.5px;cursor:pointer;" onclick="pwInsertDrawerPrefix('pw_dr_domains','full:',false)">+full:</button>
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:10.5px;cursor:pointer;" onclick="pwInsertDrawerPrefix('pw_dr_domains','domain:',false)">+domain:</button>
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:10.5px;cursor:pointer;" onclick="pwInsertDrawerPrefix('pw_dr_domains','keyword:',false)">+keyword:</button>
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:10.5px;cursor:pointer;" onclick="pwInsertDrawerPrefix('pw_dr_domains','regexp:',false)">+regexp:</button>
+						</span>
+					</label>
+					<textarea id="pw_dr_domains" class="cbi-input-textarea" rows="4" oninput="pwScheduleDrawerLint()" placeholder="example.com&#10;full:api.example.com&#10;keyword:claude"></textarea>
+					<div id="pw_dr_domains_lint" style="display:none;margin-top:4px;padding:4px 8px;border-radius:6px;font-size:11px;border:1px solid rgba(217,119,6,0.36);background:rgba(245,158,11,0.09);"></div>
 				</div>
 				<div class="pw-dr-field">
-					<label class="pw-dr-lbl"><span><%:Custom IP / CIDR%> (<%:one per line%>)</span></label>
-					<textarea id="pw_dr_ips" class="cbi-input-textarea" rows="4" placeholder="91.108.4.0/22&#10;1.1.1.1/32&#10;geoip:telegram"></textarea>
+					<label class="pw-dr-lbl" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;">
+						<span><%:Custom IP / CIDR%> (<%:one per line%>)</span>
+						<span style="display:inline-flex;flex-wrap:wrap;gap:3px;">
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:10.5px;cursor:pointer;" onclick="pwInsertDrawerPrefix('pw_dr_ips','/32',true)">+/32</button>
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:10.5px;cursor:pointer;" onclick="pwInsertDrawerPrefix('pw_dr_ips','/24',true)">+/24</button>
+						</span>
+					</label>
+					<textarea id="pw_dr_ips" class="cbi-input-textarea" rows="4" oninput="pwScheduleDrawerLint()" placeholder="91.108.4.0/22&#10;1.1.1.1/32&#10;geoip:telegram"></textarea>
+					<div id="pw_dr_ips_lint" style="display:none;margin-top:4px;padding:4px 8px;border-radius:6px;font-size:11px;border:1px solid rgba(217,119,6,0.36);background:rgba(245,158,11,0.09);"></div>
 				</div>
 			</div>
 
@@ -374,8 +390,10 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		const RULE_DEL_URL = "<%=api.url('shunt_rule_delete')%>";
 		const LAN_DEV_URL = "<%=api.url('lan_devices_list')%>";
 		const DRAWER_NODE_OPTS = <%=(json.stringify(drawer_node_opts)):gsub("</", "<\\/")%>;
+		const RULE_SHADOW_META = <%=(json.stringify(rule_shadow_meta or {})):gsub("</", "<\\/")%>;
 
 		let drCurrentId = "";
+		let drCurrentRev = "";
 		let drCatalog = [];
 		let drSelectedRs = new Set();
 		let drLanDevices = [];
@@ -554,7 +572,13 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			if (delBtn) delBtn.style.display = drCurrentId ? "" : "none";
 			const topWrap = document.getElementById("pw_dr_top_wrap");
 			if (topWrap) topWrap.style.display = drCurrentId ? "none" : "inline-flex";
-			document.getElementById("pw_dr_place_top").checked = !!focusDevice;
+			document.getElementById("pw_dr_place_top").checked = !drCurrentId;
+			const rsSearchInp = document.getElementById("pw_dr_rs_search");
+			if (rsSearchInp) rsSearchInp.value = "";
+			const dLintBox = document.getElementById("pw_dr_domains_lint");
+			if (dLintBox) { dLintBox.innerHTML = ""; dLintBox.style.display = "none"; }
+			const iLintBox = document.getElementById("pw_dr_ips_lint");
+			if (iLintBox) { iLintBox.innerHTML = ""; iLintBox.style.display = "none"; }
 
 			const fullLink = document.getElementById("pw_dr_full_link");
 			if (fullLink) {
@@ -566,6 +590,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				}
 			}
 
+			drCurrentRev = "";
 			XHR.get(RULE_DETAIL_URL, { id: drCurrentId || "__new__" }, function(x, data) {
 				if (!x || x.status !== 200 || !data || !data.ok) {
 					if (window.pwToast) window.pwToast("<%:Failed to load rule details.%>", "warn"); else alert("<%:Failed to load rule details.%>");
@@ -574,6 +599,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				}
 				drCatalog = data.catalog || [];
 				const r = data.rule || {};
+				drCurrentRev = r.rev || "";
 				drSelectedRs = new Set(r.rule_sets || []);
 				document.getElementById("pw_dr_remarks").value = r.remarks || "";
 				document.getElementById("pw_dr_enabled").checked = (r.enabled !== "0");
@@ -593,6 +619,8 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				window.pwRefreshDeviceChipHighlights();
 				if (focusDevice) {
 					document.getElementById("pw_dr_sources").focus();
+				} else if (!drCurrentId) {
+					document.getElementById("pw_dr_remarks").focus();
 				}
 			});
 
@@ -682,9 +710,71 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				});
 		};
 
+		window.pwInsertDrawerPrefix = function(taId, pfx, isSuffix) {
+			const ta = document.getElementById(taId);
+			if (!ta) return;
+			const val = ta.value || "";
+			const s = ta.selectionStart || 0;
+			const e = ta.selectionEnd || 0;
+			const ls = val.lastIndexOf("\n", Math.max(0, s - 1)) + 1;
+			let le = val.indexOf("\n", e);
+			if (le === -1) le = val.length;
+			const chunk = val.slice(ls, le);
+			const next = !chunk.trim() ? pfx : chunk.split("\n").map(function(ln) {
+				const t = ln.trim();
+				if (!t || t.charAt(0) === "#") return ln;
+				return isSuffix ? (t.replace(/\/\d+$/, "") + pfx) : (pfx + t.replace(/^(full:|domain:|keyword:|regexp:|geosite:)/i, ""));
+			}).join("\n");
+			ta.value = val.slice(0, ls) + next + val.slice(le);
+			ta.focus();
+			ta.setSelectionRange(ls + next.length, ls + next.length);
+			window.pwScheduleDrawerLint();
+		};
+
+		let drLintTimer = null;
+		window.pwScheduleDrawerLint = function() {
+			if (drLintTimer) clearTimeout(drLintTimer);
+			drLintTimer = setTimeout(function() {
+				const dTa = document.getElementById("pw_dr_domains");
+				const dBox = document.getElementById("pw_dr_domains_lint");
+				if (dTa && dBox) {
+					const dErrs = [];
+					String(dTa.value || "").split(/\r?\n/).forEach(function(ln, idx) {
+						const t = ln.trim();
+						if (!t || t.charAt(0) === "#") return;
+						if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(t) || (!/^regexp:/i.test(t) && /[/?]/.test(t))) {
+							dErrs.push("⚠ <%:Line%> " + (idx + 1) + ": <%:contains URL scheme/path (click Smart Clean Rules)%>");
+						}
+					});
+					dBox.innerHTML = dErrs.slice(0, 3).map(escHtml).join("<br/>");
+					dBox.style.display = dErrs.length ? "block" : "none";
+				}
+				const iTa = document.getElementById("pw_dr_ips");
+				const iBox = document.getElementById("pw_dr_ips_lint");
+				if (iTa && iBox) {
+					const iErrs = [];
+					String(iTa.value || "").split(/\r?\n/).forEach(function(ln, idx) {
+						const t = ln.replace(/#.*$/, "").trim();
+						if (!t || /^geoip:/i.test(t)) return;
+						const m = t.match(/^([^/]+)\/(\d+)$/);
+						if (m) {
+							const p = parseInt(m[2], 10);
+							const is6 = m[1].indexOf(":") !== -1;
+							if ((!is6 && p > 32) || (is6 && p > 128)) iErrs.push("⚠ <%:Line%> " + (idx + 1) + ": <%:invalid IP or CIDR prefix length%>");
+						} else if (/[a-zA-Z]/.test(t) && t.indexOf(":") === -1) {
+							iErrs.push("⚠ <%:Line%> " + (idx + 1) + ": <%:invalid IP or CIDR prefix length%>");
+						}
+					});
+					iBox.innerHTML = iErrs.slice(0, 3).map(escHtml).join("<br/>");
+					iBox.style.display = iErrs.length ? "block" : "none";
+				}
+			}, 200);
+		};
+
 		window.pwSaveDrawerRule = function(applyNow, btn) {
 			const payload = {
 				id: drCurrentId,
+				expected_rev: drCurrentRev,
 				remarks: (document.getElementById("pw_dr_remarks").value || "").trim(),
 				node: document.getElementById("pw_dr_node").value || "_default",
 				auto_keyword: (document.getElementById("pw_dr_auto_kw").value || "").trim(),
@@ -974,6 +1064,24 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		function injectRuleActionButtons(tbl) {
 			if (!tbl) return;
+			const secRoot = (tbl.closest && tbl.closest(".cbi-section")) || tbl;
+			const createWrap = tbl.querySelector(".cbi-section-create") || (secRoot && secRoot.querySelector && secRoot.querySelector(".cbi-section-create"));
+			if (createWrap && !createWrap.querySelector(".pw-quick-add-shunt")) {
+				const addBtn = createWrap.querySelector('.cbi-button-add:not(.pw-quick-add-shunt), input[name^="cbi.cts."], button[name^="cbi.cts."]');
+				if (addBtn && addBtn.parentNode) {
+					const qAddBtn = document.createElement("input");
+					qAddBtn.type = "button";
+					qAddBtn.className = "btn cbi-button cbi-button-action pw-quick-add-shunt";
+					qAddBtn.value = "<%:Quick Add%>";
+					qAddBtn.title = "<%:Open the in-place drawer to add a shunt rule without leaving this page%>";
+					qAddBtn.style.marginRight = "8px";
+					qAddBtn.addEventListener("click", function(ev) {
+						if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+						window.pwOpenShuntDrawer("__new__", false);
+					});
+					addBtn.parentNode.insertBefore(qAddBtn, addBtn);
+				}
+			}
 			tbl.querySelectorAll("tr.cbi-section-table-row").forEach(function(row) {
 				if (!row.id) return;
 				const sid = row.id.replace("cbi-<%=config%>-", "");
@@ -1036,6 +1144,171 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			tbl._pwFakeColTagged = true;
 		}
 
+		const BROAD_NONCN_SETS = { "geosite/geolocation-!cn": 1, "geosite/gfw": 1 };
+		const PURE_DOMESTIC_SETS = {
+			"geosite/cn": 1, "geoip/cn": 1, "geosite/private": 1, "geoip/private": 1,
+			"geosite/apple-cn": 1, "geosite/icloud": 1, "geosite/microsoft@cn": 1,
+			"geosite/steam@cn": 1, "geosite/category-games@cn": 1, "geosite/bilibili": 1
+		};
+
+		function isArrSubset(subArr, supArr) {
+			if (!Array.isArray(supArr) || supArr.length === 0) return true;
+			if (!Array.isArray(subArr) || subArr.length === 0) return false;
+			const supSet = new Set(supArr);
+			for (let i = 0; i < subArr.length; i++) {
+				if (!supSet.has(subArr[i])) return false;
+			}
+			return true;
+		}
+
+		function checkRulePairShadow(upper, lower) {
+			if (!upper || !lower || upper.invert || lower.invert) return null;
+			if (!isArrSubset(lower.sources, upper.sources)) return null;
+			if (!isArrSubset(lower.inbound, upper.inbound)) return null;
+			if (!isArrSubset(lower.protocol, upper.protocol)) return null;
+			if (!isArrSubset(lower.network, upper.network)) return null;
+			if (!isArrSubset(lower.ports, upper.ports)) return null;
+
+			const uTargets = upper.targets || [];
+			const lTargets = lower.targets || [];
+			if (uTargets.length === 0 || (lTargets.length > 0 && isArrSubset(lTargets, uTargets))) {
+				return { kind: "strict" };
+			}
+			if (upper.effOut !== lower.effOut && uTargets.length === 1 && BROAD_NONCN_SETS[upper.rule_sets && upper.rule_sets[0]]) {
+				const lRs = lower.rule_sets || [];
+				if (lRs.length > 0 && lRs.every(function(s) { return !PURE_DOMESTIC_SETS[s] && !BROAD_NONCN_SETS[s] && s.indexOf("geoip/") !== 0; })) {
+					return { kind: "broad_noncn" };
+				}
+			}
+			return null;
+		}
+
+		function auditRuleOrderShadowing(secEl) {
+			if (!secEl) return;
+			let banner = document.getElementById("pw_shunt_shadow_alert");
+			if (!banner) {
+				banner = document.createElement("div");
+				banner.id = "pw_shunt_shadow_alert";
+				banner.className = "alert-message warning pw-inline-alert";
+				banner.style.display = "none";
+				banner.style.marginBottom = "10px";
+				const tblNode = secEl.querySelector(".cbi-section-node") || secEl.querySelector("table");
+				if (tblNode && tblNode.parentNode) {
+					tblNode.parentNode.insertBefore(banner, tblNode);
+				} else {
+					secEl.insertBefore(banner, secEl.firstChild);
+				}
+			}
+
+			const rows = Array.from(secEl.querySelectorAll("tr.cbi-section-table-row"));
+			const activeRules = [];
+			rows.forEach(function(row) {
+				const oldBadge = row.querySelector(".pw-shadow-warn-pill");
+				if (oldBadge) oldBadge.remove();
+				if (!row.id) return;
+				const sid = row.id.replace("cbi-<%=config%>-", "");
+				const meta = RULE_SHADOW_META[sid];
+				if (!meta) return;
+				const isEn = readCbiChecked(sid, "enabled", true);
+				const nodeVal = readCbiValue(sid, "node", "_default");
+				if (!isEn || !nodeVal) return;
+				activeRules.push({
+					sid: sid,
+					row: row,
+					remarks: meta.remarks || sid,
+					invert: !!meta.invert,
+					effOut: nodeVal + (meta.warp_exit ? "+warp" : "") + (meta.proxy_tag ? ("+" + meta.proxy_tag) : ""),
+					sources: meta.sources || [],
+					inbound: meta.inbound || [],
+					protocol: meta.protocol || [],
+					network: meta.network || [],
+					ports: meta.ports || [],
+					targets: meta.targets || [],
+					rule_sets: meta.rule_sets || []
+				});
+			});
+
+			const conflicts = [];
+			for (let j = 1; j < activeRules.length; j++) {
+				const lower = activeRules[j];
+				for (let i = 0; i < j; i++) {
+					const upper = activeRules[i];
+					const hit = checkRulePairShadow(upper, lower);
+					if (hit) {
+						conflicts.push({ upper: upper, lower: lower, kind: hit.kind });
+						const linkWrap = lower.row.querySelector(".pw-shunt-rule-link");
+						if (linkWrap && linkWrap.parentNode) {
+							const pill = document.createElement("span");
+							pill.className = "pw-pill pw-pill-amber pw-shadow-warn-pill";
+							pill.style.fontSize = "11px";
+							pill.style.padding = "1px 6px";
+							pill.textContent = "⚠ <%:Shadowed by%> " + upper.remarks;
+							pill.title = "<%:Traffic matching this rule is intercepted earlier by%>: " + upper.remarks;
+							linkWrap.parentNode.appendChild(pill);
+						}
+						break;
+					}
+				}
+			}
+
+			if (!conflicts.length) {
+				banner.style.display = "none";
+				banner.innerHTML = "";
+				secEl._pwShadowConflicts = [];
+				return;
+			}
+			secEl._pwShadowConflicts = conflicts;
+			const lines = conflicts.slice(0, 3).map(function(c) {
+				return '<li><b>「' + escHtml(c.lower.remarks) + '」</b> '
+					+ (c.kind === "strict"
+						? '<%:is completely shadowed by earlier rule%>'
+						: '<%:is placed below broad catch-all rule%>')
+					+ ' <b>「' + escHtml(c.upper.remarks) + '」</b></li>';
+			});
+			if (conflicts.length > 3) {
+				lines.push('<li>... +' + (conflicts.length - 3) + ' <%:more shadowed rules%></li>');
+			}
+			banner.innerHTML = '<div class="pw-alert-body" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">'
+				+ '<div style="min-width:0;flex:1 1 280px;font-size:12.5px;line-height:1.45;">'
+				+ '<div style="font-weight:700;">⚠ <%:Rule Order Shadowing Detected (Top-Down First-Match)%></div>'
+				+ '<ul style="margin:4px 0 0 18px;padding:0;">' + lines.join("") + '</ul>'
+				+ '</div>'
+				+ '<div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">'
+				+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwAutoFixRuleShadowing()">↑ <%:Auto-Move Above to Fix%></button>'
+				+ '</div></div>';
+			banner.style.display = "flex";
+		}
+
+		window.pwAutoFixRuleShadowing = function() {
+			const secEl = document.getElementById("cbi-<%=config%>-<%=section_type%>");
+			if (!secEl || !Array.isArray(secEl._pwShadowConflicts) || !secEl._pwShadowConflicts.length) return;
+			let guard = 0;
+			while (secEl._pwShadowConflicts && secEl._pwShadowConflicts.length > 0 && guard < 24) {
+				guard++;
+				const c = secEl._pwShadowConflicts[0];
+				if (!c || !c.upper.row || !c.lower.row || c.upper.row.parentNode !== c.lower.row.parentNode) break;
+				c.upper.row.parentNode.insertBefore(c.lower.row, c.upper.row);
+				auditRuleOrderShadowing(secEl);
+			}
+			if (typeof secEl._pwSyncSortableOrder === "function") {
+				secEl._pwSyncSortableOrder();
+			} else {
+				const table = secEl.getElementsByTagName("table")[0];
+				const root = table && (table.tBodies[0] || table);
+				const hiddenInput = secEl.querySelector('input[type="hidden"][id^="cbi.sts."]');
+				if (root && hiddenInput) {
+					const order = Array.from(root.querySelectorAll("tr.cbi-section-table-row")).map(function(tr) {
+						return (tr.id || "").replace("cbi-<%=config%>-", "");
+					});
+					hiddenInput.value = order.join(" ");
+				}
+			}
+			auditRuleOrderShadowing(secEl);
+			if (window.pwToast) {
+				window.pwToast("✓ <%:Reordered shadowed rules above catch-all rules. Click Save & Apply below to commit.%>", "ok");
+			}
+		};
+
 		function refreshAllSimple() {
 			const isFakeOn = syncSimpleHeaderDepends();
 			const tbl = document.getElementById("cbi-<%=config%>-<%=section_type%>");
@@ -1046,6 +1319,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			tbl.querySelectorAll("tr.cbi-section-table-row").forEach(row => {
 				syncSimpleRow(row, isFakeOn);
 			});
+			auditRuleOrderShadowing(tbl);
 		}
 
 		document.addEventListener("DOMContentLoaded", function() {
@@ -1079,7 +1353,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				refreshAllSimple();
 			});
 
-			["widget-change", "cbi-dropdown-change", "dependency-update"].forEach(function(evtName) {
+			["widget-change", "cbi-dropdown-change", "dependency-update", "kwall-sortable-changed"].forEach(function(evtName) {
 				document.addEventListener(evtName, function() {
 					setTimeout(refreshAllSimple, 0);
 				});

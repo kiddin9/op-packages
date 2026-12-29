@@ -212,6 +212,8 @@ local sub_count = tonumber(self.sub_count) or 0
 
 			// 1. Subscription Health Cards
 			var subs = data.subscriptions || [];
+			window._pwOvSubsCache = subs;
+			window._pwOvServiceRunning = !!data.service_running;
 			html += '<div class="pw-ov-sec-title" style="margin-top:0;">'
 				+ '<span>📡 <%:Subscription Health Cards%> (' + subs.length + ')</span>'
 				+ '</div>';
@@ -303,7 +305,9 @@ local sub_count = tonumber(self.sub_count) or 0
 							var s2 = (stg === 2) ? "pw-pill-red" : "pw-pill-slate";
 							var retryBtn = fdg.can_proxy_retry
 								? ('<div style="margin-top:6px;"><button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwRetrySubViaProxy(this.getAttribute(\'data-sid\'), this)">⚡ <%:Switch to Proxy & Retry%></button></div>')
-								: '';
+								: (fdg.can_direct_retry
+									? ('<div style="margin-top:6px;"><button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwRetrySubOnceDirect(this.getAttribute(\'data-sid\'), this)">⚡ <%:Temporary Direct Retry (Once)%></button></div>')
+									: '');
 							return '<div style="padding:8px 10px;border-radius:7px;border:1px solid rgba(220,38,38,0.32);background:rgba(220,38,38,0.06);font-size:11.5px;line-height:1.45;">'
 								+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:4px;">'
 								+ '<span class="pw-pill ' + s0 + '" style="font-size:10.5px;">' + (stg === 0 ? '✕ ' : '✓ ') + '<%:Router%></span><span style="opacity:0.5;">➔</span>'
@@ -323,6 +327,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;">'
 						+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="if(typeof ManualSubscribe===\'function\')ManualSubscribe(this.getAttribute(\'data-sid\'), this)">↻ <%:Update%></button>'
 						+ '<button type="button" class="btn cbi-button cbi-button-edit" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwOpenSubDrawer(this.getAttribute(\'data-sid\'))"><%:Edit%></button>'
+						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 8px;font-size:12px;" data-sub-idx="' + idx + '" onclick="window.pwOpenSubShareQrModal(this.getAttribute(\'data-sub-idx\'))" title="<%:Share subscription QR code to mobile clients%>">📱</button>'
 						+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:2px 8px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwConfirmDeleteSub(this.getAttribute(\'data-sid\'))">×</button>'
 						+ '</div>'
 						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-grp="' + pwOvEsc(s.remark) + '" onclick="pwSwitchNodeMgrTab(\'list\', this.getAttribute(\'data-grp\'))"><%:View Nodes%> →</button>'
@@ -562,7 +567,135 @@ local sub_count = tonumber(self.sub_count) or 0
 		</div>
 	</div>
 </div>
+<div id="pw_sub_qr_modal" class="pw-modal-mask" onclick="if(event.target===this)this.classList.remove('is-open');">
+	<div class="cbi-section pw-modal-card" role="dialog" aria-modal="true" style="width:min(440px,95vw);">
+		<h3 id="pw_sub_qr_title"><%:Share Subscription QR Code%></h3>
+		<div class="cbi-section-node pw-pad-node" style="display:flex;flex-direction:column;gap:10px;align-items:center;">
+			<div style="width:100%;padding:6px 10px;border-radius:7px;border:1px solid rgba(245,158,11,0.38);background:rgba(245,158,11,0.09);font-size:11.5px;line-height:1.45;">
+				🛡 <%:Security Notice: This QR code contains your private subscription token. Do not post screenshots publicly.%>
+			</div>
+			<div style="display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+				<button type="button" id="pw_sub_qr_mode_sub" class="pw-bare-btn pw-pill pw-pill-blue" style="cursor:pointer;font-size:11.5px;" onclick="window.pwSetSubQrMode('sub')">sub:// (Shadowrocket / v2rayA)</button>
+				<button type="button" id="pw_sub_qr_mode_raw" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" onclick="window.pwSetSubQrMode('raw')">HTTPS URL (Sing-Box / Clash)</button>
+			</div>
+			<div id="pw_sub_qr_canvas" style="padding:12px;background:#ffffff;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,0.12);display:inline-flex;justify-content:center;"></div>
+			<div style="width:100%;display:flex;align-items:center;gap:6px;">
+				<input id="pw_sub_qr_url_inp" type="text" class="cbi-input-text" readonly="readonly" style="flex:1;margin:0 !important;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;" />
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 8px;" onclick="window.pwToggleSubQrUrlReveal()" title="<%:Reveal / mask plaintext token%>">👁</button>
+			</div>
+			<div class="pw-modal-footer" style="width:100%;margin-top:2px;">
+				<button type="button" class="btn cbi-button cbi-button-action" onclick="window.pwCopySubQrUrl()"><%:Copy Link%></button>
+				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="document.getElementById('pw_sub_qr_modal').classList.remove('is-open')" value="<%:Close%>" />
+			</div>
+		</div>
+	</div>
+</div>
 <script type="text/javascript">
+	window._pwSubQrItem = null;
+	window._pwSubQrMode = "sub";
+	window._pwSubQrReveal = false;
+
+	function pwRedactSubUrl(u) {
+		var s = String(u || "");
+		if (s.length <= 28) return s.slice(0, 10) + "••••••••";
+		return s.slice(0, 22) + "••••••••••••" + s.slice(-6);
+	}
+
+	function pwEncodeSubUri(rawUrl, remark) {
+		var b64 = window.btoa(unescape(encodeURIComponent(rawUrl)));
+		return "sub://" + b64 + (remark ? ("#" + encodeURIComponent(remark)) : "");
+	}
+
+	function pwRenderSubQrModalContent() {
+		var s = window._pwSubQrItem;
+		if (!s || !s.url) return;
+		var qrBox = document.getElementById("pw_sub_qr_canvas");
+		var inp = document.getElementById("pw_sub_qr_url_inp");
+		var bSub = document.getElementById("pw_sub_qr_mode_sub");
+		var bRaw = document.getElementById("pw_sub_qr_mode_raw");
+		if (bSub) bSub.className = "pw-bare-btn pw-pill " + (window._pwSubQrMode === "sub" ? "pw-pill-blue" : "pw-pill-slate");
+		if (bRaw) bRaw.className = "pw-bare-btn pw-pill " + (window._pwSubQrMode === "raw" ? "pw-pill-blue" : "pw-pill-slate");
+		var payload = (window._pwSubQrMode === "sub") ? pwEncodeSubUri(s.url, s.remark) : s.url;
+		if (inp) inp.value = window._pwSubQrReveal ? s.url : pwRedactSubUrl(s.url);
+		if (qrBox) {
+			qrBox.innerHTML = "";
+			if (typeof window.QRCode === "function") {
+				new window.QRCode(qrBox, { text: payload, width: 210, height: 210, correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0 });
+			} else {
+				qrBox.textContent = payload;
+			}
+		}
+	}
+
+	window.pwOpenSubShareQrModal = function(idx) {
+		var s = (window._pwOvSubsCache || [])[Number(idx)];
+		if (!s || !s.url) return;
+		window._pwSubQrItem = s;
+		window._pwSubQrReveal = false;
+		var ttl = document.getElementById("pw_sub_qr_title");
+		if (ttl) ttl.textContent = "<%:Share Subscription QR Code%> · " + (s.remark || "");
+		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		var m = document.getElementById("pw_sub_qr_modal");
+		if (m && m.parentNode !== document.body) document.body.appendChild(m);
+		pwRenderSubQrModalContent();
+		if (m) m.classList.add("is-open");
+	};
+
+	window.pwSetSubQrMode = function(m) {
+		window._pwSubQrMode = m;
+		pwRenderSubQrModalContent();
+	};
+
+	window.pwToggleSubQrUrlReveal = function() {
+		window._pwSubQrReveal = !window._pwSubQrReveal;
+		pwRenderSubQrModalContent();
+	};
+
+	window.pwCopySubQrUrl = function() {
+		var s = window._pwSubQrItem;
+		if (!s || !s.url) return;
+		var target = (window._pwSubQrMode === "sub") ? pwEncodeSubUri(s.url, s.remark) : s.url;
+		if (window.pwCopyTextFallback) {
+			window.pwCopyTextFallback(target, function(ok) {
+				if (ok && window.pwToast) window.pwToast("✓ <%:Copied subscription link to clipboard%>", "ok");
+			});
+		}
+	};
+
+	window.pwRetrySubOnceDirect = function(sid, btn) {
+		if (!sid || (btn && btn.disabled)) return;
+		var doFetch = function() {
+			if (btn) btn.disabled = true;
+			var fd = new FormData();
+			fd.append("section", sid);
+			fetch('<%=api.url("sub_retry_once_direct")%>', { method: "POST", body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					if (res && res.ok) {
+						if (window.pwToast) window.pwToast("⚡ <%:Triggered one-time direct emergency fetch (saved proxy policy unchanged)...%>", "ok");
+						if (typeof window.pwWatchManualSubProgress === "function") {
+							window.pwWatchManualSubProgress();
+						} else {
+							setTimeout(function() { window.pwLoadNodeOverview(true); }, 3500);
+						}
+					}
+				})
+				.catch(function() {})
+				.finally(function() { if (btn) btn.disabled = false; });
+		};
+		if (typeof window.pwConfirmModal === "function") {
+			window.pwConfirmModal({
+				title: "⚡ <%:Temporary Direct Retry (Once)%>",
+				message: "<%:Bypass proxy for this single fetch to recover subscription nodes? Your saved 'Via Proxy' setting will remain intact.%>",
+				confirmText: "<%:Fetch Directly Once%>",
+				cancelText: "<%:Cancel%>",
+				onConfirm: doFetch
+			});
+		} else if (window.confirm("<%:Bypass proxy for this single fetch?%>")) {
+			doFetch();
+		}
+	};
+
 	window.pwRetrySubViaProxy = function(sid, btn) {
 		if (!sid || (btn && btn.disabled)) return;
 		if (btn) btn.disabled = true;

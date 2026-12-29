@@ -101,6 +101,13 @@ url_test_node() (
 			if [ "$(check_port_exists "$_tmp_port" tcp)" -gt 0 ]; then
 				flock -u 8
 				exec 8>&-
+			else
+				cleanup_url_ephemeral
+				_spawned_ephemeral=0
+				flock -u 8 2>/dev/null || true
+				exec 8>&-
+				printf '000:0:0:7'
+				return 1
 			fi
 		fi
 		probeUrl=$(get_probe_url)

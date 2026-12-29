@@ -149,18 +149,49 @@ local function init_simple_shunt_presets()
 				if dl_id then new_order[#new_order + 1] = dl_id end
 				if px_id then new_order[#new_order + 1] = px_id end
 			end
+			local base_idx = nil
+			uci_foreach("simple_shunt_rule", function(r)
+				local ri = tonumber(r[".index"])
+				if ri and (not base_idx or ri < base_idx) then base_idx = ri end
+			end)
+			base_idx = base_idx or 0
 			for idx, oid in ipairs(new_order) do
-				pcall(function() uci:reorder(c_config, oid, idx - 1) end)
+				pcall(function() uci:reorder(c_config, oid, base_idx + idx - 1) end)
 			end
 		end
 	elseif mode == "replace_scenario" then
 		simple_util.sync_presets_for_scenario(api.is_returnhome_mode() and "returnhome" or "outbound", true)
 	else
-		local presets = (mode == "missing") and simple_util.get_missing_default_presets() or simple_util.get_active_scenario_presets()
+		local active_presets = simple_util.get_active_scenario_presets()
+		local presets = (mode == "missing") and simple_util.get_missing_default_presets() or active_presets
 		local existing_remarks = {}
+		local pre_order = {}
+		local pre_has_source = {}
+		local existing_preset_sid = {}
+		local preset_by_id, preset_by_rmk, preset_rank = {}, {}, {}
+		for idx, p in ipairs(active_presets) do
+			preset_rank[p.id] = idx
+			preset_by_id[p.id] = p.id
+			preset_by_rmk[p.remarks] = p.id
+			if type(p.alt_remarks) == "table" then
+				for _, ar in ipairs(p.alt_remarks) do preset_by_rmk[ar] = p.id end
+			end
+		end
+		local base_idx = nil
 		uci_foreach("simple_shunt_rule", function(r)
+			local sid = r[".name"]
+			local ri = tonumber(r[".index"])
+			if ri and (not base_idx or ri < base_idx) then base_idx = ri end
+			pre_order[#pre_order + 1] = sid
+			if r.sources and ((type(r.sources) == "table" and #r.sources > 0) or tostring(r.sources):match("%S") ~= nil) then
+				pre_has_source[sid] = true
+			end
 			if r.remarks and r.remarks ~= "" then
 				existing_remarks[r.remarks] = true
+			end
+			local pid = preset_by_id[sid] or (r.remarks and preset_by_rmk[r.remarks]) or nil
+			if pid and not existing_preset_sid[pid] then
+				existing_preset_sid[pid] = sid
 			end
 		end)
 
@@ -182,11 +213,55 @@ local function init_simple_shunt_presets()
 			end
 		end
 
+		local added_list = {}
 		for _, p in ipairs(presets) do
-			if not existing_remarks[p.remarks] then
+			local has_alt = false
+			if type(p.alt_remarks) == "table" then
+				for _, ar in ipairs(p.alt_remarks) do
+					if existing_remarks[ar] then has_alt = true; break end
+				end
+			end
+			if not existing_remarks[p.remarks] and not has_alt then
 				local uid = alloc_uid(p.id)
 				simple_util.write_preset_rule(uci, c_config, uid, p)
 				existing_remarks[p.remarks] = true
+				added_list[#added_list + 1] = { pid = p.id, uid = uid, rank = preset_rank[p.id] or 999 }
+			end
+		end
+
+		-- Slot newly completed built-in presets into canonical priority order so rules like spl_adblock stay above spl_direct/spl_proxy
+		if mode == "missing" and #pre_order > 0 and #added_list > 0 then
+			local cur_order = {}
+			for _, sid in ipairs(pre_order) do cur_order[#cur_order + 1] = sid end
+			local sid_to_rank = {}
+			for pid, sid in pairs(existing_preset_sid) do
+				sid_to_rank[sid] = preset_rank[pid]
+			end
+			for _, item in ipairs(added_list) do
+				local insert_pos = nil
+				for idx, sid in ipairs(cur_order) do
+					local rk = sid_to_rank[sid]
+					if rk and rk > item.rank then
+						insert_pos = idx
+						break
+					end
+				end
+				if not insert_pos then
+					if item.pid == "spl_adblock" or item.pid == "spl_rh_lan" then
+						insert_pos = 1
+						while insert_pos <= #cur_order and pre_has_source[cur_order[insert_pos]] do
+							insert_pos = insert_pos + 1
+						end
+					else
+						insert_pos = #cur_order + 1
+					end
+				end
+				table.insert(cur_order, insert_pos, item.uid)
+				sid_to_rank[item.uid] = item.rank
+			end
+			base_idx = base_idx or 0
+			for idx, oid in ipairs(cur_order) do
+				pcall(function() uci:reorder(c_config, oid, base_idx + idx - 1) end)
 			end
 		end
 	end
@@ -1358,6 +1433,7 @@ local function lan_device_save()
 		local rem = persist_uci_without_procd_reload()
 		if not existed_rid and first_rule_idx then
 			api.sh_uci_reorder(c_config, rid, first_rule_idx, true)
+			pcall(function() uci:load(c_config) end)
 		end
 		hot_reload_kernel_lan_acl(false)
 		local hot_ok = existed_rid and api.try_hot_reload() or false
@@ -1444,11 +1520,28 @@ local function shunt_rule_detail()
 		if type(v) == "table" then return table.concat(v, "\n") end
 		return tostring(v or "")
 	end
+	local rev_sig = api.md5_string(table.concat({
+		tostring(r.enabled ~= "0" and "1" or "0"),
+		tostring(r.remarks or ""),
+		tostring(r.node or "_default"),
+		tostring(r.auto_keyword or ""),
+		tostring(r.fakedns == "1" and "1" or "0"),
+		tostring(r.invert == "1" and "1" or "0"),
+		tostring(r.warp_exit == "1" and "1" or "0"),
+		table.concat(simple_util.to_array(r.rule_sets), ","),
+		table.concat(simple_util.to_array(r.rule_set_urls), ","),
+		join_lines(r.domains),
+		join_lines(r.ip_cidrs),
+		join_lines(r.sources),
+		tostring(r.port or ""),
+		tostring(r.network or "tcp,udp"),
+	}, "\31"))
 	http_write_json({
 		ok = true,
 		is_new = false,
 		rule = {
 			id = rid,
+			rev = rev_sig,
 			enabled = (r.enabled ~= "0") and "1" or "0",
 			remarks = r.remarks or rid,
 			node = r.node or "_default",
@@ -1508,6 +1601,16 @@ local function shunt_rule_save()
 	end
 
 	local first_rule_idx = get_shunt_rule_anchor_indices(rid)
+	local catchall_rule_idx = nil
+	uci_foreach("simple_shunt_rule", function(r)
+		local sname = r[".name"]
+		if sname ~= rid and (sname == "spl_proxy" or sname == "spl_rh_cn") then
+			local idx = tonumber(r[".index"])
+			if idx and (not catchall_rule_idx or idx < catchall_rule_idx) then
+				catchall_rule_idx = idx
+			end
+		end
+	end)
 	local is_new = false
 	if rid == "" then
 		is_new = true
@@ -1523,9 +1626,38 @@ local function shunt_rule_save()
 		end
 		uci:section(c_config, "simple_shunt_rule", rid)
 	else
-		if not rid:match("^[%w_%-]+$") or not uci_get(rid) then
+		local cur_r = rid:match("^[%w_%-]+$") and uci_get(rid) or nil
+		if not cur_r then
 			http_write_json({ ok = false, message = "Rule not found" })
 			return
+		end
+		local exp_rev = api.trim(tostring(payload.expected_rev or ""))
+		if exp_rev ~= "" then
+			local function j_ln(v) return type(v) == "table" and table.concat(v, "\n") or tostring(v or "") end
+			local now_rev = api.md5_string(table.concat({
+				tostring(cur_r.enabled ~= "0" and "1" or "0"),
+				tostring(cur_r.remarks or ""),
+				tostring(cur_r.node or "_default"),
+				tostring(cur_r.auto_keyword or ""),
+				tostring(cur_r.fakedns == "1" and "1" or "0"),
+				tostring(cur_r.invert == "1" and "1" or "0"),
+				tostring(cur_r.warp_exit == "1" and "1" or "0"),
+				table.concat(simple_util.to_array(cur_r.rule_sets), ","),
+				table.concat(simple_util.to_array(cur_r.rule_set_urls), ","),
+				j_ln(cur_r.domains),
+				j_ln(cur_r.ip_cidrs),
+				j_ln(cur_r.sources),
+				tostring(cur_r.port or ""),
+				tostring(cur_r.network or "tcp,udp"),
+			}, "\31"))
+			if now_rev ~= exp_rev then
+				http_write_json({
+					ok = false,
+					code = "cas_conflict",
+					message = i18n.translate("This shunt rule was modified in another tab or via Quick Pin while the drawer was open. Close and reopen the drawer to load the latest content."),
+				})
+				return
+			end
 		end
 	end
 
@@ -1640,9 +1772,12 @@ local function shunt_rule_save()
 	if net_v ~= "" and net_v ~= "tcp,udp" then uci_set(rid, "network", net_v) else uci_del(rid, "network") end
 
 	local rem_changes = persist_uci_without_procd_reload()
-	if is_new and payload.place_top and first_rule_idx then
-		api.sh_uci_reorder(c_config, rid, first_rule_idx, true)
-		pcall(function() uci:load(c_config) end)
+	if is_new then
+		local target_idx = (payload.place_top and first_rule_idx) or ((not payload.place_top) and catchall_rule_idx) or nil
+		if target_idx then
+			api.sh_uci_reorder(c_config, rid, target_idx, true)
+			pcall(function() uci:load(c_config) end)
+		end
 	end
 	if kernel_reconciled then
 		hot_reload_kernel_lan_acl(not payload.apply)
@@ -1782,19 +1917,16 @@ local function undo_quick_pin()
 	})
 end
 
-local function quick_pin_rule()
-	local simple_util = require "luci.kwall.util_simple_shunt"
-	local kind = api.trim(http.formvalue("kind") or "domain")
-	local raw_val = api.trim(http.formvalue("value") or "")
-	local policy = api.trim(http.formvalue("policy") or "proxy")
-	local dev_name = api.trim(http.formvalue("device_name") or "")
-	local match_mode = api.trim(http.formvalue("match_mode") or "suffix")
+local function apply_single_quick_pin_item(item, simple_util, reorder_queue)
+	local kind = api.trim(tostring(item.kind or "domain"))
+	local raw_val = api.trim(tostring(item.value or ""))
+	local policy = api.trim(tostring(item.policy or "proxy"))
+	local dev_name = api.trim(tostring(item.device_name or ""))
+	local match_mode = api.trim(tostring(item.match_mode or "suffix"))
 
 	if raw_val == "" then
-		http_write_json({ ok = false, message = "Empty target" })
-		return
+		return false, "Empty target"
 	end
-	local undo_token = save_quick_pin_undo_snapshot()
 
 	local g_node = uci_get("@global[0]", "node") or ""
 	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
@@ -1802,8 +1934,7 @@ local function quick_pin_rule()
 	if kind == "device" then
 		local tok = raw_val
 		if not (api.datatypes.macaddr(tok) or api.datatypes.ip4addr(tok) or api.datatypes.ip6addr(tok) or api.datatypes.hostname(tok)) then
-			http_write_json({ ok = false, message = i18n.translate("Not true format, please re-enter!") })
-			return
+			return false, i18n.translate("Not true format, please re-enter!")
 		end
 		local dev_sfx = make_dev_sec_suffix(tok)
 		local norm_k = normalize_lan_source_token(tok)
@@ -1815,10 +1946,11 @@ local function quick_pin_rule()
 			uci_set(kid, "source", bsrc)
 			uci_set(kid, "policy", "bypass")
 			if dev_name ~= "" then uci_set(kid, "remarks", dev_name) end
-			local rem_changes = persist_uci_without_procd_reload()
-			local hot_ok = hot_reload_kernel_lan_acl(true)
-			http_write_json({ ok = true, undo_token = undo_token, reloaded = not hot_ok, reload_mode = hot_ok and "hot_kernel" or "full_reload", uci_changes_count = rem_changes, summary = (dev_name ~= "" and dev_name or bsrc) .. " → ⚡ " .. i18n.translate("Kernel Direct Bypass") })
-			return
+			return true, {
+				kernel_only = true,
+				need_kernel_acl = true,
+				summary = (dev_name ~= "" and dev_name or bsrc) .. " → ⚡ " .. i18n.translate("Kernel Direct Bypass"),
+			}
 		end
 		local shunt_id = simple_util.ensure_singleton_shunt()
 		reconcile_kernel_acl_for_shunt_sources({ tok }, nil)
@@ -1853,19 +1985,17 @@ local function quick_pin_rule()
 			end
 			uci_set("@global[0]", "node", shunt_id)
 		end
-		local rem_changes = persist_uci_without_procd_reload()
-		if first_rule_idx then
-			api.sh_uci_reorder(c_config, rid, first_rule_idx, true)
-			pcall(function() uci:load(c_config) end)
+		if first_rule_idx and reorder_queue then
+			reorder_queue[#reorder_queue + 1] = { rid = rid, anchor = first_rule_idx }
 		end
-		hot_reload_kernel_lan_acl(false)
-		local reload_mode = api.classify_pending_reload_mode(uci)
-		local rel = trigger_background_service_reload()
-		http_write_json({ ok = true, undo_token = undo_token, reloaded = rel, reload_mode = rel and reload_mode or "saved", uci_changes_count = rem_changes, summary = r_rmk })
-		return
+		return true, {
+			kernel_only = false,
+			need_kernel_acl = true,
+			need_service_reload = true,
+			summary = r_rmk,
+		}
 	end
 
-	-- Domain or IP target (preserve bare IPv6 and strip [IPv6]:port or host:port safely)
 	local clean_v = raw_val:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", "")
 	if clean_v:sub(1, 1) == "[" then
 		clean_v = clean_v:match("^%[([^%]]+)%]") or clean_v
@@ -1878,8 +2008,7 @@ local function quick_pin_rule()
 	if not is_ip then
 		clean_v = api.get_std_domain(clean_v):lower()
 		if clean_v == "" or not api.datatypes.hostname(clean_v) then
-			http_write_json({ ok = false, message = i18n.translate("Not valid domain name, please re-enter!") })
-			return
+			return false, i18n.translate("Not valid domain name, please re-enter!")
 		end
 		pin_entry = (match_mode == "full") and ("full:" .. clean_v) or clean_v
 	end
@@ -1891,8 +2020,7 @@ local function quick_pin_rule()
 			target_rid = policy:sub(6)
 			local rsec = uci_get(target_rid)
 			if not rsec or rsec[".type"] ~= "simple_shunt_rule" then
-				http_write_json({ ok = false, message = "Target rule not found" })
-				return
+				return false, "Target rule not found"
 			end
 			target_rmk = rsec.remarks or target_rid
 		elseif policy == "direct" then
@@ -1906,7 +2034,6 @@ local function quick_pin_rule()
 			target_rmk = i18n.translate("Pinned Proxy")
 		end
 
-		-- Scrub exact custom domain/IP duplicates across all other simple_shunt_rule channels (never touches geosite:/geoip:/regexp:/keyword:)
 		local scrub_ids = {}
 		uci_foreach("simple_shunt_rule", function(r)
 			local rid = r[".name"] or ""
@@ -1925,12 +2052,12 @@ local function quick_pin_rule()
 			if #cur > 0 then
 				local kept, changed = {}, false
 				for ci = 1, #cur do
-					local item = cur[ci]
-					local ilow = api.trim(tostring(item or "")):lower()
+					local x_item = cur[ci]
+					local ilow = api.trim(tostring(x_item or "")):lower()
 					if ilow == pin_low or ilow == clean_low or ilow == full_low or (not is_ip and ilow == domain_low) then
 						changed = true
 					else
-						kept[#kept + 1] = item
+						kept[#kept + 1] = x_item
 					end
 				end
 				if changed then
@@ -1940,8 +2067,6 @@ local function quick_pin_rule()
 			end
 		end
 
-		local created_pin = false
-		local pin_anchor_idx = nil
 		if not policy:find("^rule:") then
 			local p_node = "_default"
 			if policy == "direct" then
@@ -1952,9 +2077,10 @@ local function quick_pin_rule()
 				p_node = policy:find("^node:") and policy:sub(6) or "_default"
 			end
 			if not uci_get(target_rid) then
-				created_pin = true
 				local _, after_dev_idx = get_shunt_rule_anchor_indices(target_rid)
-				pin_anchor_idx = after_dev_idx
+				if after_dev_idx and reorder_queue then
+					reorder_queue[#reorder_queue + 1] = { rid = target_rid, anchor = after_dev_idx }
+				end
 				uci:section(c_config, "simple_shunt_rule", target_rid)
 				uci_set(target_rid, "enabled", "1")
 				uci_set(target_rid, "remarks", target_rmk)
@@ -1979,7 +2105,6 @@ local function quick_pin_rule()
 					kept_target[#kept_target + 1] = pin_entry
 				end
 			elseif xlow == clean_low or xlow == full_low or (not is_ip and xlow == domain_low) then
-				-- Replace opposite match_mode (e.g. suffix vs full:) cleanly inside target channel
 			else
 				kept_target[#kept_target + 1] = x
 			end
@@ -1988,22 +2113,17 @@ local function quick_pin_rule()
 			kept_target[#kept_target + 1] = pin_entry
 		end
 		uci_set(target_rid, field, kept_target)
-		local rem_changes = persist_uci_without_procd_reload()
-		if created_pin and pin_anchor_idx then
-			api.sh_uci_reorder(c_config, target_rid, pin_anchor_idx, true)
-			pcall(function() uci:load(c_config) end)
-		end
-		local reload_mode = api.classify_pending_reload_mode(uci)
-		local rel = trigger_background_service_reload()
 		local sum_txt = pin_entry .. " → " .. target_rmk
 		if #migrated_from > 0 then
 			sum_txt = sum_txt .. string.format(" (%s: %s)", i18n.translate("Migrated from"), table.concat(migrated_from, ", "))
 		end
-		http_write_json({ ok = true, undo_token = undo_token, reloaded = rel, reload_mode = rel and reload_mode or "saved", uci_changes_count = rem_changes, migrated_from = migrated_from, summary = sum_txt })
-		return
+		return true, {
+			need_service_reload = true,
+			migrated_from = migrated_from,
+			summary = sum_txt,
+		}
 	end
 
-	-- Non-shunt mode: write directly to /etc/kwall/rules/{direct,proxy,block}_{host,ip}
 	local sfx = is_ip and "_ip" or "_host"
 	local f_direct = "/etc/kwall/rules/direct" .. sfx
 	local f_proxy = "/etc/kwall/rules/proxy" .. sfx
@@ -2018,12 +2138,115 @@ local function quick_pin_rule()
 	else
 		uci_set("@global[0]", "use_proxy_list", "1")
 	end
-	local rem_changes = persist_uci_without_procd_reload()
-	local reload_mode = api.classify_pending_reload_mode(uci)
-	local rel = trigger_background_service_reload()
 	local pol_lbl = (policy == "direct") and i18n.translate("Direct List")
 		or ((policy == "block") and i18n.translate("Block List") or i18n.translate("Proxy List"))
-	http_write_json({ ok = true, undo_token = undo_token, reloaded = rel, reload_mode = rel and reload_mode or "saved", uci_changes_count = rem_changes, summary = pin_entry .. " → " .. pol_lbl })
+	return true, {
+		need_service_reload = true,
+		summary = pin_entry .. " → " .. pol_lbl,
+	}
+end
+
+local function finalize_quick_pin_commit(reorder_queue, any_kernel_acl, only_kernel_acl)
+	local rem_changes = persist_uci_without_procd_reload()
+	if type(reorder_queue) == "table" and #reorder_queue > 0 then
+		local seen_r = {}
+		for _, rq in ipairs(reorder_queue) do
+			if rq.rid and rq.anchor and not seen_r[rq.rid] then
+				seen_r[rq.rid] = true
+				api.sh_uci_reorder(c_config, rq.rid, rq.anchor, true)
+			end
+		end
+		pcall(function() uci:load(c_config) end)
+	end
+	if only_kernel_acl then
+		local hot_ok = hot_reload_kernel_lan_acl(true)
+		return rem_changes, (not hot_ok), (hot_ok and "hot_kernel" or "full_reload")
+	end
+	if any_kernel_acl then
+		hot_reload_kernel_lan_acl(false)
+	end
+	local reload_mode = api.classify_pending_reload_mode(uci)
+	local rel = trigger_background_service_reload()
+	return rem_changes, rel, (rel and reload_mode or "saved")
+end
+
+local function quick_pin_rule()
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local item = {
+		kind = http.formvalue("kind") or "domain",
+		value = http.formvalue("value") or "",
+		policy = http.formvalue("policy") or "proxy",
+		device_name = http.formvalue("device_name") or "",
+		match_mode = http.formvalue("match_mode") or "suffix",
+	}
+	if api.trim(item.value) == "" then
+		http_write_json({ ok = false, message = "Empty target" })
+		return
+	end
+	local undo_token = save_quick_pin_undo_snapshot()
+	local reorder_queue = {}
+	local ok_p, info = apply_single_quick_pin_item(item, simple_util, reorder_queue)
+	if not ok_p then
+		http_write_json({ ok = false, message = tostring(info) })
+		return
+	end
+	local rem_changes, rel, rmode = finalize_quick_pin_commit(reorder_queue, info.need_kernel_acl, info.kernel_only)
+	http_write_json({
+		ok = true,
+		undo_token = undo_token,
+		reloaded = rel,
+		reload_mode = rmode,
+		uci_changes_count = rem_changes,
+		migrated_from = info.migrated_from,
+		summary = info.summary,
+	})
+end
+
+local function batch_quick_pin_rules()
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local raw_items = http.formvalue("items") or ""
+	local parsed = jsonParse(raw_items)
+	if type(parsed) ~= "table" or #parsed == 0 then
+		http_write_json({ ok = false, message = i18n.translate("Staged rule queue is empty.") })
+		return
+	end
+	if #parsed > 50 then
+		http_write_json({ ok = false, message = i18n.translate("Batch limit exceeded (max 50 rules per apply).") })
+		return
+	end
+	local undo_token = save_quick_pin_undo_snapshot()
+	local reorder_queue = {}
+	local summaries = {}
+	local any_kernel = false
+	local any_service = false
+	for _, it in ipairs(parsed) do
+		if type(it) == "table" then
+			local ok_p, info = apply_single_quick_pin_item(it, simple_util, reorder_queue)
+			if not ok_p then
+				http_write_json({ ok = false, message = tostring(info) })
+				return
+			end
+			if info.need_kernel_acl then any_kernel = true end
+			if not info.kernel_only then any_service = true end
+			summaries[#summaries + 1] = info.summary
+		end
+	end
+	if #summaries == 0 then
+		http_write_json({ ok = false, message = i18n.translate("Staged rule queue is empty.") })
+		return
+	end
+	local rem_changes, rel, rmode = finalize_quick_pin_commit(reorder_queue, any_kernel, (any_kernel and not any_service))
+	local sum_head = string.format(i18n.translate("Applied %d staged shunt rules"), #summaries)
+	http_write_json({
+		ok = true,
+		count = #summaries,
+		undo_token = undo_token,
+		reloaded = rel,
+		reload_mode = rmode,
+		uci_changes_count = rem_changes,
+		summaries = summaries,
+		summary = sum_head,
+	})
 end
 
 local function shunt_dryrun()
@@ -2059,7 +2282,34 @@ local function shunt_dryrun()
 	local eff_def = simple_util.get_effective_default_node(snode)
 	local node_map = build_node_remark_map()
 	local is_rh = api.is_returnhome_mode()
-	local ip_u32 = is_ip_target and ipv4_to_u32(clean_target) or nil
+	local want_detail = (http.formvalue("detail") == "1")
+	local want_resolve = (http.formvalue("resolve") == "1")
+	local resolved_ip = nil
+	local resolved_fakeip = false
+	if want_resolve and not is_ip_target then
+		-- Manual on-demand DNS lookup bounded to 1.5s via local resolver (never auto-fired)
+		local nsl_cmd = "nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1 2>/dev/null"
+		local nsl_out = luci.sys.exec("timeout 2 " .. nsl_cmd .. " 2>/dev/null || " .. nsl_cmd) or ""
+		local seen_127 = false
+		for line in nsl_out:gmatch("[^\r\n]+") do
+			if line:find("127%.0%.0%.1") then
+				seen_127 = true
+			elseif seen_127 then
+				local cand_ip = line:match("Address[^:]*:%s*([%d%.]+)")
+				if cand_ip and api.datatypes.ip4addr(cand_ip) and cand_ip ~= "127.0.0.1" and cand_ip ~= "0.0.0.0" then
+					if cand_ip:find("^198%.1[89]%.") then
+						resolved_fakeip = true
+					else
+						resolved_ip = cand_ip
+						break
+					end
+				end
+			end
+		end
+	end
+	local ip_u32 = (is_ip_target and ipv4_to_u32(clean_target)) or (resolved_ip and ipv4_to_u32(resolved_ip)) or nil
+	local rule_trace = want_detail and {} or nil
+	local indeterminate_count = 0
 
 	local function resolve_disp(nid, auto_kw)
 		if not nid or nid == "" or nid == "_default" then nid = eff_def end
@@ -2216,12 +2466,35 @@ local function shunt_dryrun()
 		if defer_geoip then deferred_geoip_rules[#deferred_geoip_rules + 1] = entry end
 	end)
 
+	local eff_ip_str = is_ip_target and clean_target or resolved_ip
+	local trace_seen = {}
+	local function push_trace(pos, rid, title, status, reason, out_txt)
+		if not rule_trace or #rule_trace >= 30 then return end
+		local key = tostring(rid or pos) .. ":" .. tostring(status)
+		if status ~= "matched" and trace_seen[rid] then return end
+		trace_seen[rid] = status
+		rule_trace[#rule_trace + 1] = {
+			pos = pos,
+			id = rid,
+			title = title,
+			status = status,
+			reason = reason or "",
+			outbound = out_txt or "",
+		}
+	end
+
 	local function eval_rule_group(want_src, deferred_only)
 		local list = deferred_only and deferred_geoip_rules or indexed_rules
 		for _, item in ipairs(list) do
-			if matched_rule ~= "" then return end
-			if deferred_only or item.has_src == want_src then
-				local r = item.r
+			local r = item.r
+			local rid = r[".name"] or ("#" .. item.pos)
+			local r_title = string.format("#%d %s", item.pos, r.remarks or rid)
+			local r_out_lbl = select(1, resolve_disp(r.node, r.auto_keyword))
+			if matched_rule ~= "" then
+				if rule_trace and not deferred_only and item.has_src == want_src then
+					push_trace(item.pos, rid, r_title, "skipped", i18n.translate("Skipped (earlier rule already matched)"), r_out_lbl)
+				end
+			elseif deferred_only or item.has_src == want_src then
 				local src_hit_tok = nil
 				if item.has_src then
 					if raw_src_dev ~= "" then
@@ -2235,7 +2508,29 @@ local function shunt_dryrun()
 							end
 							if src_hit_tok then break end
 						end
+					elseif rule_trace then
+						-- Check if destination/port/proto would otherwise match this device rule -> indeterminate!
+						local has_dest_c = (#simple_util.to_array(r.rule_sets) > 0)
+							or (#simple_util.to_array(r.rule_set_urls) > 0)
+							or (#simple_util.to_array(r.domains) > 0)
+							or (#simple_util.to_array(r.ip_cidrs) > 0)
+						local pot_ok = (not has_dest_c) or select(1, match_simple_rule_for_target(
+							r,
+							not is_ip_target and clean_target or nil,
+							ip_u32,
+							eff_ip_str,
+							false
+						))
+						if pot_ok then
+							indeterminate_count = indeterminate_count + 1
+							push_trace(item.pos, rid, r_title, "indeterminate", i18n.translate("Missing source device input (select a LAN device to verify if this device policy intercepts first)"), r_out_lbl)
+						else
+							push_trace(item.pos, rid, r_title, "not_matched", i18n.translate("Target condition not matched"), r_out_lbl)
+						end
 					end
+				end
+				if item.has_src and raw_src_dev ~= "" and not src_hit_tok and rule_trace then
+					push_trace(item.pos, rid, r_title, "not_matched", i18n.translate("Source device does not match"), r_out_lbl)
 				end
 				if (not item.has_src) or src_hit_tok then
 					local has_dest_cond = (#simple_util.to_array(r.rule_sets) > 0)
@@ -2243,8 +2538,9 @@ local function shunt_dryrun()
 						or (#simple_util.to_array(r.domains) > 0)
 						or (#simple_util.to_array(r.ip_cidrs) > 0)
 					local ok, why = false, nil
+					local fail_why = nil
 					if deferred_only then
-						if is_ip_target and is_ip_in_chnroute(ip_u32 or clean_target) then
+						if eff_ip_str and is_ip_in_chnroute(ip_u32 or eff_ip_str) then
 							ok, why = true, "geoip/cn (deferred)"
 						end
 					elseif item.has_src and not has_dest_cond then
@@ -2255,7 +2551,7 @@ local function shunt_dryrun()
 							r,
 							not is_ip_target and clean_target or nil,
 							ip_u32,
-							is_ip_target and clean_target or nil,
+							eff_ip_str,
 							item.defer_geoip
 						)
 						if ok and src_hit_tok then
@@ -2264,6 +2560,7 @@ local function shunt_dryrun()
 					end
 					if ok and r.network and r.network ~= "" and r.network ~= "tcp,udp" and r.network:lower() ~= req_net then
 						ok = false
+						fail_why = string.format(i18n.translate("Protocol mismatch (requires %s)"), tostring(r.network):upper())
 					end
 					if ok and r.port and api.trim(tostring(r.port)) ~= "" then
 						local p_hit = false
@@ -2275,16 +2572,26 @@ local function shunt_dryrun()
 								p_hit = true; break
 							end
 						end
-						if not p_hit then ok = false end
+						if not p_hit then
+							ok = false
+							fail_why = string.format(i18n.translate("Port mismatch (requires %s)"), tostring(r.port))
+						end
 					end
 					if ok then
 						matched_rule_id = r[".name"]
-						matched_rule = string.format("#%d %s", item.pos, r.remarks or r[".name"])
+						matched_rule = r_title
 						matched_detail = why or ""
 						stage = item.has_src and 1 or 3
 						matched_node_id = (r.node and r.node ~= "_default") and r.node or eff_def
 						matched_warp_exit = (r.warp_exit == "1")
 						outbound_lbl, verdict = resolve_disp(r.node, r.auto_keyword)
+						if rule_trace then
+							trace_seen[rid] = nil
+							push_trace(item.pos, rid, r_title, "matched", matched_detail ~= "" and matched_detail or i18n.translate("Matched"), outbound_lbl)
+						end
+					elseif rule_trace and not deferred_only then
+						local miss_note = fail_why or ((not eff_ip_str and (#simple_util.to_array(r.ip_cidrs) > 0 or item.defer_geoip)) and i18n.translate("Domain not matched (enable DNS Resolve mode to test IP/GeoIP rules)") or i18n.translate("Not matched"))
+						push_trace(item.pos, rid, r_title, "not_matched", miss_note, r_out_lbl)
 					end
 				end
 			end
@@ -2325,7 +2632,7 @@ local function shunt_dryrun()
 
 	if matched_rule == "" then
 		stage = 4
-		local is_chn_ip = is_ip_target and is_ip_in_chnroute(ip_u32 or clean_target) or false
+		local is_chn_ip = (eff_ip_str ~= nil) and is_ip_in_chnroute(ip_u32 or eff_ip_str) or false
 		local is_cn_dom = (not is_ip_target) and simple_util.is_cn_dns_fallback_enabled(snode)
 			and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist"))
 		if not is_rh and (is_chn_ip or is_cn_dom) then
@@ -2395,6 +2702,12 @@ local function shunt_dryrun()
 	http_write_json({
 		ok = true,
 		target = clean_target,
+		is_ip_target = is_ip_target,
+		ip_only_sniff_hint = is_ip_target and true or nil,
+		resolved_ip = resolved_ip,
+		resolved_fakeip = resolved_fakeip or nil,
+		indeterminate_count = (want_detail and indeterminate_count > 0) and indeterminate_count or nil,
+		rule_trace = rule_trace,
 		network = req_net,
 		port = req_port,
 		sniff_protocol = sniff_proto:upper(),
@@ -2466,6 +2779,8 @@ local function topology_data()
 	local clash_port = default_acl_on and api.get_cache_var("CLASH_API_PORT") or nil
 	local proxies_data = (g_enabled and clash_port and clash_port ~= "") and clash_api_request("GET", "/proxies") or nil
 	local proxies_map = (proxies_data and type(proxies_data.proxies) == "table") and proxies_data.proxies or nil
+	local conns_data = (g_enabled and clash_port and clash_port ~= "") and clash_api_request("GET", "/connections") or nil
+	local live_conns = (conns_data and type(conns_data.connections) == "table") and conns_data.connections or nil
 
 	local valid_nodes_map = {}
 	local nodes_list = {}
@@ -2805,6 +3120,83 @@ local function topology_data()
 		end
 	end
 
+	local total_active_conns = 0
+	if live_conns then
+		local lane_hits = {}
+		local leaf_hits = {}
+		local function bump_hit(map_tbl, k, bytes)
+			if not k or k == "" then return end
+			local h = map_tbl[k]
+			if not h then h = { conns = 0, bytes = 0 }; map_tbl[k] = h end
+			h.conns = h.conns + 1
+			h.bytes = h.bytes + bytes
+		end
+		for _, c in ipairs(live_conns) do
+			if type(c) == "table" then
+				total_active_conns = total_active_conns + 1
+				local b = (tonumber(c.upload) or 0) + (tonumber(c.download) or 0)
+				local chains = type(c.chains) == "table" and c.chains or {}
+				local matched_lane_id = nil
+				local matched_leaf_id = nil
+				for ci = 1, #chains do
+					local tag = tostring(chains[ci] or "")
+					if not matched_leaf_id then
+						matched_leaf_id = extract_node_id_from_tag(tag)
+					end
+					local rid = tag:match("^kwl%-rule%-(.+)$")
+					if rid then
+						matched_lane_id = "lane_" .. rid
+					end
+				end
+				local rule_s = tostring(c.rule or ""):lower()
+				local payload_s = tostring(c.rulePayload or ""):lower()
+				if not matched_lane_id then
+					if matched_leaf_id == "_direct" then
+						if payload_s:find("chn") or payload_s:find("geoip/cn") or payload_s:find("geosite/cn") then
+							matched_lane_id = is_shunt and "dir_cn" or "dir_cn_single"
+						elseif payload_s:find("private") or rule_s:find("ip_is_private") then
+							matched_lane_id = "dir_lan"
+						else
+							matched_lane_id = "dir_custom"
+						end
+					elseif matched_leaf_id == "_blackhole" then
+						matched_lane_id = "blk_custom"
+					elseif is_shunt then
+						if payload_s:find("proxy_host") or payload_s:find("proxy_ip") then
+							matched_lane_id = "lane_user_proxy"
+						else
+							matched_lane_id = "lane_final"
+						end
+					else
+						matched_lane_id = "lane_global_single"
+					end
+				end
+				bump_hit(lane_hits, matched_lane_id, b)
+				if matched_leaf_id then
+					bump_hit(leaf_hits, matched_leaf_id, b)
+				end
+			end
+		end
+		for _, dl in ipairs(direct_lanes) do
+			local h = lane_hits[dl.id] or (dl.id:find("^dir_rule_") and lane_hits["lane_" .. dl.id:sub(10)]) or (dl.id:find("^blk_rule_") and lane_hits["lane_" .. dl.id:sub(10)]) or nil
+			dl.active_conns = h and h.conns or 0
+			dl.active_bytes = h and h.bytes or 0
+			dl.filter_kw = dl.title
+		end
+		for _, pl in ipairs(proxy_lanes) do
+			local h = lane_hits[pl.id]
+			pl.active_conns = h and h.conns or 0
+			pl.active_bytes = h and h.bytes or 0
+			pl.filter_kw = (pl.rule_id and pl.rule_id ~= "") and pl.rule_title or (pl.is_final and "Final" or pl.group_title)
+		end
+		for _, lf in ipairs(leaves) do
+			local h = leaf_hits[lf.id]
+			lf.active_conns = h and h.conns or 0
+			lf.active_bytes = h and h.bytes or 0
+			lf.filter_kw = lf.remark
+		end
+	end
+
 	http_write_json({
 		ok = true,
 		enabled = g_enabled,
@@ -2812,6 +3204,7 @@ local function topology_data()
 		is_shunt = is_shunt,
 		is_returnhome = is_rh,
 		clash_api_ready = (proxies_map ~= nil),
+		total_active_conns = total_active_conns,
 		direct_lanes = direct_lanes,
 		proxy_lanes = proxy_lanes,
 		leaves = leaves,
@@ -2833,6 +3226,7 @@ M.shunt_rule_save = shunt_rule_save
 M.shunt_rule_delete = shunt_rule_delete
 M.undo_quick_pin = undo_quick_pin
 M.quick_pin_rule = quick_pin_rule
+M.batch_quick_pin_rules = batch_quick_pin_rules
 M.shunt_dryrun = shunt_dryrun
 
 local function toggle_warp_clean_exit()

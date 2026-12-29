@@ -3,10 +3,28 @@
 . /usr/share/kwall/utils.sh
 APP_FILE=${APP_PATH}/app.sh
 
+is_switch_daemon_enabled() {
+	if [ "$id" = "socks_failover" ]; then
+		[ "$(config_n_get @global[0] enabled 0)" = "1" ] &&
+		[ "$(config_n_get @global[0] failover_enable 0)" = "1" ] &&
+		[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ]
+	else
+		[ "$(config_n_get @global[0] socks_enabled 0)" = "1" ] &&
+		[ "$(config_n_get "$id" enabled 0)" = "1" ]
+	fi
+}
+
+cleanup_switch_daemon_and_exit() {
+	busybox pgrep -af "${TMP_PATH}/test_node_${id}_" 2>/dev/null | awk '! /socks_auto_switch\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1 || true
+	rm -f "${TMP_PATH}/test_node_${id}_"*.* "${TMP_PATH}/socks_auto_switch_${id}.pid" 2>/dev/null || true
+	exit 0
+}
+
 check_process() {
 	while busybox pgrep -af "${CONFIG}/" | grep -E 'app\.sh.*(start|stop)|nftables\.sh|subscribe\.lua' >/dev/null; do
 		sleep 4 8>&- 9>&-
 	done
+	is_switch_daemon_enabled || cleanup_switch_daemon_and_exit
 }
 
 now_epoch() {
@@ -1384,6 +1402,7 @@ reload_runtime_params() {
 
 start() {
 	id=$1
+	is_switch_daemon_enabled || return 0
 	LOCK_FILE=${LOCK_PATH}/${CONFIG}_socks_auto_switch_${id}.lock
 	exec 9>"$LOCK_FILE"
 	flock -n 9 || return 0

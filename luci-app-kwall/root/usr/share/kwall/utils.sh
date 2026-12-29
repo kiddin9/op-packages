@@ -382,6 +382,27 @@ lua_api() {
 	echo $(lua -e "local api = require 'luci.kwall.api' print(api.${func})")
 }
 
+# BusyBox-compatible bounded exclusive flock (BusyBox flock supports [-sxun] only, NOT -w).
+kwl_flock_wait() {
+	local _fd="$1"
+	local _wait_s="${2:-10}"
+	command -v flock >/dev/null 2>&1 || return 0
+	flock -xn "$_fd" 2>/dev/null && return 0
+	case "$_wait_s" in ''|*[!0-9]*) _wait_s=10 ;; esac
+	local _max_ticks=$((_wait_s * 5))
+	local _tick=0
+	while [ "$_tick" -lt "$_max_ticks" ]; do
+		if sleep 0.2 2>/dev/null; then
+			_tick=$((_tick + 1))
+		else
+			sleep 1 2>/dev/null || break
+			_tick=$((_tick + 5))
+		fi
+		flock -xn "$_fd" 2>/dev/null && return 0
+	done
+	return 1
+}
+
 eval_cache_var() {
 	[ -s "$TMP_PATH/var" ] && . "$TMP_PATH/var"
 }
@@ -394,7 +415,9 @@ del_cache_var() {
 	[ -f "${TMP_PATH}/var" ] || return 0
 	mkdir -p "$LOCK_PATH" 2>/dev/null
 	(
-		command exec 6>"${LOCK_PATH}/${CONFIG}_var.lock" 2>/dev/null && flock -x -w 5 6
+		if command exec 6>"${LOCK_PATH}/${CONFIG}_var.lock" 2>/dev/null; then
+			kwl_flock_wait 6 5 || exit 1
+		fi
 		if [ -f "${TMP_PATH}/var" ]; then
 			awk -v pfx="${key}=" 'index($0, pfx) != 1 { print $0 }' "${TMP_PATH}/var" > "${TMP_PATH}/var.tmp.$$" 2>/dev/null && \
 				mv -f "${TMP_PATH}/var.tmp.$$" "${TMP_PATH}/var" 2>/dev/null || rm -f "${TMP_PATH}/var.tmp.$$"
@@ -418,7 +441,9 @@ set_cache_var() {
 	local qval
 	qval="$(shell_quote "$val")"
 	(
-		command exec 6>"${LOCK_PATH}/${CONFIG}_var.lock" 2>/dev/null && flock -x -w 5 6
+		if command exec 6>"${LOCK_PATH}/${CONFIG}_var.lock" 2>/dev/null; then
+			kwl_flock_wait 6 5 || exit 1
+		fi
 		{
 			if [ -f "${TMP_PATH}/var" ]; then
 				awk -v pfx="${key}=" 'index($0, pfx) != 1 { print $0 }' "${TMP_PATH}/var" 2>/dev/null

@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-kwall
 PKG_VERSION:=1.0
-PKG_RELEASE:=26
+PKG_RELEASE:=27
 PKG_PO_VERSION:=$(PKG_VERSION)
 
 PKG_CONFIG_DEPENDS:= \
@@ -17,7 +17,7 @@ PKG_CONFIG_DEPENDS:= \
 
 LUCI_TITLE:=LuCI support for KWall (Kill Wall)
 LUCI_PKGARCH:=all
-LUCI_DEPENDS:=+coreutils +coreutils-base64 +coreutils-nohup +coreutils-timeout +curl \
+LUCI_DEPENDS:=+ca-bundle +coreutils-base64 +coreutils-nohup +coreutils-timeout +curl \
 	+dnsmasq-full +ip-full +chinadns-ng \
 	+libuci-lua +lua +luci-compat +luci-lib-jsonc \
 	+resolveip +tcping +lyaml +openssl-util +sing-box-extended \

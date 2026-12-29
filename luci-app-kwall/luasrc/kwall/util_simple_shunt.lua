@@ -579,12 +579,13 @@ function inspect_custom_rule_lists_ui()
 	ensure_user_rule_files_migrated(false)
 	local udir = string.format("/etc/%s/rules", api.c_config)
 	local files = {
-		{ name = "direct_host", is_ip = false },
-		{ name = "direct_ip",   is_ip = true  },
-		{ name = "proxy_host",  is_ip = false },
-		{ name = "proxy_ip",    is_ip = true  },
-		{ name = "block_host",  is_ip = false },
-		{ name = "block_ip",    is_ip = true  },
+		{ name = "direct_host",      is_ip = false },
+		{ name = "direct_ip",        is_ip = true  },
+		{ name = "proxy_host",       is_ip = false },
+		{ name = "proxy_ip",         is_ip = true  },
+		{ name = "block_host",       is_ip = false },
+		{ name = "block_ip",         is_ip = true  },
+		{ name = "domains_excluded", is_ip = false },
 	}
 	local counts = {}
 	local builtin_counts = {}
@@ -616,12 +617,26 @@ function inspect_custom_rule_lists_ui()
 
 	for _, f in ipairs(files) do
 		local useen, ucnt = canonical_user_set(f.name, f.is_ip)
-		local blist = get_builtin_rule_list_and_set(f.name, f.is_ip)
-		counts[f.name] = ucnt
-		user_total = user_total + ucnt
-		builtin_counts[f.name] = #blist
-		builtin_total = builtin_total + #blist
-		seen_by_file[f.name] = useen
+		if f.name == "domains_excluded" then
+			if ucnt == 0 and not api.fs.access(udir .. "/domains_excluded") and api.fs.access("/usr/share/kwall/rules/domains_excluded") then
+				for ln in (api.fs.readfile("/usr/share/kwall/rules/domains_excluded") or ""):gmatch("[^\r\n]+") do
+					local tok = canon_domain_rule_token(ln)
+					if tok ~= "" and not useen[tok] then
+						useen[tok] = true
+						ucnt = ucnt + 1
+					end
+				end
+			end
+			counts[f.name] = ucnt
+			seen_by_file[f.name] = useen
+		else
+			local blist = get_builtin_rule_list_and_set(f.name, f.is_ip)
+			counts[f.name] = ucnt
+			user_total = user_total + ucnt
+			builtin_counts[f.name] = #blist
+			builtin_total = builtin_total + #blist
+			seen_by_file[f.name] = useen
+		end
 	end
 
 	local dup_conflicts = {}
@@ -1292,6 +1307,14 @@ end
 
 DEFAULT_PRESETS = {
 	{
+		id = "spl_adblock",
+		remarks = "去广告",
+		alt_remarks = { "广告拦截" },
+		enabled = "1",
+		rule_sets = { "geosite/category-ads-all" },
+		node = "_blackhole",
+	},
+	{
 		id = "spl_direct",
 		remarks = "国内直连",
 		enabled = "1",
@@ -1335,6 +1358,14 @@ RETURNHOME_PRESETS = {
 		enabled = "1",
 		rule_sets = { "geosite/private", "geoip/private" },
 		node = "_direct",
+	},
+	{
+		id = "spl_adblock",
+		remarks = "去广告",
+		alt_remarks = { "广告拦截" },
+		enabled = "1",
+		rule_sets = { "geosite/category-ads-all" },
+		node = "_blackhole",
 	},
 	{
 		id = "spl_rh_bt",
@@ -1522,6 +1553,11 @@ local function rules_match_only_builtin(preset_list)
 	for _, p in ipairs(preset_list) do
 		allowed_ids[p.id] = p
 		allowed_rmks[p.remarks] = p
+		if type(p.alt_remarks) == "table" then
+			for _, ar in ipairs(p.alt_remarks) do
+				allowed_rmks[ar] = p
+			end
+		end
 	end
 	local count = 0
 	local all_builtin = true
@@ -1606,7 +1642,16 @@ function get_missing_default_presets(force_mode)
 	end)
 	local missing = {}
 	for _, p in ipairs(active_presets) do
-		if not existing_ids[p.id] and not existing_remarks[p.remarks] then
+		local has_alt = false
+		if type(p.alt_remarks) == "table" then
+			for _, ar in ipairs(p.alt_remarks) do
+				if existing_remarks[ar] then
+					has_alt = true
+					break
+				end
+			end
+		end
+		if not existing_ids[p.id] and not existing_remarks[p.remarks] and not has_alt then
 			missing[#missing + 1] = p
 		end
 	end

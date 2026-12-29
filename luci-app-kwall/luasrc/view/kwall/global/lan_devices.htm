@@ -237,7 +237,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 		<div class="kw-iface-bar" id="kw_iface_bar">
 			<div style="display:flex;flex-direction:column;gap:2px;min-width:200px;">
 				<span style="font-weight:700;font-size:12.5px;">🔌 <%:Takeover LAN Interfaces%></span>
-				<span style="opacity:0.76;font-size:11.5px;"><%:Default takes over all LAN bridges; select specific interfaces (e.g. br-lan) to isolate Guest Wi-Fi / IPTV / IoT VLANs in kernel%></span>
+				<span style="opacity:0.76;font-size:11.5px;"><%:Default takes over all LAN bridges; selecting br-lan automatically isolates Docker (docker0/br-*), WireGuard/Tailscale, Guest Wi-Fi & IPTV VLANs in kernel at zero CPU cost%></span>
 			</div>
 			<div class="kw-iface-pills" id="kw_iface_pills">
 				<span class="pw-pill pw-pill-slate"><%:All LAN Interfaces (Default)%></span>

@@ -8280,3 +8280,693 @@ msgstr "选择「按自定义关键字动态择优池」时，动态匹配关键
 
 msgid "Username cannot be empty or contain spaces, colons (:), or control characters."
 msgstr "用户名不能为空，且不能包含空格、英文冒号 (:) 或控制字符。"
+
+msgid "All Categories"
+msgstr "全部分类"
+
+msgid "Attribution"
+msgstr "故障定责"
+
+msgid "Auto-Move Above to Fix"
+msgstr "一键上移至上方修复"
+
+msgid "Automatically mask passwords, UUIDs, tokens and subscription secrets when viewing, copying or downloading logs"
+msgstr "浏览、复制或下载日志时自动脱敏密码、UUID、Token 与订阅密钥"
+
+msgid "Burn Now"
+msgstr "立即焚毁"
+
+msgid "Capture file contains 0 matching packets."
+msgstr "抓包文件中未捕获到匹配的数据包。"
+
+msgid "Category"
+msgstr "事件分类"
+
+msgid "Clear Logbook"
+msgstr "清空事件账本"
+
+msgid "Config Validation"
+msgstr "配置预检拦截"
+
+msgid "Consistent with Current Rules"
+msgstr "与当前分流规则一致"
+
+msgid "Core Lifecycle & Power"
+msgstr "核心生命周期与断电检测"
+
+msgid "Credentials Masked"
+msgstr "凭据已脱敏"
+
+msgid "DNS & Sniffing"
+msgstr "DNS 解析与域名嗅探"
+
+msgid "Daemon Watchdog"
+msgstr "进程守护自愈"
+
+msgid "Direct IP Target (No SNI)"
+msgstr "纯 IP 直访（无域名 SNI）"
+
+msgid "Egress Outbound"
+msgstr "出站链路"
+
+msgid "Event Logbook"
+msgstr "事件账本"
+
+msgid "Event Logbook cleared"
+msgstr "事件账本已清空"
+
+msgid "Event Logbook refreshed"
+msgstr "事件账本已刷新"
+
+msgid "Event Summary & Diagnostics"
+msgstr "事件摘要与诊断详情"
+
+msgid "FakeIP + Sniffed Host"
+msgstr "FakeIP 映射 + 嗅探域名"
+
+msgid "Fallback passive circuit-breaking requires sing-box-extended."
+msgstr "Fallback 被动熔断策略组需要 sing-box-extended 核心支持。"
+
+msgid "First"
+msgstr "首次发生"
+
+msgid "First 50 Packet Handshake Summary"
+msgstr "前 50 包握手摘要预览"
+
+msgid "Front Alone"
+msgstr "前置单跳"
+
+msgid "Front Hop Offline"
+msgstr "前置跳板离线"
+
+msgid "Front OK · Landing Port Blocked"
+msgstr "前置正常 · 落地端口受阻"
+
+msgid "Front Transit Hop"
+msgstr "前置中转跳板"
+
+msgid "Front transit hop is online (%d ms), but failed to reach the landing server port (likely port-blocked by transit audit or landing firewall)."
+msgstr "前置中转跳板本身在线（%d ms），但无法连通落地节点端口（可能被中转机场端口审计拦截或落地防火墙阻断）。"
+
+msgid "Front transit hop itself is unreachable; switch or repair the front node first."
+msgstr "前置中转跳板本身无法连通，请先切换或修复前置节点。"
+
+msgid "Full Chain"
+msgstr "完整双跳链路"
+
+msgid "Global proxy switch is ON, but Sing-Box is not running (stopped manually, rejected config, or missing valid node). Open Event Logbook or Click Save & Apply to restart."
+msgstr "全局主开关已开启，但 Sing-Box 核心当前未运行（可能被手动停止、配置校验拦截或缺少有效节点）。可打开「事件账本」排查原因，或点击底部「保存并应用」重新启动。"
+
+msgid "Ingress Capture"
+msgstr "入站劫持监听"
+
+msgid "KWall detected that the previous running session ended without a clean stop (power outage, kernel panic, or OOM reboot) and automatically recovered on boot."
+msgstr "检测到上次运行期间发生非正常关机（意外断电、内核复位或 OOM 重启），本次开机已自动恢复透明代理管线。"
+
+msgid "Latest / Span"
+msgstr "最近发生 / 时间跨度"
+
+msgid "Main Switch Enabled · Core Service Not Running"
+msgstr "主开关已开启 · 核心服务当前未运行"
+
+msgid "No abnormal lifecycle, watchdog, or update faults recorded."
+msgstr "暂无异常断电、守护拉起、配置拦截或订阅/规则更新故障记录。"
+
+msgid "No active capture file in /tmp RAM (expired or already burned)."
+msgstr "/tmp 内存中无可用抓包文件（已超时自动焚毁或已被清理）。"
+
+msgid "Occurrences"
+msgstr "折叠次数"
+
+msgid "Opened"
+msgstr "建立时间"
+
+msgid "Packet preview unavailable"
+msgstr "抓包摘要预览不可用"
+
+msgid "Parsing top 50 packet headers in /tmp RAM (-nn zero reverse-DNS)..."
+msgstr "正在从 /tmp 内存解析前 50 个报文首部（-nn 零反查无阻塞）..."
+
+msgid "Pre-save live testing currently supports standard Sing-Box and Socks nodes."
+msgstr "保存前实测目前支持标准 Sing-Box 出站节点与 Socks 节点。"
+
+msgid "Preproxy auto-select group has no testable member nodes."
+msgstr "前置自动选择策略组内没有可测试的成员节点。"
+
+msgid "Preview 50 Packets"
+msgstr "预览前 50 包"
+
+msgid "Previous router session ended without a clean stop; KWall automatically restored proxy service. Inspect Event Logbook for folded history."
+msgstr "路由器上次会话非正常结束（断电或意外重启），KWall 已在开机后自动恢复代理服务；可打开「事件账本」查看折叠历史记录。"
+
+msgid "Probe URL matched landing address; auto-switched to generate_204 to prevent self-loop & DNS leak."
+msgstr "检测到测速地址与落地服务器同域/同 IP，已自动切换为 generate_204 防止自环与 DNS 泄漏。"
+
+msgid "RAM Folded · Zero Flash Wear"
+msgstr "内存折叠去重 · 零闪存磨损"
+
+msgid "RAM packet capture burned"
+msgstr "内存抓包文件已立即焚毁"
+
+msgid "Recovered"
+msgstr "已恢复"
+
+msgid "Recovered from Unclean Shutdown / Power Cut"
+msgstr "已从意外断电 / 非正常重启中自动恢复"
+
+msgid "Referenced Landing Node no longer exists or is an unsupported virtual group."
+msgstr "引用的落地节点已不存在，或属于不支持作为落地的虚拟策略组。"
+
+msgid "Relay OK"
+msgstr "串联正常"
+
+msgid "Reordered shadowed rules above catch-all rules. Click Save & Apply below to commit."
+msgstr "已将被遮蔽规则自动上移至宽泛规则上方，请点击页面底部「保存并应用」使其生效。"
+
+msgid "Repeated identical faults are folded in /tmp RAM and flushed to flash only on clean stop, meltdown or reboot recovery"
+msgstr "重复相同故障在 /tmp 内存中折叠计数，仅在正常停机、故障熔断或异常重启恢复时落盘，日常运行零闪存写入"
+
+msgid "Rule Changed Since Connection Opened"
+msgstr "连接建立后分流规则已变更"
+
+msgid "Rule Decision"
+msgstr "命中分流规则"
+
+msgid "Rule Order Shadowing Detected (Top-Down First-Match)"
+msgstr "检测到分流规则顺序遮蔽（按自上而下首次命中生效）"
+
+msgid "Ruleset Update"
+msgstr "规则集热更新"
+
+msgid "Severity & State"
+msgstr "级别与恢复状态"
+
+msgid "Shadowed by"
+msgstr "被上方遮蔽："
+
+msgid "Showing Raw Secrets"
+msgstr "当前显示原始凭据"
+
+msgid "Simulated Rule"
+msgstr "当前模拟命中"
+
+msgid "Simulating current shunt rules for"
+msgstr "正在按当前分流配置模拟核对"
+
+msgid "Spinning up isolated test instance to verify Alone vs. Chain dual-hop matrix & exit IP..."
+msgstr "正在启动隔离测试实例，并发比对「前置单跳 vs 完整双跳」延迟矩阵与落地出口 IP..."
+
+msgid "Subscription Sync"
+msgstr "机场订阅同步"
+
+msgid "Switch Group to Fallback Auto-Bypass"
+msgstr "一键切换前置组为 Fallback 自动绕行"
+
+msgid "Switched preproxy group to Fallback passive circuit-breaking (auto-bypasses port-blocked hops for 60s)."
+msgstr "已将前置策略组切换为 Fallback 被动熔断模式（遇端口受阻跳板自动拉黑绕行 60 秒）。"
+
+msgid "Switched to Fallback"
+msgstr "已切换为 Fallback 熔断组"
+
+msgid "TLS/HTTP Sniffed Host"
+msgstr "TLS / HTTP 嗅探域名"
+
+msgid "Target group is not an auto-select group."
+msgstr "目标节点不是自动选择（URLTest）策略组。"
+
+msgid "Tested front hops are online alone, but none could reach the landing port (check landing port/credentials or transit port audit)."
+msgstr "所测前置跳板单独测速均在线，但均无法连通落地节点端口（请检查落地端口/密钥或中转机场端口审计限制）。"
+
+msgid "Traffic matching this rule is intercepted earlier by"
+msgstr "匹配该规则的流量会被排在更上方的规则提前截获"
+
+msgid "URLTest only probes generate_204 on the front hop and cannot sense landing-port blocks. Switch this preproxy group to Fallback passive circuit-breaking?"
+msgstr "URLTest 仅探测前置节点能否访问 generate_204，无法感知落地端口被中转审计封禁。建议将此前置组切换为 Fallback 被动熔断："
+
+msgid "Unclean Reboot / Power Cut Detected"
+msgstr "检测到异常断电 / 非正常重启记录"
+
+msgid "Verify Current Shunt Rule"
+msgstr "复核当前分流规则"
+
+msgid "is completely shadowed by earlier rule"
+msgstr "被排在更上方的同范围/全量规则完全遮蔽："
+
+msgid "is placed below broad catch-all rule"
+msgstr "位于宽泛兜底规则下方，流量会被提前截获："
+
+msgid "more shadowed rules"
+msgstr "条被遮蔽规则"
+
+msgid "shown · auto-burns after 5 min idle"
+msgstr "条已展示 · 闲置 5 分钟自动从内存焚毁"
+
+msgid "tcpdump binary not found."
+msgstr "未找到 tcpdump 可执行程序。"
+
+msgid "Added to staged queue"
+msgstr "已加入分流暂存队列"
+
+msgid "Already pinned to this policy (skipped redundant reload)"
+msgstr "当前已固定为该分流策略（已自动跳过重复重载）"
+
+msgid "Applied %d staged shunt rules"
+msgstr "已批量应用 %d 条暂存分流规则"
+
+msgid "Apply All (Single Reload)"
+msgstr "全部生效（单次重载）"
+
+msgid "Archive file does not exist."
+msgstr "归档文件不存在。"
+
+msgid "Archive file exceeds the maximum allowed compressed size limit."
+msgstr "归档文件超出允许的最大压缩体积限制。"
+
+msgid "Archive file is empty or truncated."
+msgstr "归档文件为空或已损坏截断。"
+
+msgid "Archive rejected: archive contains no files."
+msgstr "已拒绝归档：压缩包内不包含任何文件。"
+
+msgid "Archive rejected: contains too many files."
+msgstr "已拒绝归档：包含文件数量超出安全上限。"
+
+msgid "Archive rejected: hard links or symbolic links are not allowed."
+msgstr "已拒绝归档：不允许包含硬链接或符号链接。"
+
+msgid "Archive rejected: path traversal (..) is not allowed."
+msgstr "已拒绝归档：检测到非法路径穿越（..）。"
+
+msgid "Archive rejected: symbolic links or special device files are not allowed."
+msgstr "已拒绝归档：不允许包含符号链接或特殊设备文件。"
+
+msgid "Archive rejected: uncompressed payload exceeds the 16 MB safety limit."
+msgstr "已拒绝归档：解压后总大小超出 16 MB 安全上限。"
+
+msgid "Archive rejected: unrecognized tar entry metadata."
+msgstr "已拒绝归档：无法识别的 tar 条目元数据。"
+
+msgid "Archive rejected: unsafe absolute or control-character member path."
+msgstr "已拒绝归档：包含不安全的绝对路径或控制字符。"
+
+msgid "Auto-selected lowest RTT member (anti-flap tolerance: %s ms)."
+msgstr "按最低延迟自动择优（防抖容差：%s ms）。"
+
+msgid "Bare IP target: domain/GeoSite rules only trigger at runtime when TLS SNI / HTTP Host sniffing identifies a domain."
+msgstr "纯 IP 目标提示：域名与 GeoSite 规则仅在运行时通过 TLS SNI / HTTP Host 嗅探识别出域名后才会命中。"
+
+msgid "Batch Hold"
+msgstr "批量暂存"
+
+msgid "Batch limit exceeded (max 50 rules per apply)."
+msgstr "单次批量提交上限为 50 条规则。"
+
+msgid "Candidate '%s' leads by score; awaiting next optimization cycle confirmation."
+msgstr "候选节点「%s」综合评分领先，等待下一轮优选周期确认切换。"
+
+msgid "Chain Proxy cycle detected: Preproxy policy group '%s' includes this node itself! Exclude this node from the group first."
+msgstr "检测到链式代理死循环：前置策略组「%s」包含当前节点自身！请先从该策略组排除本节点。"
+
+msgid "Chain Proxy cycle detected: member '%s' inside Preproxy group '%s' points back to this node!"
+msgstr "检测到链式代理死循环：前置策略组「%s」内的成员「%s」反向指向了当前节点！"
+
+msgid "Chain Proxy cycle detected: target node '%s' uses Preproxy group '%s' which contains this node!"
+msgstr "检测到链式代理死循环：目标节点「%s」使用的前置策略组「%s」包含了当前节点！"
+
+msgid "Click to inspect matching live connections"
+msgstr "点击跳转查看匹配的活跃连接明细"
+
+msgid "Concurrent update detected on %s (modified in another tab or via Quick Pin). Copy your new lines and refresh this page before saving so recent entries are not overwritten."
+msgstr "检测到 %s 已被其他标签页或「快捷分流」并发修改。请先复制您新增的条目并刷新页面后再保存，以免覆盖最新规则。"
+
+msgid "Current RTT (%d ms) is within Comfort Threshold (<=%d ms); held steady to avoid unnecessary switching."
+msgstr "当前延迟（%d ms）处于舒适阈值（<=%d ms）内，保持锁定以避免不必要切流。"
+
+msgid "Current node holds the #1 composite Smart Score in the pool."
+msgstr "当前节点在候选池中保持综合评分第 1。"
+
+msgid "Cycle: Includes This Node"
+msgstr "循环引用：含本节点"
+
+msgid "DNS→IP"
+msgstr "DNS→IP 二段校验"
+
+msgid "Decision Basis"
+msgstr "驻留与择优依据"
+
+msgid "Device Needed"
+msgstr "待选源设备"
+
+msgid "Domain not matched (enable DNS Resolve mode to test IP/GeoIP rules)"
+msgstr "域名未命中（勾选「DNS→IP 二段校验」可继续测试 IP/GeoIP 规则）"
+
+msgid "Engine"
+msgstr "转发引擎"
+
+msgid "Evaluating candidate pool health and latency baseline."
+msgstr "正在评估候选池健康度与延迟基线。"
+
+msgid "FakeIP mode active (domain rules match directly before remote DNS)"
+msgstr "当前为 FakeIP 模式（域名规则在远端解析前直接匹配）"
+
+msgid "Fallback passive circuit-breaking: keeps current healthy member in order and auto-bypasses failed hops."
+msgstr "Fallback 被动熔断模式：按顺序驻留首个健康节点，故障时自动顺延。"
+
+msgid "Insufficient free memory in /tmp to safely extract this archive."
+msgstr "/tmp 可用内存空间不足，已阻止解压该归档以保护系统稳定性。"
+
+msgid "Invalid archive header (gzip .tar.gz format required)."
+msgstr "无效的归档文件头（仅支持标准 gzip .tar.gz 格式）。"
+
+msgid "Manually pinned via Clash API; automatic URLTest switching is paused until released."
+msgstr "已通过 Clash API 手动锁定成员，解除锁定前暂停自动测速切换。"
+
+msgid "Matched"
+msgstr "已命中"
+
+msgid "Member Already Chained"
+msgstr "成员已配置链式代理"
+
+msgid "Missing source device input (select a LAN device to verify if this device policy intercepts first)"
+msgstr "未指定源设备（在上方选择局域网设备即可验证该设备策略是否优先拦截）"
+
+msgid "Multi-hop Chain Proxy is not supported: member '%s' inside Preproxy group '%s' already configures Chain Proxy."
+msgstr "不支持三级及以上多跳链式代理：前置策略组「%s」内的成员「%s」已配置链式代理。"
+
+msgid "No Match"
+msgstr "未命中"
+
+msgid "Not matched"
+msgstr "未命中"
+
+msgid "OFF"
+msgstr "关"
+
+msgid "ON"
+msgstr "开"
+
+msgid "Physical WAN offline: penalty scoring and node switching are temporarily frozen."
+msgstr "物理 WAN 断网保护中：已冻结惩罚扣分与自动切流。"
+
+msgid "Port mismatch (requires %s)"
+msgstr "端口不匹配（需匹配 %s）"
+
+msgid "Primary node failed probes; highest-ranked healthy backup is actively guarding traffic."
+msgstr "主节点探测异常，当前由顺位最高的健康备用节点接管流量。"
+
+msgid "Primary node is online and healthy; standby pool remains on hot guard."
+msgstr "主节点在线且健康，备用节点池处于热备守护状态。"
+
+msgid "Priority Tier 1 active; held within %s ms tolerance margin."
+msgstr "主力梯队（Tier 1）正常驻留中（防抖容差：%s ms）。"
+
+msgid "Priority Tier 1 members unreachable; automatically failed over to Tier 2 backup pool."
+msgstr "主力梯队（Tier 1）全部不可达，已自动降级接管至备用梯队（Tier 2）。"
+
+msgid "Protocol Tip: Landing hop uses QUIC (Hysteria2/TUIC); ensure the front transit node supports UDP relay to avoid QUIC-over-TCP head-of-line blocking."
+msgstr "协议提示：落地节点使用 QUIC（Hysteria2/TUIC），请确保前置中转节点支持 UDP 转发，避免退化或握手失败。"
+
+msgid "Protocol Tip: XHTTP split-stream transport inside a multi-hop chain increases handshake RTT and may restrict inner UDP relay."
+msgstr "协议提示：多跳链路中包含 XHTTP 分流传输层，会增加首包握手 RTT 并可能限制内层 UDP 承载。"
+
+msgid "Protocol Warning: Front hop uses HTTP proxy (TCP-only) and cannot carry UDP packets required by the landing QUIC/WireGuard protocol."
+msgstr "协议不兼容预警：前置节点为纯 TCP 的 HTTP 代理，无法承载落地 QUIC / WireGuard 协议所需的 UDP 数据包。"
+
+msgid "Protocol mismatch (requires %s)"
+msgstr "传输协议不匹配（需匹配 %s）"
+
+msgid "Queue multiple rules first and apply them in a single reload"
+msgstr "先将多条分流规则加入暂存队列，再合并为单次重载统一生效"
+
+msgid "Quick Shunt"
+msgstr "快捷分流"
+
+msgid "Resolve domain via local DNS to also verify 2nd-stage IP/CIDR & GeoIP-CN rules"
+msgstr "通过本地 DNS 解析域名真实 IP，同步验证二阶段 IP/CIDR 与中国大陆 GeoIP 规则"
+
+msgid "Resolved IP"
+msgstr "解析 IP"
+
+msgid "Rule Waterfall"
+msgstr "逐行匹配轨迹"
+
+msgid "Skipped (earlier rule already matched)"
+msgstr "已跳过（已被上方更高优先级规则拦截）"
+
+msgid "Source device does not match"
+msgstr "源设备不匹配"
+
+msgid "Staged Shunt Queue"
+msgstr "分流规则暂存队列"
+
+msgid "Staged rule queue is empty."
+msgstr "暂存分流队列为空。"
+
+msgid "Subscription"
+msgstr "订阅"
+
+msgid "Target condition not matched"
+msgstr "目标域名/IP 条件未命中"
+
+msgid "This shunt rule was modified in another tab or via Quick Pin while the drawer was open. Close and reopen the drawer to load the latest content."
+msgstr "该分流通道在抽屉打开期间已被其他标签页或「快捷分流」修改。请关闭并重新打开抽屉以加载最新配置。"
+
+msgid "Top candidate is %d ms faster (below %d ms switch margin); held by anti-jitter hysteresis."
+msgstr "榜首候选快 %d ms（未超 %d ms 切换阈值），防抖滞回保持当前节点稳定。"
+
+msgid "Unable to read archive file."
+msgstr "无法读取归档文件。"
+
+msgid "active conns"
+msgstr "活跃连接"
+
+msgid "device policy rule(s) could intercept earlier depending on LAN source device (pick a device above to verify)."
+msgstr "条基于源设备的优先规则可能提前拦截（可在上方选择局域网设备进一步确认）。"
+
+msgid "Multi-hop Chain Proxy is not supported: node '%s' uses Preproxy group '%s' which contains this node."
+msgstr "不支持三级及以上多跳链式代理：节点「%s」使用的前置策略组「%s」已包含当前节点。"
+
+msgid "+ Apple Push"
+msgstr "+ Apple 推送"
+
+msgid "+ Game STUN"
+msgstr "+ 游戏 STUN"
+
+msgid "+ Mijia IoT"
+msgstr "+ 米家 IoT"
+
+msgid "+ NTP Time"
+msgstr "+ NTP 授时"
+
+msgid "Add to"
+msgstr "加入策略组"
+
+msgid "Added to policy group"
+msgstr "已加入策略组"
+
+msgid "All preset entries already exist"
+msgstr "所有预设条目均已存在"
+
+msgid "Appended preset entries"
+msgstr "已追加预设白名单条目"
+
+msgid "Auto Benchmark & Simple Shunt"
+msgstr "自动测速与极简分流"
+
+msgid "Auto-Clean"
+msgstr "一键清洗修复"
+
+msgid "Bypass proxy for this single fetch to recover subscription nodes? Your saved 'Via Proxy' setting will remain intact."
+msgstr "本次临时绕过代理直连拉取以恢复订阅节点？您保存的“通过代理”策略将保持不变。"
+
+msgid "Bypass proxy for this single fetch?"
+msgstr "本次临时绕过代理直连拉取？"
+
+msgid "Clean URLs & Dedup"
+msgstr "清洗 URL 与去重"
+
+msgid "Copied subscription link to clipboard"
+msgstr "已复制订阅链接到剪贴板"
+
+msgid "Copy Link"
+msgstr "复制链接"
+
+msgid "Core Stopped · Direct Bypass Confirmation"
+msgstr "核心未运行 · 临时直连拉取确认"
+
+msgid "Core proxy is currently stopped, while this subscription is configured to update via proxy. Temporarily bypass proxy and fetch directly for this update only? (Your saved proxy policy will not be changed.)"
+msgstr "核心代理当前未运行，而此订阅配置为“通过代理更新”。是否仅在本次更新时临时绕过代理直连拉取？（不会更改您保存的代理策略）"
+
+msgid "Current browser does not support native QR decoding; please paste the share link directly."
+msgstr "当前浏览器不支持原生二维码解析，请直接粘贴分享链接。"
+
+msgid "DNS upstream cannot point to router port 53 (127.0.0.1 / ::1 / LAN IP), which causes an infinite dnsmasq <-> Sing-Box forwarding loop. Use an external DNS IP or a non-53 custom local port."
+msgstr "上游 DNS 不能指向路由器本机 53 端口（127.0.0.1 / ::1 / LAN IP），否则会导致 dnsmasq 与 Sing-Box 无限回环死锁；请填写外部公共 DNS 或非 53 本地自定义端口。"
+
+msgid "Default takes over all LAN bridges; selecting br-lan automatically isolates Docker (docker0/br-*), WireGuard/Tailscale, Guest Wi-Fi & IPTV VLANs in kernel at zero CPU cost"
+msgstr "默认接管全部局域网网桥；勾选指定 br-lan 可在内核层零 CPU 开销自动隔离 Docker（docker0/br-*）、WireGuard/Tailscale、访客 Wi-Fi 与 IPTV VLAN"
+
+msgid "Deprecated Shadowsocks cipher rejected by Sing-Box (switch to aes-128-gcm / chacha20-ietf-poly1305 / 2022-blake3):"
+msgstr "已被 Sing-Box 弃用的旧版 Shadowsocks 加密算法（请更换为 aes-128-gcm / chacha20-ietf-poly1305 / 2022-blake3）："
+
+msgid "Direct DNS points to router port 53 (127.0.0.1 / LAN IP), creating a dnsmasq <-> Sing-Box forwarding loop! Use an external DNS IP or a non-53 local upstream port."
+msgstr "直连 DNS 指向路由器本机 53 端口（127.0.0.1 / LAN IP），将触发 dnsmasq 与 Sing-Box 回环死锁！请改为外部 DNS IP 或非 53 本地端口。"
+
+msgid "Direct DoH (%s) uses a domain without a bootstrap IP (,IP); append ',223.5.5.5' or ',1.1.1.1' to avoid cold-boot resolution deadlock."
+msgstr "直连 DoH（%s）使用域名但未附带引导 IP（,IP），建议在末尾追加“,223.5.5.5”或“,1.1.1.1”以避免冷启动解析死锁。"
+
+msgid "Domains listed here always bypass FakeIP (198.18.0.0/16) and resolve real IPs directly, preventing IoT certificate validation failures (Mijia), Apple Push delays, and game STUN/NAT errors."
+msgstr "此处列出的域名将始终豁免 FakeIP（198.18.0.0/16）并直接返回真实 IP，彻底解决米家 IoT 证书校验断连、Apple 推送延迟与主机游戏 STUN/NAT 异常。"
+
+msgid "FakeIP Real-IP Whitelist (domains_excluded)"
+msgstr "FakeIP 真实 IP 豁免白名单 (domains_excluded)"
+
+msgid "Fetch Directly Once"
+msgstr "本次临时直连拉取"
+
+msgid "HTTP / HTTPS Proxy"
+msgstr "HTTP / HTTPS 代理"
+
+msgid "Import Subscription / QR / Nodes"
+msgstr "导入订阅 / 二维码 / 节点"
+
+msgid "Instance is currently stopped; start Socks service for LAN devices to connect."
+msgstr "当前 Socks 实例未运行，启用服务后局域网设备即可连接。"
+
+msgid "Kernel TUN driver (/dev/net/tun) is missing; install kmod-tun or switch TCP/UDP forwarding to TProxy/Redirect."
+msgstr "缺少内核 TUN 网卡驱动（/dev/net/tun），请安装 kmod-tun 或将 TCP/UDP 透明代理模式切换为 TProxy / Redirect。"
+
+msgid "LAN Proxy Sharing Hub"
+msgstr "局域网代理共享中心"
+
+msgid "LAN Share"
+msgstr "局域网共享"
+
+msgid "Line"
+msgstr "行"
+
+msgid "Listening on 0.0.0.0 without password (safe on trusted home LAN; enable Authentication if ports are forwarded to WAN)."
+msgstr "当前监听 0.0.0.0 且未启用密码认证（家庭内网可直接使用；若有公网端口映射请开启密码认证）。"
+
+msgid "No QR code detected in this image; please try a clearer screenshot."
+msgstr "未在图片中识别到有效二维码，请尝试更清晰的截图。"
+
+msgid "No eligible standard proxy nodes selected."
+msgstr "未勾选可加入策略组的常规代理节点。"
+
+msgid "No failed or timed-out nodes in the current group (run Batch URL Test or TCPing first)."
+msgstr "当前分组暂无超时或失败节点（请先执行批量真连接测速或 TCPing）。"
+
+msgid "No manual URLTest / Fallback policy groups found. Create a _urltest node first."
+msgstr "尚未创建手动节点模式的自动选择/故障转移策略组（_urltest）。"
+
+msgid "Node uses a deprecated cipher rejected by Sing-Box; switch to AEAD (aes-128-gcm / chacha20-ietf-poly1305) or 2022-blake3."
+msgstr "节点使用了已被 Sing-Box 弃用的加密算法，请更换为 AEAD（aes-128-gcm / chacha20-ietf-poly1305）或 2022-blake3。"
+
+msgid "One-Click Start LAN Proxy"
+msgstr "一键开启局域网透明代理"
+
+msgid "Password authentication enabled"
+msgstr "已启用密码认证"
+
+msgid "Policy Group"
+msgstr "策略组"
+
+msgid "Port %s is already occupied by another local service."
+msgstr "端口 %s 已被本机其他服务占用。"
+
+msgid "Port %s is occupied by %s (PID %s); change port or stop the conflicting service."
+msgstr "端口 %s 已被进程 %s（PID %s）占用，请更换端口或停止冲突服务。"
+
+msgid "QR code decoded successfully"
+msgstr "二维码解析成功"
+
+msgid "Remote DNS points to router local port 53, which causes recursive DNS resolution failure."
+msgstr "远程 DNS 指向路由器本机 53 端口，将导致递归解析回环失败。"
+
+msgid "Remove from"
+msgstr "从策略组移除"
+
+msgid "Removed from policy group"
+msgstr "已从策略组移除"
+
+msgid "Reveal / mask plaintext token"
+msgstr "显示 / 脱敏隐藏明文密钥"
+
+msgid "SOCKS5 Proxy"
+msgstr "SOCKS5 代理"
+
+msgid "Scan QR Image"
+msgstr "扫码导入图片"
+
+msgid "Scan QR code image or press Ctrl+V to paste a screenshot"
+msgstr "上传二维码图片，或在输入框内按 Ctrl+V 直接粘贴截图"
+
+msgid "Security Notice: This QR code contains your private subscription token. Do not post screenshots publicly."
+msgstr "安全提示：此二维码包含您的私有订阅密钥，请勿将截图发至公开群聊或论坛。"
+
+msgid "Select Failed"
+msgstr "选中超时"
+
+msgid "Select all nodes in the current group whose TCPing or URL Test timed out / failed"
+msgstr "一键选中当前分组内 TCPing 或真连接测速超时/失败的节点"
+
+msgid "Selected failed / timed-out nodes"
+msgstr "已选中超时/失败节点"
+
+msgid "Share Subscription QR Code"
+msgstr "分享订阅二维码"
+
+msgid "Share subscription QR code to mobile clients"
+msgstr "生成订阅二维码供手机客户端扫码导入"
+
+msgid "Skipped cycle"
+msgstr "已跳过环路冲突"
+
+msgid "TLS certificate time validation failed; check router system clock or server certificate expiry."
+msgstr "TLS 证书时间校验失败，请检查路由器系统时间同步（NTP）或节点服务端证书是否过期。"
+
+msgid "Target URLTest / Fallback policy group not found."
+msgstr "未找到目标自动选择/故障转移策略组。"
+
+msgid "Telegram 1-Click Proxy"
+msgstr "Telegram 一键挂载代理"
+
+msgid "Temporary Direct Retry (Once)"
+msgstr "临时直连重试（仅本次）"
+
+msgid "Terminal Environment (macOS / Linux)"
+msgstr "终端环境变量 (macOS / Linux)"
+
+msgid "This instance has 'Bind Local (127.0.0.1)' enabled — LAN devices cannot connect until you disable Bind Local in instance settings."
+msgstr "此实例开启了“仅监听本机 (127.0.0.1)”，局域网设备无法连接；如需共享请在实例编辑中关闭“仅监听本机”。"
+
+msgid "This policy group uses automatic keyword matching mode; switch its Add Mode to Manual in group config to manage fixed members."
+msgstr "该策略组当前为关键词自动匹配模式；如需手动增删固定节点，请先在策略组配置中将添加方式改为手动。"
+
+msgid "Triggered one-time direct emergency fetch (saved proxy policy unchanged)..."
+msgstr "已触发单次直连应急拉取（原“通过代理”配置保持不变）…"
+
+msgid "contains URL scheme/path (click Clean URLs & Dedup)"
+msgstr "包含完整 URL 协议头或路径（点击“清洗 URL 与去重”自动提取纯域名）"
+
+msgid "contains URL scheme/path (click Smart Clean Rules)"
+msgstr "包含完整 URL 协议头或路径（点击“智能清洗与去重”自动提取纯域名）"
+
+msgid "invalid IP or CIDR prefix length"
+msgstr "无效的 IP 地址或 CIDR 掩码长度"
+
+msgid "invalid domain syntax"
+msgstr "无效的域名语法格式"
+
+msgid "unbalanced parentheses/brackets in regexp:"
+msgstr "regexp: 正则表达式括号未闭合"
+
+msgid "Quick Add"
+msgstr "快速添加"
+
+msgid "Open the in-place drawer to add a shunt rule without leaving this page"
+msgstr "打开抽屉在当前页直接添加分流规则，无需跳转新页面"
+
+msgid "Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name, Quick Edit, or Quick Add to configure rule sets, LAN devices, domains, and IPs in place."
+msgstr "规则按从上到下顺序优先匹配（拖动左侧 ⠿ 可调整顺序）。点击规则名称、「快速编辑」或底部「快速添加」即可在当前页抽屉内直接配置规则集、局域网设备、自定义域名与 IP。"

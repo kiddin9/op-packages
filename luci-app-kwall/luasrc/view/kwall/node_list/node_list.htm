@@ -66,9 +66,9 @@ end
 <% if need_sort then -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
 <% end -%>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r67"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r73"></script>
 <script src="<%=resource%>/view/<%=appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r67"></script>
+<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r73"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */
@@ -1641,6 +1641,100 @@ tr.pw-row-hidden {
 		window.pwProbeNodesUdp(ids, btn);
 	};
 
+	window.pwSelectFailedNodes = function() {
+		if (typeof window.pwEnsureActiveGroupFullyMounted === "function") window.pwEnsureActiveGroupFullyMounted();
+		var visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		var chks = visibleContainer.getElementsByClassName("nodes_select");
+		var hitCnt = 0;
+		for (var i = 0; i < chks.length; i++) {
+			var cb = chks[i];
+			if (!node_row_visible(cb)) { cb.checked = false; continue; }
+			var tr = cb.closest("tr");
+			if (!tr || tr.getAttribute("data-pw-virtual") === "1") { cb.checked = false; continue; }
+			var uErr = tr.querySelector("td.pw-urltest a.pw-lat-link.is-err");
+			var tErr = tr.querySelector("td.pw-tcping a.pw-lat-link.is-err");
+			var uOk = tr.querySelector("td.pw-urltest a.pw-lat-link.is-fast, td.pw-urltest a.pw-lat-link.is-mid");
+			var isFail = (!uOk && !!(uErr || tErr));
+			cb.checked = isFail;
+			if (isFail) hitCnt++;
+		}
+		update_select_state();
+		if (typeof window.pwSyncBatchFloatBar === "function") window.pwSyncBatchFloatBar(hitCnt);
+		if (window.pwToast) {
+			if (hitCnt > 0) window.pwToast("✓ <%:Selected failed / timed-out nodes%>: " + hitCnt, "ok");
+			else window.pwToast("<%:No failed or timed-out nodes in the current group (run Batch URL Test or TCPing first).%>", "info");
+		}
+	};
+
+	window.pwExecBatchAssignUrltest = function(gid, act) {
+		var ids = [];
+		document.querySelectorAll("#node_list input.nodes_select:checked").forEach(function(cb) {
+			var tr = cb.closest("tr");
+			if (tr && !tr.classList.contains("pw-row-hidden") && tr.getAttribute("data-pw-virtual") !== "1") {
+				var id = cb.getAttribute("cbid");
+				if (id) ids.push(id);
+			}
+		});
+		if (!ids.length) return;
+		var fd = new FormData();
+		fd.append("group_id", gid);
+		fd.append("act", act);
+		fd.append("ids", ids.join(","));
+		fetch('<%=api.url("batch_assign_urltest_group")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) {
+					if (window.pwToast) window.pwToast((res && res.message) || "<%:Error%>", "warn");
+					return;
+				}
+				if (window._pwNodeByIdMap && window._pwNodeByIdMap[gid] && Array.isArray(res.urltest_node)) {
+					window._pwNodeByIdMap[gid].urltest_node = res.urltest_node;
+				}
+				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && L.ui.changes.setIndicator) {
+					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+				}
+				var msg = (act === "remove" ? "✓ <%:Removed from policy group%>" : "✓ <%:Added to policy group%>")
+					+ " [" + (res.group_remark || gid) + "]: " + (res.changed_count || 0);
+				if (Array.isArray(res.skipped_cycle) && res.skipped_cycle.length > 0) {
+					msg += " (⚠ <%:Skipped cycle%>: " + res.skipped_cycle.length + ")";
+				}
+				if (window.pwToast) window.pwToast(msg, "ok");
+			})
+			.catch(function() { if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); });
+	};
+
+	window.pwOpenBatchUrltestMenu = function(btn, ev) {
+		if (!btn || typeof window.pwOpenFloatingMenu !== "function") return;
+		var utGroups = [];
+		Object.keys(window._pwNodeByIdMap || {}).forEach(function(k) {
+			var n = window._pwNodeByIdMap[k];
+			if (n && String(n.protocol || "") === "_urltest" && String(n.node_add_mode || "") !== "batch") {
+				utGroups.push({ id: k, remark: n.remarks || k });
+			}
+		});
+		if (!utGroups.length) {
+			if (window.pwToast) window.pwToast("<%:No manual URLTest / Fallback policy groups found. Create a _urltest node first.%>", "info");
+			return;
+		}
+		var items = [];
+		utGroups.forEach(function(g) {
+			items.push({
+				icon: "➕",
+				label: "<%:Add to%>: " + g.remark,
+				onClick: function() { window.pwExecBatchAssignUrltest(g.id, "add"); }
+			});
+		});
+		utGroups.forEach(function(g) {
+			items.push({
+				icon: "➖",
+				label: "<%:Remove from%>: " + g.remark,
+				onClick: function() { window.pwExecBatchAssignUrltest(g.id, "remove"); }
+			});
+		});
+		window.pwOpenFloatingMenu(btn, items, ev);
+	};
+
 	window.pwCleanTimeoutNodes = function(btn) {
 		if (btn && btn.disabled) return;
 		var clientTimeoutIds = [];
@@ -2480,8 +2574,29 @@ tr.pw-row-hidden {
 			if (wrap) wrap.classList.add("is-open");
 			document.body.style.overflow = "hidden";
 			init_group_dropdown("addlink_group_custom");
+			const qrBtn = document.getElementById("pw_omni_qr_btn");
+			if (qrBtn && window.pwHasNativeQrDecoder && window.pwHasNativeQrDecoder()) {
+				qrBtn.style.display = "inline-flex";
+			}
 			const ta = document.getElementById("nodes_link");
 			if (ta) {
+				if (!ta.dataset.qrPasteBound) {
+					ta.dataset.qrPasteBound = "1";
+					ta.addEventListener("paste", function(ev) {
+						var items = ev.clipboardData && ev.clipboardData.items;
+						if (!items) return;
+						for (var i = 0; i < items.length; i++) {
+							if (items[i].type && items[i].type.indexOf("image/") === 0) {
+								var blob = items[i].getAsFile();
+								if (blob) {
+									ev.preventDefault();
+									add_link_div.loadQrImage(blob);
+									return;
+								}
+							}
+						}
+					});
+				}
 				ta.focus();
 				this.schedulePreview();
 			}
@@ -2492,8 +2607,30 @@ tr.pw-row-hidden {
 			if (wrap) wrap.classList.remove("is-open");
 			document.body.style.overflow = "";
 		},
+		loadQrImage(file) {
+			if (!file || typeof window.pwDecodeQrImageFile !== "function") return;
+			window.pwDecodeQrImageFile(file, function(ok, text) {
+				if (!ok) {
+					var msg = (text === "UNSUPPORTED")
+						? "<%:Current browser does not support native QR decoding; please paste the share link directly.%>"
+						: "<%:No QR code detected in this image; please try a clearer screenshot.%>";
+					if (window.pwToast) window.pwToast(msg, "warn"); else alert(msg);
+					return;
+				}
+				const ta = document.getElementById("nodes_link");
+				if (ta) {
+					ta.value = (ta.value.trim() ? (ta.value.trim() + "\n") : "") + text;
+					add_link_div.schedulePreview();
+					if (window.pwToast) window.pwToast("📷 <%:QR code decoded successfully%>", "ok");
+				}
+			});
+		},
 		loadFile(file) {
 			if (!file) return;
+			if (file.type && file.type.indexOf("image/") === 0) {
+				this.loadQrImage(file);
+				return;
+			}
 			const reader = new FileReader();
 			reader.onload = function(ev) {
 				const ta = document.getElementById("nodes_link");
@@ -3004,6 +3141,7 @@ tr.pw-row-hidden {
 			<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.open()" value="<%:Add the node via the link%>" />
 			<button class="btn cbi-button cbi-button-apply" type="button" id="batch_urltest_btn" onclick="urltest_visible_nodes(this)" title="<%:2-Stage Funnel Check: Batch RealPing first, then 32KB silent stall check on top fastest survivors%>">⚡ <%:Batch URL Test%></button>
 			<input class="btn cbi-button cbi-button-neutral" type="button" onclick="dup_nodes_div.open()" value="<%:Deduplicate Nodes%>" />
+			<button class="btn cbi-button cbi-button-neutral" type="button" onclick="window.pwSelectFailedNodes()" title="<%:Select all nodes in the current group whose TCPing or URL Test timed out / failed%>">⚠ <%:Select Failed%></button>
 			<button class="btn cbi-button cbi-button-neutral" type="button" onclick="window.pwCleanTimeoutNodes(this)" title="<%:Remove nodes that failed URL Test / TCPing while automatically protecting active, referenced, and ★ favorite nodes%>">🧹 <%:Clean Timed-Out%></button>
 			<button class="btn cbi-button cbi-button-neutral" type="button" onclick="window.pwLocateActiveNode()" title="<%:Jump to the currently active or selected node across groups%>">🎯 <%:Locate Active%></button>
 			<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
@@ -3928,9 +4066,12 @@ tr.pw-row-hidden {
 	<div id="add_link_div" class="cbi-section pw-modal-card" role="dialog" aria-modal="true" style="width:min(580px,100%);"
 		ondragover="event.preventDefault();"
 		ondrop="event.preventDefault();if(event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0])add_link_div.loadFile(event.dataTransfer.files[0]);">
-		<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 0 16px;">
+		<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 0 16px;flex-wrap:wrap;">
 			<h3 style="margin:0 !important;padding:0 !important;border:none !important;background:transparent !important;box-shadow:none !important;border-radius:0 !important;"><%:Smart Import (URL / Share Links / YAML / JSON)%></h3>
-			<label class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadFile(this.files[0]);this.value='';" /></label>
+			<span style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
+				<label id="pw_omni_qr_btn" class="btn cbi-button cbi-button-neutral" style="display:none;margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;white-space:nowrap !important;" title="<%:Scan QR code image or press Ctrl+V to paste a screenshot%>">📷 <%:Scan QR Image%><input type="file" accept="image/*" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadQrImage(this.files[0]);this.value='';" /></label>
+				<label class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;white-space:nowrap !important;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf,image/*" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadFile(this.files[0]);this.value='';" /></label>
+			</span>
 		</div>
 		<div class="cbi-section-node pw-pad-node">
 			<div class="cbi-value pw-cbi-fullwidth">
@@ -4046,6 +4187,7 @@ tr.pw-row-hidden {
 	<button type="button" class="btn cbi-button cbi-button-action" style="padding:2px 10px;font-size:12px;" onclick="window.pwBatchStarSelectedNodes('1')">★ <%:Favorite%></button>
 	<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:2px 10px;font-size:12px;" onclick="window.pwBatchStarSelectedNodes('0')">☆ <%:Unfavorite%></button>
 	<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:2px 10px;font-size:12px;" onclick="window.pwBatchExportSelectedLinks()">🔗 <%:Export Links%></button>
+	<button type="button" class="btn cbi-button cbi-button-action" style="padding:2px 10px;font-size:12px;" onclick="window.pwOpenBatchUrltestMenu(this, event)">⚡ <%:Policy Group%> ▾</button>
 	<button type="button" class="btn cbi-button cbi-button-edit" style="padding:2px 10px;font-size:12px;" onclick="reassign_group_div.open()"><%:Reassign Group%></button>
 	<button type="button" class="btn cbi-button cbi-button-remove" style="padding:2px 10px;font-size:12px;" onclick="delete_select_nodes()"><%:Delete%></button>
 	<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:2px 9px;font-size:12px;" onclick="dechecked_all_node()">✕</button>
@@ -4286,6 +4428,25 @@ tr.pw-row-hidden {
 		} catch (e) {}
 	};
 
+	function pwAssessClientChainCompat(frontObj, landObj) {
+		if (!frontObj || !landObj) return null;
+		var fp = String(frontObj.protocol || frontObj.socks_protocol || "").toLowerCase();
+		var ft = String(frontObj.transport || "").toLowerCase();
+		var lp = String(landObj.protocol || landObj.socks_protocol || "").toLowerCase();
+		var lt = String(landObj.transport || "").toLowerCase();
+		var landUdp = (lp === "hysteria2" || lp === "hysteria" || lp === "tuic" || lp === "wireguard" || lp === "warp" || lp === "masque" || lt === "quic");
+		if (fp === "http" && landUdp) {
+			return { warn: true, msg: "<%:Protocol Warning: Front hop uses HTTP proxy (TCP-only) and cannot carry UDP packets required by the landing QUIC/WireGuard protocol.%>" };
+		}
+		if ((lp === "hysteria2" || lp === "hysteria" || lp === "tuic" || lt === "quic") && fp !== "_urltest") {
+			return { warn: false, msg: "<%:Protocol Tip: Landing hop uses QUIC (Hysteria2/TUIC); ensure the front transit node supports UDP relay to avoid QUIC-over-TCP head-of-line blocking.%>" };
+		}
+		if (ft === "xhttp" || lt === "xhttp") {
+			return { warn: false, msg: "<%:Protocol Tip: XHTTP split-stream transport inside a multi-hop chain increases handshake RTT and may restrict inner UDP relay.%>" };
+		}
+		return null;
+	}
+
 	window.pwRenderNqdChainTrack = function() {
 		var box = document.getElementById("pw_nqd_chain_track");
 		var cmEl = document.getElementById("pw_nqd_chain_mode");
@@ -4296,30 +4457,48 @@ tr.pw-row-hidden {
 			box.innerHTML = "";
 			return;
 		}
+		var selfId = window._pwCurrentNqdId || "";
+		var selfObj = (selfId && window._pwNodeByIdMap) ? window._pwNodeByIdMap[selfId] : null;
 		var selfRmk = (document.getElementById("pw_nqd_remarks")?.value || "").trim() || "<%:This Node%>";
 		var hopSel = document.getElementById("pw_nqd_hop_node");
-		var hopTxt = (hopSel && hopSel.selectedIndex >= 0) ? (hopSel.options[hopSel.selectedIndex].text || "") : "<%:Select Hop%>";
+		var hopId = hopSel ? (hopSel.value || "") : "";
+		var hopObj = (hopId && window._pwNodeByIdMap) ? window._pwNodeByIdMap[hopId] : null;
+		var hopTxt = (hopSel && hopSel.selectedIndex >= 0 && hopId) ? (hopSel.options[hopSel.selectedIndex].text || "") : "<%:Select Hop%>";
 		hopTxt = hopTxt.replace(/^\[[^\]]+\]\s*/, "");
 		var lan = '<span class="pw-pill pw-pill-slate" style="font-size:11px;">🏠 <%:LAN%></span>';
 		var arr = '<span style="opacity:0.6;font-weight:700;">➔</span>';
+		var flowHtml = "";
+		var adv = null;
 		if (cm === "1") {
-			box.innerHTML = lan + arr
+			flowHtml = lan + arr
 				+ '<span class="pw-pill pw-pill-amber" style="font-size:11px;">🟧 <%:Front Unblocker%>: <b>' + escape_html(hopTxt) + '</b></span>' + arr
 				+ '<span class="pw-pill pw-pill-green" style="font-size:11px;">🟩 ' + escape_html(selfRmk) + ' · ★ <%:Final Exit IP%></span>';
+			adv = pwAssessClientChainCompat(hopObj, selfObj);
 		} else if (cm === "2") {
-			box.innerHTML = lan + arr
+			flowHtml = lan + arr
 				+ '<span class="pw-pill pw-pill-blue" style="font-size:11px;">🟦 ' + escape_html(selfRmk) + '</span>' + arr
 				+ '<span class="pw-pill pw-pill-green" style="font-size:11px;">🛡 <%:Landing Shield%>: <b>' + escape_html(hopTxt) + '</b> · ★ <%:Final Exit IP%></span>';
+			adv = pwAssessClientChainCompat(selfObj, hopObj);
 		} else if (cm === "warp") {
-			box.innerHTML = lan + arr
+			flowHtml = lan + arr
 				+ '<span class="pw-pill pw-pill-blue" style="font-size:11px;">🟦 ' + escape_html(selfRmk) + '</span>' + arr
 				+ '<span class="pw-pill pw-pill-green" style="font-size:11px;">☁ <b>Cloudflare WARP</b> · ★ <%:Clean Exit%></span>';
+			adv = pwAssessClientChainCompat(selfObj, { protocol: "warp" });
 		} else {
 			var opt3Txt = cmEl.options[cmEl.selectedIndex] ? cmEl.options[cmEl.selectedIndex].text : "WAN";
-			box.innerHTML = lan + arr
+			flowHtml = lan + arr
 				+ '<span class="pw-pill pw-pill-slate" style="font-size:11px;">🔌 ' + escape_html(opt3Txt) + '</span>' + arr
 				+ '<span class="pw-pill pw-pill-green" style="font-size:11px;">🟩 ' + escape_html(selfRmk) + ' · ★ <%:Final Exit IP%></span>';
 		}
+		var advHtml = "";
+		if (adv && adv.msg) {
+			var aStyle = adv.warn
+				? "border:1px solid rgba(245,158,11,0.38);background:rgba(245,158,11,0.10);"
+				: "border:1px solid rgba(59,130,246,0.28);background:rgba(59,130,246,0.07);";
+			advHtml = '<div style="width:100%;margin-top:4px;padding:5px 8px;border-radius:6px;font-size:11.5px;line-height:1.4;' + aStyle + '">'
+				+ (adv.warn ? "⚠ " : "💡 ") + escape_html(adv.msg) + '</div>';
+		}
+		box.innerHTML = flowHtml + advHtml;
 		box.style.display = "flex";
 	};
 
@@ -4327,10 +4506,26 @@ tr.pw-row-hidden {
 		var cm = document.getElementById("pw_nqd_chain_mode").value;
 		var hf = document.getElementById("pw_nqd_hop_field");
 		var hl = document.getElementById("pw_nqd_hop_lbl");
+		var hopSel = document.getElementById("pw_nqd_hop_node");
 		if (!hf || !hl) return;
 		if (cm === "1" || cm === "2") {
 			hf.style.display = "";
 			hl.textContent = (cm === "1") ? "<%:Preproxy Node%>" : "<%:Landing Node%>";
+			if (hopSel) {
+				Array.prototype.forEach.call(hopSel.options, function(opt) {
+					if (opt.getAttribute("data-is-ut") === "1") {
+						var baseCycle = (opt.getAttribute("data-ut-cycle") === "1");
+						if (cm === "2") {
+							opt.disabled = true;
+							opt.hidden = true;
+							if (hopSel.value === opt.value) hopSel.value = "";
+						} else {
+							opt.hidden = false;
+							opt.disabled = baseCycle;
+						}
+					}
+				});
+			}
 		} else {
 			hf.style.display = "none";
 		}
@@ -4406,19 +4601,35 @@ tr.pw-row-hidden {
 			Object.keys(window._pwNodeByIdMap || {}).forEach(function(cid) {
 				if (cid === nid) return;
 				var cn = window._pwNodeByIdMap[cid];
-				if (!cn || String(cn.protocol || "").indexOf("_") === 0) return;
-				if (String(cn.type || "") !== coreType && cid !== curHop) return;
-				var gLbl = (cn.group && cn.group !== "") ? ("[" + cn.group + "] ") : "";
+				if (!cn) return;
+				var cnProto = String(cn.protocol || "");
+				var isUt = (cnProto === "_urltest");
+				if (cnProto.indexOf("_") === 0 && !isUt) return;
+				if (!isUt && String(cn.type || "") !== coreType && cid !== curHop) return;
+				var gLbl = isUt ? "[URLTest] " : ((cn.group && cn.group !== "") ? ("[" + cn.group + "] ") : "");
 				var cnHop = (cn.chain_proxy === "1") ? cn.preproxy_node : ((cn.chain_proxy === "2") ? cn.to_node : "");
-				var isBlocked = (cnHop && cnHop !== "") || (referencedAsHopBy !== null);
+				var utSelfCycle = false;
+				var utMemberChained = false;
+				if (isUt) {
+					var mArr = Array.isArray(cn.urltest_node) ? cn.urltest_node : (cn.urltest_node ? String(cn.urltest_node).split(/\s+/) : []);
+					for (var mi = 0; mi < mArr.length; mi++) {
+						if (mArr[mi] === nid) { utSelfCycle = true; break; }
+						var mn = window._pwNodeByIdMap[mArr[mi]];
+						if (mn && (mn.chain_proxy === "1" || mn.chain_proxy === "2")) utMemberChained = true;
+					}
+				}
+				var isBlocked = utSelfCycle || utMemberChained || (cnHop && cnHop !== "") || (referencedAsHopBy !== null);
 				var suffixWarn = "";
-				if (cnHop === nid) suffixWarn = " (⚠ <%:Cycle%>)";
+				if (utSelfCycle) suffixWarn = " (⚠ <%:Cycle: Includes This Node%>)";
+				else if (utMemberChained) suffixWarn = " (⚠ <%:Member Already Chained%>)";
+				else if (cnHop === nid) suffixWarn = " (⚠ <%:Cycle%>)";
 				else if (cnHop) suffixWarn = " (⚠ <%:Already Chained%>)";
 				else if (referencedAsHopBy) suffixWarn = " (⚠ <%:Used as Hop%>)";
 				var selAttr = (cid === curHop) ? ' selected="selected"' : '';
 				var disAttr = (isBlocked && cid !== curHop) ? ' disabled="disabled"' : '';
-				var shieldPfx = (cn.protocol === 'warp' || cn.protocol === 'masque') ? '🛡 ' : '';
-				opts.push('<option value="' + escape_html(cid) + '"' + selAttr + disAttr + '>' + escape_html(shieldPfx + gLbl + (cn.remarks || cid) + suffixWarn) + '</option>');
+				var extraUtAttr = isUt ? (' data-is-ut="1" data-ut-cycle="' + ((isBlocked && cid !== curHop) ? "1" : "0") + '"') : '';
+				var shieldPfx = isUt ? '⚡ ' : ((cnProto === 'warp' || cnProto === 'masque') ? '🛡 ' : '');
+				opts.push('<option value="' + escape_html(cid) + '"' + selAttr + disAttr + extraUtAttr + '>' + escape_html(shieldPfx + gLbl + (cn.remarks || cid) + suffixWarn) + '</option>');
 			});
 			hopSel.innerHTML = opts.join("");
 			var cmSel = document.getElementById("pw_nqd_chain_mode");
@@ -4462,13 +4673,95 @@ tr.pw-row-hidden {
 		}
 	};
 
+
+	function pwRenderChainMatrixBlock(res, escFn, switchUrl) {
+		var parts = [];
+		if (res && res.ok) {
+			var land = [];
+			if (res.country) land.push(escFn(res.country));
+			if (res.ip) land.push(escFn(res.ip));
+			if (res.isp) land.push(escFn(res.isp));
+			parts.push('<div><span class="pw-pill pw-pill-green">✓ ' + (res.rtt_ms || 0) + ' ms</span> '
+				+ '<b>' + escFn(res.chain || "") + '</b>'
+				+ (land.length ? (' · <span style="opacity:0.86;"><%:Landing Exit%>: <code>' + land.join(" · ") + '</code></span>') : '')
+				+ '</div>');
+		} else {
+			parts.push('<div><span class="pw-pill pw-pill-red">✕ <%:Failed%></span> '
+				+ (res && res.chain ? ('<b>' + escFn(res.chain) + '</b> · ') : '')
+				+ '<span class="pw-text-danger">' + escFn((res && res.message) || "<%:Connection test failed.%>") + '</span></div>');
+		}
+		if (res && res.self_target_fallback) {
+			parts.push('<div style="margin-top:5px;font-size:11.5px;opacity:0.82;">🛡 <%:Probe URL matched landing address; auto-switched to generate_204 to prevent self-loop & DNS leak.%></div>');
+		}
+		var hm = (res && Array.isArray(res.hop_matrix)) ? res.hop_matrix : [];
+		if (hm.length > 0) {
+			var rows = '';
+			hm.forEach(function(item) {
+				var aTxt = (item.alone_ms != null) ? ('<span class="pw-pill pw-pill-green" style="font-size:10.5px;">' + item.alone_ms + ' ms</span>') : '<span class="pw-pill pw-pill-red" style="font-size:10.5px;"><%:Timeout%></span>';
+				var cTxt = (item.chain_ms != null) ? ('<span class="pw-pill pw-pill-blue" style="font-size:10.5px;">' + item.chain_ms + ' ms</span>') : '<span class="pw-pill pw-pill-red" style="font-size:10.5px;"><%:Timeout%></span>';
+				var vTxt = '';
+				if (item.verdict === "ok") {
+					var ovh = (item.alone_ms != null && item.chain_ms != null && item.chain_ms >= item.alone_ms) ? (' (+' + (item.chain_ms - item.alone_ms) + 'ms)') : '';
+					vTxt = '<span class="pw-pill pw-pill-green" style="font-size:10.5px;">✓ <%:Relay OK%>' + escFn(ovh) + '</span>';
+				} else if (item.verdict === "hop_dead") {
+					vTxt = '<span class="pw-pill pw-pill-red" style="font-size:10.5px;">⛔ <%:Front Hop Offline%></span>';
+				} else {
+					vTxt = '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;" title="' + escFn(item.err || "") + '">⚠ <%:Front OK · Landing Port Blocked%></span>';
+				}
+				rows += '<tr style="border-top:1px solid rgba(127,127,127,0.16);">'
+					+ '<td style="padding:4px 7px;text-align:left;font-weight:600;">' + escFn(item.remark || item.id || "-") + '</td>'
+					+ '<td style="padding:4px 7px;text-align:right;white-space:nowrap;">' + aTxt + '</td>'
+					+ '<td style="padding:4px 7px;text-align:right;white-space:nowrap;">' + cTxt + '</td>'
+					+ '<td style="padding:4px 7px;text-align:left;">' + vTxt + '</td>'
+					+ '</tr>';
+			});
+			parts.push('<div style="margin-top:7px;overflow-x:auto;border-radius:6px;border:1px solid rgba(127,127,127,0.2);background:rgba(127,127,127,0.04);">'
+				+ '<table style="width:100%;border-collapse:collapse;font-size:11.5px;">'
+				+ '<thead><tr style="opacity:0.75;background:rgba(127,127,127,0.06);">'
+				+ '<th style="padding:4px 7px;text-align:left;"><%:Front Transit Hop%></th>'
+				+ '<th style="padding:4px 7px;text-align:right;"><%:Front Alone%></th>'
+				+ '<th style="padding:4px 7px;text-align:right;"><%:Full Chain%></th>'
+				+ '<th style="padding:4px 7px;text-align:left;"><%:Attribution%></th>'
+				+ '</tr></thead><tbody>' + rows + '</tbody></table></div>');
+		}
+		if (res && res.can_switch_fallback && res.hop_group_id) {
+			parts.push('<div style="margin-top:7px;padding:6px 9px;border-radius:6px;border:1px solid rgba(245,158,11,0.35);background:rgba(245,158,11,0.08);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;">'
+				+ '<span>💡 <%:URLTest only probes generate_204 on the front hop and cannot sense landing-port blocks. Switch this preproxy group to Fallback passive circuit-breaking?%></span>'
+				+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" data-gid="' + escFn(res.hop_group_id) + '" data-url="' + escFn(switchUrl) + '" onclick="pwSwitchPreproxyToFallback(this)">⚡ <%:Switch Group to Fallback Auto-Bypass%></button>'
+				+ '</div>');
+		}
+		return parts.join("");
+	}
+
+	window.pwSwitchPreproxyToFallback = function(btn) {
+		if (!btn) return;
+		var gid = btn.getAttribute("data-gid") || "";
+		var url = btn.getAttribute("data-url") || "";
+		if (!gid || !url) return;
+		btn.disabled = true;
+		var fd = new FormData();
+		fd.append("group_id", gid);
+		fetch(url, { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok) {
+					btn.textContent = "✓ <%:Switched to Fallback%>";
+					if (window.pwToast) window.pwToast("✓ " + (res.message || "<%:Switched to Fallback%>"), "ok");
+				} else {
+					btn.disabled = false;
+					if (window.pwToast) window.pwToast((res && res.message) || "<%:Error%>", "warn");
+				}
+			})
+			.catch(function() { btn.disabled = false; });
+	};
+
 	window.pwRunDrawerChainTest = function(btn) {
 		var nid = document.getElementById("pw_nqd_id").value;
 		var box = document.getElementById("pw_nqd_test_res");
 		if (!nid || !box) return;
 		if (btn) btn.disabled = true;
 		box.style.display = "block";
-		box.innerHTML = '<span style="opacity:0.8;">⏳ <%:Spinning up isolated test instance to verify handshake & exit IP...%></span>';
+		box.innerHTML = '<span style="opacity:0.8;">⏳ <%:Spinning up isolated test instance to verify Alone vs. Chain dual-hop matrix & exit IP...%></span>';
 		var cm = document.getElementById("pw_nqd_chain_mode").value;
 		var hop = document.getElementById("pw_nqd_hop_node").value;
 		var draft = {
@@ -4486,18 +4779,7 @@ tr.pw-row-hidden {
 		fetch('<%=api.url("test_chain_proxy")%>', { method: "POST", body: fd })
 			.then(function(r) { return r.json(); })
 			.then(function(res) {
-				if (res && res.ok) {
-					var land = [];
-					if (res.country) land.push(escape_html(res.country));
-					if (res.ip) land.push(escape_html(res.ip));
-					if (res.isp) land.push(escape_html(res.isp));
-					box.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + (res.rtt_ms || 0) + ' ms</span> '
-						+ '<b>' + escape_html(res.chain || "") + '</b>'
-						+ (land.length ? (' · <code>' + land.join(" · ") + '</code>') : '');
-				} else {
-					box.innerHTML = '<span class="pw-pill pw-pill-red">✕ <%:Failed%></span> <span class="pw-text-danger">'
-						+ escape_html((res && res.message) || "<%:Connection test failed.%>") + '</span>';
-				}
+				box.innerHTML = pwRenderChainMatrixBlock(res, escape_html, '<%=api.url("switch_group_to_fallback")%>');
 			})
 			.catch(function() { box.innerHTML = '<span class="pw-text-danger"><%:Network Error%></span>'; })
 			.finally(function() { if (btn) btn.disabled = false; });

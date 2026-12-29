@@ -539,6 +539,28 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 		if (xBtn) xBtn.onclick = closePicker;
 	}
 
+	function fmtTopoBytes(b) {
+		b = Number(b) || 0;
+		if (b <= 0) return "";
+		var u = ["B", "KB", "MB", "GB", "TB"], i = 0;
+		while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+		return (i === 0 ? b : b.toFixed(b >= 100 ? 0 : 1)) + " " + u[i];
+	}
+
+	window.pwTopoJumpConns = function(kw, ev) {
+		if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+		var url = '<%=api.url("log")%>?type=conns' + (kw ? ('&q=' + encodeURIComponent(kw)) : '');
+		window.location.href = url;
+	};
+
+	function buildTopoHeatBadge(cnt, bytes, filterKw) {
+		cnt = Number(cnt) || 0;
+		if (cnt <= 0) return "";
+		var bStr = fmtTopoBytes(bytes);
+		var txt = "🔥 " + cnt + (bStr ? (" · " + bStr) : "");
+		return '<button type="button" class="pw-bare-btn pw-tp-chip tone-amber" style="cursor:pointer;flex-shrink:0;" data-kw="' + esc(filterKw || "") + '" onclick="window.pwTopoJumpConns(this.getAttribute(\'data-kw\'), event)" title="<%:Click to inspect matching live connections%>">' + esc(txt) + '</button>';
+	}
+
 	function renderTopology(res) {
 		topoData = res;
 		var dot = document.getElementById("pw_tp_dot");
@@ -552,7 +574,8 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 			var modeTxt = res.running
 				? (res.is_shunt ? "<%:Running · Simple Shunt%>" : "<%:Running · Global Node%>")
 				: "<%:Standby · Saved Preview%>";
-			sum.textContent = modeTxt + " · " + pLanes.length + " <%:channels%> → " + leaves.length + " <%:exit nodes%>";
+			var actTail = (Number(res.total_active_conns) > 0) ? (" · 🔥 " + res.total_active_conns + " <%:active conns%>") : "";
+			sum.textContent = modeTxt + " · " + pLanes.length + " <%:channels%> → " + leaves.length + " <%:exit nodes%>" + actTail;
 		}
 
 		// 1) Direct & Block Panel
@@ -562,9 +585,10 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 		var hasDir = false, hasBlk = false;
 		dLeft.innerHTML = dLanes.map(function(dl) {
 			if (dl.target === "block") hasBlk = true; else hasDir = true;
+			var heat = buildTopoHeatBadge(dl.active_conns, dl.active_bytes, dl.filter_kw || dl.title);
 			return '<div class="pw-tp-node" data-tp-dsrc="' + esc(dl.id) + '" data-tp-dtgt="' + esc(dl.target) + '" style="cursor:default;">'
-				+ '<div style="min-width:0;"><div class="pw-tp-title">' + esc(dl.title) + '</div><div class="pw-tp-mono">' + esc(dl.expr) + '</div></div>'
-				+ '</div>';
+				+ '<div style="min-width:0;flex:1;"><div class="pw-tp-title">' + esc(dl.title) + '</div><div class="pw-tp-mono">' + esc(dl.expr) + '</div></div>'
+				+ heat + '</div>';
 		}).join("");
 		var drHtml = "";
 		if (hasDir) {
@@ -586,9 +610,11 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 		var mList = document.getElementById("pw_tp_mobile_list");
 
 		cRules.innerHTML = pLanes.map(function(ln) {
+			var heat = buildTopoHeatBadge(ln.active_conns, ln.active_bytes, ln.filter_kw || ln.rule_title);
 			return '<div class="pw-tp-node" data-tp-rule="' + esc(ln.id) + '">'
-				+ '<div style="min-width:0;width:100%;"><div class="pw-tp-title">' + esc(ln.rule_title) + '</div>'
-				+ '<div class="pw-tp-mono" title="' + esc(ln.rule_expr) + '">' + esc(ln.rule_expr) + '</div></div></div>';
+				+ '<div style="min-width:0;flex:1;"><div class="pw-tp-title">' + esc(ln.rule_title) + '</div>'
+				+ '<div class="pw-tp-mono" title="' + esc(ln.rule_expr) + '">' + esc(ln.rule_expr) + '</div></div>'
+				+ heat + '</div>';
 		}).join("");
 
 		cGroups.innerHTML = "";
@@ -622,13 +648,14 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 			if (lf.score > 0) metaBits.push("★ " + lf.score);
 			var grpTag = lf.group ? ('<div class="pw-tp-mono" style="font-size:10px;opacity:0.7;">[' + esc(lf.group) + ']</div>') : '';
 			var leafCls = (lf.kind === "direct") ? "is-direct-target" : ((lf.kind === "block") ? "is-block-target" : "is-leaf");
+			var leafHeat = buildTopoHeatBadge(lf.active_conns, lf.active_bytes, lf.filter_kw || lf.remark);
 			return '<div class="pw-tp-node ' + leafCls + '" data-tp-leaf="' + esc(lf.id) + '">'
 				+ '<div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1;">'
 				+ '<span style="width:8px;height:8px;border-radius:50%;background:var(--tp-green);flex-shrink:0;"></span>'
 				+ '<div style="min-width:0;flex:1;">' + grpTag
 				+ '<div class="pw-tp-title" title="' + esc(lf.remark) + '">' + esc(lf.remark) + '</div>'
 				+ '<div class="pw-tp-mono">' + esc(metaBits.join(" · ") || "<%:Current selection%>") + '</div></div></div>'
-				+ '<span class="pw-tp-chip tone-green">' + (lf.lane_count || 1) + ' <%:ch%></span></div>';
+				+ '<span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0;">' + leafHeat + '<span class="pw-tp-chip tone-green">' + (lf.lane_count || 1) + ' <%:ch%></span></span></div>';
 		}).join("");
 
 		// Mobile stacked cards (<860px)
@@ -636,10 +663,11 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 			mList.innerHTML = pLanes.map(function(ln) {
 				var lf = leafMap[ln.leaf_id] || {};
 				var lfName = (lf.group ? ("[" + lf.group + "] ") : "") + (lf.remark || ln.leaf_id);
+				var mHeat = buildTopoHeatBadge(ln.active_conns, ln.active_bytes, ln.filter_kw || ln.rule_title);
 				return '<div class="pw-tp-node" style="flex-direction:column;align-items:stretch;cursor:default;">'
 					+ '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'
 					+ '<span class="pw-tp-title">' + esc(ln.rule_title) + '</span>'
-					+ '<span class="pw-tp-chip tone-' + esc(ln.badge_tone || "blue") + '">' + esc(ln.badge) + '</span></div>'
+					+ '<span style="display:inline-flex;align-items:center;gap:5px;">' + mHeat + '<span class="pw-tp-chip tone-' + esc(ln.badge_tone || "blue") + '">' + esc(ln.badge) + '</span></span></div>'
 					+ '<div class="pw-tp-mono">' + esc(ln.rule_expr) + '</div>'
 					+ '<div style="margin-top:4px;padding-top:5px;border-top:1px dashed var(--tp-border);font-size:12px;font-weight:600;color:var(--tp-green);">➔ '
 					+ esc(lfName) + (lf.rtt > 0 ? (" · " + lf.rtt + " ms") : "") + '</div></div>';
@@ -700,9 +728,12 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 
 	document.addEventListener("DOMContentLoaded", function() {
 		setTimeout(function() { if (isTopoVisible()) window.pwTopoRefresh(true); }, 60);
-		setInterval(function() {
+		var _pwTopoTimer = setInterval(function() {
 			if (isTopoVisible()) window.pwTopoRefresh(false);
 		}, 5000);
+		window.addEventListener("pagehide", function() {
+			if (_pwTopoTimer) { clearInterval(_pwTopoTimer); _pwTopoTimer = null; }
+		});
 		document.addEventListener("visibilitychange", function() {
 			if (!document.hidden && isTopoVisible()) window.pwTopoRefresh(true);
 		});

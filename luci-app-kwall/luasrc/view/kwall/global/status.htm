@@ -1183,10 +1183,20 @@ end
 		<div id="_pw_quickstart_box" class="pw-quickstart" style="<%=init_normal_count == 0 and '' or 'display:none;'%>"
 			ondragover="event.preventDefault();"
 			ondrop="event.preventDefault();if(event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0]&&window.pwLoadQuickStartFile)window.pwLoadQuickStartFile(event.dataTransfer.files[0]);">
+			<% if init_normal_count == 0 then %>
+			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:8px;padding:6px 10px;border-radius:7px;border:1px solid rgba(37,99,235,0.28);background:rgba(37,99,235,0.06);font-size:12px;">
+				<span class="pw-pill pw-pill-blue" style="font-size:11px;">1. <%:Import Subscription / QR / Nodes%></span>
+				<span style="opacity:0.55;">➔</span>
+				<span class="pw-pill pw-pill-slate" style="font-size:11px;">2. <%:Auto Benchmark & Simple Shunt%></span>
+				<span style="opacity:0.55;">➔</span>
+				<span class="pw-pill pw-pill-green" style="font-size:11px;">3. <%:One-Click Start LAN Proxy%></span>
+			</div>
+			<% end %>
 			<div class="pw-quickstart-head">
 				<span class="pw-quickstart-title">⚡ <%:Smart Import & One-Click Start%></span>
-				<span style="display:inline-flex;align-items:center;gap:10px;">
-					<label style="font-size:12px;cursor:pointer;text-decoration:underline;margin:0;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0]&&window.pwLoadQuickStartFile)window.pwLoadQuickStartFile(this.files[0]);this.value='';" /></label>
+				<span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;">
+					<label id="pw_qs_qr_lbl" style="display:none;font-size:12px;cursor:pointer;text-decoration:underline;margin:0;" title="<%:Scan QR code image or press Ctrl+V to paste a screenshot%>">📷 <%:Scan QR Image%><input type="file" accept="image/*" style="display:none;" onchange="if(this.files&&this.files[0]&&window.pwLoadQuickStartQr)window.pwLoadQuickStartQr(this.files[0]);this.value='';" /></label>
+					<label style="font-size:12px;cursor:pointer;text-decoration:underline;margin:0;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf,image/*" style="display:none;" onchange="if(this.files&&this.files[0]&&window.pwLoadQuickStartFile)window.pwLoadQuickStartFile(this.files[0]);this.value='';" /></label>
 					<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById('_pw_quickstart_box').style.display='none'"><%:Hide%></a>
 				</span>
 			</div>
@@ -1322,6 +1332,7 @@ end
 				</div>
 				<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">
 					<button type="button" id="pw_fault_switch_btn" class="btn cbi-button cbi-button-action" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwOpenLiveSwitchFromAlert()"><%:Quick Switch Node%></button>
+					<a id="pw_fault_logbook_btn" class="btn cbi-button cbi-button-neutral" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=logbook">📋 <%:Event Logbook%></a>
 					<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=diag"><%:Diagnose%></a>
 					<button type="button" id="pw_fault_export_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwDownloadDiagFromBanner(this)"><%:Export Redacted Diagnostics%></button>
 					<button type="button" id="pw_fault_dismiss_btn" class="pw-bare-btn" style="display:none;padding:2px 6px;font-size:14px;opacity:0.68;cursor:pointer;" title="<%:Hide%>" onclick="pwDismissProbeAlert()">×</button>
@@ -1690,6 +1701,12 @@ end
 			var latestBackendFault = null;
 			var latestConflictAlert = null;
 			var latestTunDegraded = null;
+			var latestServiceRunning = true;
+			var latestLogbookIssues = 0;
+			var latestUncleanRecent = false;
+			var uncleanDismissed = false;
+			try { uncleanDismissed = (window.sessionStorage && sessionStorage.getItem("kwl_unclean_dismissed") === "1"); } catch (e) {}
+			var _pwStartWaitSince = 0;
 			var tunDegradedDismissedSig = "";
 			var isReturnHomeActive = false;
 			var probeStates = { aliyun: null, google: null, github: null };
@@ -1887,9 +1904,11 @@ end
 				var tEl = document.getElementById("pw_fault_alert_title");
 				var aEl = document.getElementById("pw_fault_alert_advice");
 				var swBtn = document.getElementById("pw_fault_switch_btn");
+				var lbBtn = document.getElementById("pw_fault_logbook_btn");
 				var exBtn = document.getElementById("pw_fault_export_btn");
 				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
 				if (box) box.className = "alert-message warning pw-inline-alert";
+				if (lbBtn) lbBtn.style.display = (latestLogbookIssues > 0) ? "" : "none";
 				if (svcStarting || !window._pwGlobalEnabled) {
 					box.style.display = "none";
 					return;
@@ -1899,12 +1918,23 @@ end
 					if (tEl) tEl.textContent = "[" + latestBackendFault.code + "] " + (latestBackendFault.title || "");
 					if (aEl) aEl.textContent = latestBackendFault.advice || "";
 					if (swBtn) swBtn.style.display = isCfgRej ? "" : "none";
+					if (lbBtn) lbBtn.style.display = "";
 					if (exBtn) exBtn.style.display = "";
 					if (dmBtn) {
 						dmBtn.style.display = isCfgRej ? "" : "none";
 						if (isCfgRej) dmBtn.setAttribute("data-kind", "cfg_rejected");
 						else dmBtn.removeAttribute("data-kind");
 					}
+					box.style.display = "";
+					return;
+				}
+				if (!latestServiceRunning) {
+					if (tEl) tEl.textContent = "⚠ <%:Main Switch Enabled · Core Service Not Running%>";
+					if (aEl) aEl.textContent = "<%:Global proxy switch is ON, but Sing-Box is not running (stopped manually, rejected config, or missing valid node). Open Event Logbook or Click Save & Apply to restart.%>";
+					if (swBtn) swBtn.style.display = "";
+					if (lbBtn) lbBtn.style.display = "";
+					if (exBtn) exBtn.style.display = "";
+					if (dmBtn) dmBtn.style.display = "none";
 					box.style.display = "";
 					return;
 				}
@@ -1969,6 +1999,20 @@ end
 						return;
 					}
 				}
+				if (latestUncleanRecent && !uncleanDismissed) {
+					box.className = "alert-message notice pw-inline-alert";
+					if (tEl) tEl.textContent = "⚡ <%:Recovered from Unclean Shutdown / Power Cut%>";
+					if (aEl) aEl.textContent = "<%:Previous router session ended without a clean stop; KWall automatically restored proxy service. Inspect Event Logbook for folded history.%>";
+					if (swBtn) swBtn.style.display = "none";
+					if (lbBtn) lbBtn.style.display = "";
+					if (exBtn) exBtn.style.display = "none";
+					if (dmBtn) {
+						dmBtn.style.display = "";
+						dmBtn.setAttribute("data-kind", "unclean");
+					}
+					box.style.display = "";
+					return;
+				}
 				if (dmBtn) dmBtn.removeAttribute("data-kind");
 				box.className = "alert-message warning pw-inline-alert";
 				box.style.display = "none";
@@ -1976,6 +2020,12 @@ end
 
 			window.pwDismissProbeAlert = function() {
 				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
+				if (dmBtn && dmBtn.getAttribute("data-kind") === "unclean") {
+					uncleanDismissed = true;
+					try { if (window.sessionStorage) sessionStorage.setItem("kwl_unclean_dismissed", "1"); } catch (e) {}
+					syncFaultBanner();
+					return;
+				}
 				if (dmBtn && dmBtn.getAttribute("data-kind") === "cfg_rejected") {
 					latestBackendFault = null;
 					dmBtn.removeAttribute("data-kind");
@@ -2351,7 +2401,10 @@ end
 						+ '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + tPill + (m.is_active ? "<b>● " + escHtml(m.remark) + "</b>" : escHtml(m.remark)) + '</span>'
 						+ '<span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">' + stPill + actBtn + '</span></div>';
 				}).join("");
-				box.innerHTML = rows || '<div style="opacity:0.7;"><%:No members matched.%></div>';
+				var basisHdr = res.hold_basis
+					? ('<div style="font-size:11px;opacity:0.84;padding:3px 6px;margin-bottom:4px;border-radius:5px;background:rgba(127,127,127,0.08);">🧭 ' + escHtml(res.hold_basis) + '</div>')
+					: '';
+				box.innerHTML = basisHdr + (rows || '<div style="opacity:0.7;"><%:No members matched.%></div>');
 			};
 
 			window.pwInspectUrltestGroup = function(gid) {
@@ -2730,7 +2783,10 @@ end
 				if (!document.hidden) pwRunIndexStatusPoll();
 			});
 			setTimeout(pwRunIndexStatusPoll, 40);
-			setInterval(pwRunIndexStatusPoll, 5000);
+			var _pwIdxTimer = setInterval(pwRunIndexStatusPoll, 5000);
+			window.addEventListener("pagehide", function() {
+				if (_pwIdxTimer) { clearInterval(_pwIdxTimer); _pwIdxTimer = null; }
+			});
 			function formatByteRate(bps) {
 				var n = Number(bps) || 0;
 				if (n < 1024) return Math.round(n) + " B/s";
@@ -2810,8 +2866,19 @@ end
 					window._pwReloadPrevCore = "";
 				}
 				var inReloadGrace = Date.now() < (window._pwReloadGraceUntil || 0);
-				var starting = (globalOn && !tcpOn && !udpOn && !dnsOn)
-					|| (globalOn && inReloadGrace && (!tcpOn || !dnsOn || !pidConfirmed));
+				var allDown = (globalOn && !tcpOn && !udpOn && !dnsOn);
+				var hasHardFault = !!(data.fault_alert && data.fault_alert.code);
+				if (allDown && !hasHardFault) {
+					if (_pwStartWaitSince === 0) _pwStartWaitSince = nowMs;
+				} else {
+					_pwStartWaitSince = 0;
+				}
+				var withinBootWait = (allDown && !hasHardFault && (nowMs - _pwStartWaitSince) < 12000);
+				var starting = withinBootWait
+					|| (globalOn && !hasHardFault && inReloadGrace && (!tcpOn || !dnsOn || !pidConfirmed));
+				latestServiceRunning = !!(data.service_running || tcpOn || udpOn);
+				latestLogbookIssues = Number(data.logbook_issues || 0);
+				latestUncleanRecent = !!data.unclean_recent;
 				var wasStarting = svcStarting;
 				svcStarting = starting;
 				var justFinishedStarting = false;
@@ -3067,8 +3134,45 @@ end
 
 			var qsPreviewTimer = null;
 			var qsUnwrappedUrl = "";
+			window.pwLoadQuickStartQr = function(file) {
+				if (!file || typeof window.pwDecodeQrImageFile !== "function") return;
+				window.pwDecodeQrImageFile(file, function(ok, text) {
+					if (!ok || !text) {
+						if (window.pwToast) window.pwToast("<%:No QR code detected in this image; please try a clearer screenshot.%>", "warn");
+						return;
+					}
+					var inp = document.getElementById("pw_qs_input");
+					if (inp) {
+						inp.value = (inp.value.trim() ? (inp.value.trim() + "\n") : "") + text;
+						if (window.pwScheduleQsPreview) window.pwScheduleQsPreview();
+						if (window.pwToast) window.pwToast("📷 <%:QR code decoded successfully%>", "ok");
+					}
+				});
+			};
+			(function() {
+				var qLbl = document.getElementById("pw_qs_qr_lbl");
+				if (qLbl && window.pwHasNativeQrDecoder && window.pwHasNativeQrDecoder()) qLbl.style.display = "inline";
+				var qInp = document.getElementById("pw_qs_input");
+				if (qInp && !qInp.dataset.qrPasteBound) {
+					qInp.dataset.qrPasteBound = "1";
+					qInp.addEventListener("paste", function(ev) {
+						var items = ev.clipboardData && ev.clipboardData.items;
+						if (!items) return;
+						for (var i = 0; i < items.length; i++) {
+							if (items[i].type && items[i].type.indexOf("image/") === 0) {
+								var b = items[i].getAsFile();
+								if (b) { ev.preventDefault(); window.pwLoadQuickStartQr(b); return; }
+							}
+						}
+					});
+				}
+			})();
 			window.pwLoadQuickStartFile = function(file) {
 				if (!file) return;
+				if (file.type && file.type.indexOf("image/") === 0) {
+					window.pwLoadQuickStartQr(file);
+					return;
+				}
 				var reader = new FileReader();
 				reader.onload = function(ev) {
 					var ta = document.getElementById("pw_qs_input");

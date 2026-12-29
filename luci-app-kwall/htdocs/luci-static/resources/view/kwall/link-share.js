@@ -1202,12 +1202,26 @@
 				return;
 			}
 
-			const _method = (method || "none").toLowerCase();
+			const _method = (method || "none").trim().toLowerCase();
 			const mapping = {
 				"chacha20-poly1305": "chacha20-ietf-poly1305",
 				"xchacha20-poly1305": "xchacha20-ietf-poly1305",
+				"plain": "none",
 			};
 			method = mapping[_method] || _method;
+			const _supportedSs = {
+				"none":1, "aes-128-gcm":1, "aes-192-gcm":1, "aes-256-gcm":1,
+				"chacha20-ietf-poly1305":1, "xchacha20-ietf-poly1305":1,
+				"2022-blake3-aes-128-gcm":1, "2022-blake3-aes-256-gcm":1, "2022-blake3-chacha20-poly1305":1,
+				"aes-128-ctr":1, "aes-192-ctr":1, "aes-256-ctr":1,
+				"aes-128-cfb":1, "aes-192-cfb":1, "aes-256-cfb":1,
+				"rc4-md5":1, "chacha20-ietf":1, "xchacha20":1
+			};
+			if (method && !_supportedSs[method]) {
+				s.innerHTML = "<font color='red'>" + (_lsmI18n("deprecated_cipher") || "Deprecated cipher:") + " " + method + "</font>";
+				if (window.pwToast) window.pwToast("⚠ " + (_lsmI18n("deprecated_cipher") || "Deprecated cipher:") + " " + method, "warn");
+				return false;
+			}
 
 			opt.set(dom_prefix + 'address', unbracketIP(server));
 			opt.set(dom_prefix + 'port', port);

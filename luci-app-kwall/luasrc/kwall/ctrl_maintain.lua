@@ -148,7 +148,10 @@ local function rollback_rules()
 	end
 	local bak_dir = "/tmp/kwall_bak_v2ray/"
 	local geo_dir = (uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "") .. "/"
-	fs.move(bak_dir .. arg_type .. ".dat", geo_dir .. arg_type .. ".dat")
+	local dst_dat = (not fs.access(geo_dir .. arg_type .. ".dat") and fs.access("/tmp/etc/kwall_assets/" .. arg_type .. ".dat"))
+		and ("/tmp/etc/kwall_assets/" .. arg_type .. ".dat")
+		or (geo_dir .. arg_type .. ".dat")
+	fs.move(bak_dir .. arg_type .. ".dat", dst_dat)
 	fs.rmdir(bak_dir)
 	uci_set("@global[0]", "flush_set", "1")
 	uci_save(true)
@@ -554,48 +557,90 @@ local function inspect_extracted_dir(temp_dir)
 		if raw_bk:find("'REDACTED'", 1, true) then summary.is_redacted = true end
 	end
 
-	-- Compute non-sensitive Restore Preview Diff against current router state
-	local cur_nodes, cur_subs, cur_shunt = {}, {}, {}
+	-- Compute non-sensitive Restore Preview Diff (counts + named item highlights) against current router state
+	local function extract_block_opt(b, opt_key)
+		for _, ln in ipairs(b.lines or {}) do
+			local v = ln:match("^%s*option%s+" .. opt_key .. "%s+['\"]?(.-)['\"]?%s*$")
+			if v and v ~= "" then return v end
+		end
+		return nil
+	end
+	local cur_nodes, cur_subs, cur_shunt, cur_global = {}, {}, {}, {}
 	local cur_nodes_cnt, cur_subs_cnt, cur_shunt_cnt = 0, 0, 0
 	if fs.access("/etc/config/kwall") then
 		for _, b in ipairs(parse_uci_blocks(fs.readfile("/etc/config/kwall") or "")) do
 			local cat = classify_uci_block(b)
 			local key = (b.sname ~= "" and b.sname) or api.md5_string(table.concat(b.lines, "\n"))
+			local lbl = extract_block_opt(b, "remarks") or extract_block_opt(b, "remark") or b.sname or "item"
 			if b.stype == "nodes" and cat == "nodes_subs" then
-				cur_nodes[key] = true
+				cur_nodes[key] = lbl
 				cur_nodes_cnt = cur_nodes_cnt + 1
 			elseif b.stype == "subscribe_list" then
-				cur_subs[key] = true
+				cur_subs[key] = lbl
 				cur_subs_cnt = cur_subs_cnt + 1
 			elseif b.stype == "simple_shunt_rule" then
-				cur_shunt[key] = true
+				cur_shunt[key] = lbl
 				cur_shunt_cnt = cur_shunt_cnt + 1
+			elseif b.stype == "global" then
+				cur_global.dns_mode = extract_block_opt(b, "v2ray_dns_mode") or extract_block_opt(b, "dns_mode") or ""
+				cur_global.fakedns = extract_block_opt(b, "remote_fakedns") or "0"
+			elseif b.stype == "global_forwarding" then
+				cur_global.engine = extract_block_opt(b, "proxy_engine") or "standard"
 			end
 		end
 	end
-	local bk_nodes, bk_subs, bk_shunt = {}, {}, {}
+	local bk_nodes, bk_subs, bk_shunt, bk_global = {}, {}, {}, {}
 	if is_safe_extracted_reg(pw_cfg) then
 		for _, b in ipairs(parse_uci_blocks(fs.readfile(pw_cfg) or "")) do
 			local cat = classify_uci_block(b)
 			local key = (b.sname ~= "" and b.sname) or api.md5_string(table.concat(b.lines, "\n"))
-			if b.stype == "nodes" and cat == "nodes_subs" then bk_nodes[key] = true
-			elseif b.stype == "subscribe_list" then bk_subs[key] = true
-			elseif b.stype == "simple_shunt_rule" then bk_shunt[key] = true end
+			local lbl = extract_block_opt(b, "remarks") or extract_block_opt(b, "remark") or b.sname or "item"
+			if b.stype == "nodes" and cat == "nodes_subs" then bk_nodes[key] = lbl
+			elseif b.stype == "subscribe_list" then bk_subs[key] = lbl
+			elseif b.stype == "simple_shunt_rule" then bk_shunt[key] = lbl
+			elseif b.stype == "global" then
+				bk_global.dns_mode = extract_block_opt(b, "v2ray_dns_mode") or extract_block_opt(b, "dns_mode") or ""
+				bk_global.fakedns = extract_block_opt(b, "remote_fakedns") or "0"
+			elseif b.stype == "global_forwarding" then
+				bk_global.engine = extract_block_opt(b, "proxy_engine") or "standard"
+			end
 		end
 	end
-	local function set_diff_counts(cur_s, bk_s)
-		local added, removed, kept = 0, 0, 0
-		for k, _ in pairs(bk_s) do
-			if cur_s[k] then kept = kept + 1 else added = added + 1 end
+	local diff_items = {}
+	local function push_diff_item(op, cat_lbl, name_txt)
+		if #diff_items < 10 and name_txt and name_txt ~= "" then
+			diff_items[#diff_items + 1] = { op = op, cat = cat_lbl, label = tostring(name_txt):sub(1, 64) }
 		end
-		for k, _ in pairs(cur_s) do
-			if not bk_s[k] then removed = removed + 1 end
+	end
+	local function set_diff_counts(cur_s, bk_s, cat_lbl, max_samples)
+		local added, removed, kept = 0, 0, 0
+		local add_s, rem_s = 0, 0
+		for k, lbl in pairs(bk_s) do
+			if cur_s[k] then
+				kept = kept + 1
+			else
+				added = added + 1
+				if add_s < max_samples then add_s = add_s + 1; push_diff_item("add", cat_lbl, lbl) end
+			end
+		end
+		for k, lbl in pairs(cur_s) do
+			if not bk_s[k] then
+				removed = removed + 1
+				if rem_s < max_samples then rem_s = rem_s + 1; push_diff_item("del", cat_lbl, lbl) end
+			end
 		end
 		return added, removed, kept
 	end
-	local n_add, n_rem, n_keep = set_diff_counts(cur_nodes, bk_nodes)
-	local s_add, s_rem = set_diff_counts(cur_subs, bk_subs)
-	local r_add, r_rem = set_diff_counts(cur_shunt, bk_shunt)
+	local r_add, r_rem = set_diff_counts(cur_shunt, bk_shunt, i18n.translate("Shunt Rule"), 3)
+	local s_add, s_rem = set_diff_counts(cur_subs, bk_subs, i18n.translate("Subscription"), 2)
+	local n_add, n_rem, n_keep = set_diff_counts(cur_nodes, bk_nodes, i18n.translate("Node"), 3)
+	if bk_global.dns_mode and cur_global.dns_mode and bk_global.dns_mode ~= "" and bk_global.dns_mode ~= cur_global.dns_mode then
+		push_diff_item("mod", "DNS", cur_global.dns_mode .. " → " .. bk_global.dns_mode)
+	end
+	if bk_global.engine and cur_global.engine and bk_global.engine ~= cur_global.engine then
+		push_diff_item("mod", i18n.translate("Engine"), cur_global.engine .. " → " .. bk_global.engine)
+	end
+	summary.diff_items = (#diff_items > 0) and diff_items or nil
 
 	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
 	if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
@@ -820,6 +865,12 @@ local function inspect_backup()
 			stage_token = token
 		end
 
+		local ok_tar, tar_err = api.verify_tar_gz_safe(file_path)
+		if not ok_tar then
+			api.remove(file_path)
+			result = { status = "error", message = tar_err }
+			return
+		end
 		local temp_dir = "/tmp/kwl_inspect_" .. api.gen_random_char(6)
 		fs.mkdirr(temp_dir)
 		local rc = luci.sys.call("tar -xzf " .. util.shellquote(file_path) .. " -C " .. util.shellquote(temp_dir) .. " >/dev/null 2>&1")
@@ -869,6 +920,12 @@ local function restore_backup()
 			return
 		end
 
+		local ok_tar, tar_err = api.verify_tar_gz_safe(file_path)
+		if not ok_tar then
+			api.remove(file_path)
+			result = { status = "error", message = tar_err }
+			return
+		end
 		luci.sys.call("echo '' > /tmp/log/kwall.log")
 		api.log(" * KWall 备份文件校验通过…")
 		local temp_dir = "/tmp/kwall_bak_" .. api.gen_random_char(5)
@@ -945,6 +1002,11 @@ local function snapshot_action()
 		local full = SNAPSHOT_DIR .. "/" .. name
 		if not name:match("^snap_%d+_[%w_%-]+%.tar%.gz$") or not fs.access(full) then
 			http_write_json({ ok = false, message = i18n.translate("Snapshot not found.") })
+			return
+		end
+		local ok_tar, tar_err = api.verify_tar_gz_safe(full)
+		if not ok_tar then
+			http_write_json({ ok = false, message = tar_err })
 			return
 		end
 		local token = "kwl_stage_" .. api.gen_random_char(10)
@@ -2136,6 +2198,12 @@ local function webdav_action()
 		if rc ~= 0 or hc < 200 or hc >= 300 or not fs.access(stage_p) then
 			pcall(api.remove, stage_p)
 			http_write_json({ ok = false, message = i18n.translate("Failed to download cloud backup archive.") })
+			return
+		end
+		local ok_tar, tar_err = api.verify_tar_gz_safe(stage_p)
+		if not ok_tar then
+			pcall(api.remove, stage_p)
+			http_write_json({ ok = false, message = tar_err })
 			return
 		end
 		local temp_dir = "/tmp/kwl_wds_ins_" .. api.gen_random_char(5)

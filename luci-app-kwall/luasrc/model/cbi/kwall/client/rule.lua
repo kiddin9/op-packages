@@ -192,8 +192,38 @@ local function touch_rule_delta(map_obj, sec_id)
 	end
 end
 
+local function canonicalize_rule_file_content(raw_val, validator)
+	local normalized = tostring(raw_val or ""):gsub("\r\n", "\n")
+	if validator == validate_domain_lines then
+		normalized = normalize_domain_text(normalized)
+	elseif validator == validate_ip_lines then
+		normalized = normalize_ip_text(normalized)
+	end
+	if normalized ~= "" and normalized:sub(-1) ~= "\n" then
+		normalized = normalized .. "\n"
+	end
+	return normalized
+end
+
+local function read_rule_file_with_stock_fallback(fpath, file_name)
+	local v = fs.readfile(fpath)
+	if v ~= nil then return v end
+	if file_name == "domains_excluded" then
+		return fs.readfile(stock_rule_dir .. file_name) or ""
+	end
+	return ""
+end
+
+local function compute_rule_file_cas_md5(fpath, validator, file_name)
+	local raw = read_rule_file_with_stock_fallback(fpath, file_name)
+	return api.md5_string(canonicalize_rule_file_content(raw, validator))
+end
+
+local _cas_meta_list = {}
+
 local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, rows, validator, placeholder, init_cnt)
 	local fpath = rule_dir .. file_name
+	_cas_meta_list[#_cas_meta_list + 1] = { opt = opt_name, fpath = fpath, validator = validator, file_name = file_name }
 	local badge_title = string.format(
 		[[%s <span class="pw-cl-cnt" data-cl-cnt="%s">%d</span>]],
 		xml.pcdata(title),
@@ -207,20 +237,18 @@ local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, 
 		o.placeholder = placeholder
 	end
 	o.cfgvalue = function()
-		return fs.readfile(fpath) or ""
+		return read_rule_file_with_stock_fallback(fpath, file_name)
 	end
 	o.write = function(self, section, value)
 		if http.formvalue("pw_reset_custom_lists") == "1" then
 			return
 		end
-		local normalized = (value or ""):gsub("\r\n", "\n")
-		if validator == validate_domain_lines then
-			normalized = normalize_domain_text(normalized)
-		elseif validator == validate_ip_lines then
-			normalized = normalize_ip_text(normalized)
-		end
-		if normalized ~= "" and normalized:sub(-1) ~= "\n" then
-			normalized = normalized .. "\n"
+		local normalized = canonicalize_rule_file_content(value, validator)
+		local base_md5 = api.trim(http.formvalue("pw_cl_base_md5_" .. opt_name) or "")
+		local sub_md5 = api.md5_string(normalized)
+		-- If user did NOT modify this specific textarea since page load, never overwrite concurrent Quick Pin changes on disk!
+		if base_md5 ~= "" and sub_md5 == base_md5 then
+			return
 		end
 		local prev = fs.readfile(fpath) or ""
 		if normalized ~= prev then
@@ -233,6 +261,11 @@ local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, 
 		if http.formvalue("pw_reset_custom_lists") == "1" then
 			return
 		end
+		local base_md5 = api.trim(http.formvalue("pw_cl_base_md5_" .. opt_name) or "")
+		local empty_md5 = api.md5_string("")
+		if base_md5 ~= "" and base_md5 == empty_md5 then
+			return
+		end
 		local prev = fs.readfile(fpath) or ""
 		if prev ~= "" then
 			fs.mkdirr(rule_dir)
@@ -240,8 +273,28 @@ local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, 
 			touch_rule_delta(self.map, sec.section)
 		end
 	end
-	if validator then
-		o.validate = validator
+	o.validate = function(self, value)
+		if validator then
+			local ok_v, err_v = validator(self, value)
+			if ok_v == nil then
+				return nil, err_v
+			end
+		end
+		if http.formvalue("pw_reset_custom_lists") == "1" then
+			return value or ""
+		end
+		local base_md5 = api.trim(http.formvalue("pw_cl_base_md5_" .. opt_name) or "")
+		if base_md5 ~= "" then
+			local norm_sub = canonicalize_rule_file_content(value, validator)
+			local sub_md5 = api.md5_string(norm_sub)
+			if sub_md5 ~= base_md5 then
+				local disk_md5 = compute_rule_file_cas_md5(fpath, validator, file_name)
+				if disk_md5 ~= base_md5 and disk_md5 ~= sub_md5 then
+					return nil, string.format(translate("Concurrent update detected on %s (modified in another tab or via Quick Pin). Copy your new lines and refresh this page before saving so recent entries are not overwritten."), file_name)
+				end
+			end
+		end
+		return value or ""
 	end
 	return o
 end
@@ -250,6 +303,19 @@ s = m:section(NamedSection, "@global_rules[0]", "global_rules")
 
 s:tab("custom_list", translate("Custom Rule Lists"))
 s:tab("srs_view", translate("Rule-Set Inspector"))
+do
+	local cas_dv = s:taboption("custom_list", DummyValue, "_pw_cl_cas_tokens")
+	cas_dv.rawhtml = true
+	cas_dv.template = "kwall/cbi/fullwidth_html"
+	cas_dv.cfgvalue = function()
+		local inputs = {}
+		for _, it in ipairs(_cas_meta_list) do
+			local h = compute_rule_file_cas_md5(it.fpath, it.validator, it.file_name)
+			inputs[#inputs + 1] = string.format('<input type="hidden" name="pw_cl_base_md5_%s" value="%s" />', xml.pcdata(it.opt), xml.pcdata(h))
+		end
+		return '<div style="display:none;">' .. table.concat(inputs) .. '</div>'
+	end
+end
 s:tab("rule_update", translate("Rule Library & Update"))
 local _req_tab = http.formvalue("tab")
 s.selected_tab = (_req_tab == "rule_update" and "rule_update") or (_req_tab == "srs_view" and "srs_view") or "custom_list"
@@ -608,7 +674,8 @@ o_cl_hdr.cfgvalue = function()
 			#cbi-kwall div.cbi-value[id$="-proxy_host"] textarea.cbi-input-textarea,
 			#cbi-kwall div.cbi-value[id$="-proxy_ip"] textarea.cbi-input-textarea,
 			#cbi-kwall div.cbi-value[id$="-block_host"] textarea.cbi-input-textarea,
-			#cbi-kwall div.cbi-value[id$="-block_ip"] textarea.cbi-input-textarea {
+			#cbi-kwall div.cbi-value[id$="-block_ip"] textarea.cbi-input-textarea,
+			#cbi-kwall div.cbi-value[id$="-domains_excluded"] textarea.cbi-input-textarea {
 				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 				font-size: 12.5px;
 				line-height: 1.52;
@@ -632,7 +699,8 @@ o_cl_hdr.cfgvalue = function()
 				#cbi-kwall div.cbi-value[id$="-proxy_host"],
 				#cbi-kwall div.cbi-value[id$="-proxy_ip"],
 				#cbi-kwall div.cbi-value[id$="-block_host"],
-				#cbi-kwall div.cbi-value[id$="-block_ip"] {
+				#cbi-kwall div.cbi-value[id$="-block_ip"],
+				#cbi-kwall div.cbi-value[id$="-domains_excluded"] {
 					margin: 0 !important;
 					padding: 12px 14px !important;
 					border-radius: 9px;
@@ -642,6 +710,10 @@ o_cl_hdr.cfgvalue = function()
 					flex-direction: column !important;
 					align-items: stretch !important;
 					box-sizing: border-box;
+				}
+				#cbi-kwall div.cbi-value[id$="-domains_excluded"] {
+					grid-column: 1 / -1;
+					border-left: 3px solid #7c3aed !important;
 				}
 				#cbi-kwall div.cbi-value[id$="-direct_host"],
 				#cbi-kwall div.cbi-value[id$="-direct_ip"] {
@@ -716,7 +788,7 @@ o_cl_hdr.cfgvalue = function()
 		%s
 		<script type="text/javascript">
 			(function() {
-				var CL_KEYS = ["direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip"];
+				var CL_KEYS = ["direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip", "domains_excluded"];
 				var TXT_VIEW_BI = %s;
 				var TXT_HIDE_BI = %s;
 				var TXT_RESET_TITLE = %s;
@@ -1076,6 +1148,309 @@ add_rule_file_option(
 	5, validate_ip_lines, "",
 	cl_counts.block_ip
 )
+
+add_rule_file_option(
+	s, "custom_list", "domains_excluded", "domains_excluded",
+	translate("FakeIP Real-IP Whitelist (domains_excluded)"),
+	translate("Domains listed here always bypass FakeIP (198.18.0.0/16) and resolve real IPs directly, preventing IoT certificate validation failures (Mijia), Apple Push delays, and game STUN/NAT errors."),
+	5, validate_domain_lines, "io.mi.com # Mijia IoT\ncourier.push.apple.com # Apple APNs",
+	cl_counts.domains_excluded
+)
+
+do
+	local o_cl_assist = s:taboption("custom_list", DummyValue, "_pw_cl_editor_assist", "")
+	o_cl_assist.rawhtml = true
+	o_cl_assist.template = "kwall/cbi/fullwidth_html"
+	o_cl_assist.cfgvalue = function()
+		local cfg_json = (api.jsonc.stringify({
+			clean_btn = translate("Clean URLs & Dedup"),
+			preset_mijia = translate("+ Mijia IoT"),
+			preset_apple = translate("+ Apple Push"),
+			preset_stun = translate("+ Game STUN"),
+			preset_ntp = translate("+ NTP Time"),
+			added_preset = translate("Appended preset entries"),
+			already_has = translate("All preset entries already exist"),
+			line_lbl = translate("Line"),
+			err_url = translate("contains URL scheme/path (click Clean URLs & Dedup)"),
+			err_regex = translate("unbalanced parentheses/brackets in regexp:"),
+			err_cidr = translate("invalid IP or CIDR prefix length"),
+			err_dom = translate("invalid domain syntax"),
+			fix_now = translate("Auto-Clean"),
+		}) or "{}"):gsub("</", "<\\/")
+		return [===[
+		<style>
+			.pw-ta-assist-bar { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0 0 6px 0; }
+			.pw-ta-chip {
+				padding: 1px 7px; border-radius: 99px; font-size: 11px; line-height: 1.5;
+				border: 1px solid var(--pw-sub-border, rgba(127,127,127,0.26));
+				background: rgba(127,127,127,0.06); color: inherit; cursor: pointer;
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			}
+			.pw-ta-chip:hover { border-color: rgba(37,99,235,0.5); background: rgba(37,99,235,0.10); }
+			.pw-ta-chip.is-preset { border-color: rgba(124,58,237,0.36); background: rgba(124,58,237,0.08); font-family: inherit; }
+			.pw-ta-lint-box {
+				display:none; margin-top:5px; padding:5px 9px; border-radius:6px; font-size:11.5px; line-height:1.45;
+				border:1px solid rgba(217,119,6,0.38); background:rgba(245,158,11,0.09);
+			}
+		</style>
+		<script type="text/javascript">
+		(function() {
+			var AC = ]===] .. cfg_json .. [===[;
+			var EXCL_PRESETS = {
+				mijia: ["io.mi.com", "dlg.io.mi.com", "api.io.mi.com", "ott.io.mi.com", "miwifi.com", "xiaomi.com"],
+				apple: ["courier.push.apple.com", "push.apple.com", "time.apple.com", "captive.apple.com", "mesu.apple.com"],
+				stun: ["stun.l.google.com", "stun.qq.com", "stun.miwifi.com", "stun.playstation.net", "stun.valve.net", "xboxlive.com", "srv.nintendo.net"],
+				ntp: ["pool.ntp.org", "ntp.aliyun.com", "ntp.tencent.com", "time.windows.com", "time.cloudflare.com"]
+			};
+
+			function isBalancedRegex(pat) {
+				var stack = [];
+				var esc = false;
+				for (var i = 0; i < pat.length; i++) {
+					var c = pat.charAt(i);
+					if (esc) { esc = false; continue; }
+					if (c === "\\") { esc = true; continue; }
+					if (c === "(" || c === "[") stack.push(c);
+					else if (c === ")") { if (stack.pop() !== "(") return false; }
+					else if (c === "]") { if (stack.pop() !== "[") return false; }
+				}
+				return stack.length === 0;
+			}
+
+			function isValidIpv4(s) {
+				var m = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+				if (!m) return false;
+				for (var i = 1; i <= 4; i++) { if (parseInt(m[i], 10) > 255) return false; }
+				return true;
+			}
+
+			function isValidIpv6Loose(s) {
+				return s.indexOf(":") !== -1 && /^[0-9a-fA-F:.]+$/.test(s) && s.indexOf(":::") === -1;
+			}
+
+			window.pwLintRuleTextarea = function(ta, isIp) {
+				if (!ta) return [];
+				var errs = [];
+				var lines = String(ta.value || "").split(/\r?\n/);
+				for (var i = 0; i < lines.length; i++) {
+					var raw = lines[i].trim();
+					if (!raw || raw.charAt(0) === "#") continue;
+					var body = raw.indexOf("regexp:") === 0 ? raw.replace(/\s+#.*$/, "").trim() : raw.replace(/#.*$/, "").trim();
+					if (!body) continue;
+					if (isIp) {
+						if (/^geoip:[a-zA-Z0-9_!@-]+$/i.test(body)) continue;
+						var cm = body.match(/^([^/]+)\/(\d+)$/);
+						if (cm) {
+							var p = parseInt(cm[2], 10);
+							var ok4 = isValidIpv4(cm[1]) && p >= 0 && p <= 32;
+							var ok6 = isValidIpv6Loose(cm[1]) && p >= 0 && p <= 128;
+							if (!ok4 && !ok6) errs.push({ line: i + 1, msg: AC.err_cidr });
+						} else if (!isValidIpv4(body) && !isValidIpv6Loose(body)) {
+							errs.push({ line: i + 1, msg: AC.err_cidr });
+						}
+					} else {
+						if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(body) || /[/?]/.test(body.replace(/^regexp:.*$/, ""))) {
+							errs.push({ line: i + 1, msg: AC.err_url, fixable: true });
+						} else if (/^regexp:/i.test(body)) {
+							var rx = body.slice(7).trim();
+							if (!rx || !isBalancedRegex(rx)) errs.push({ line: i + 1, msg: AC.err_regex });
+						} else if (/^(keyword:|geosite:)/i.test(body)) {
+							var rest = body.slice(body.indexOf(":") + 1).trim();
+							if (!rest || /\s/.test(rest)) errs.push({ line: i + 1, msg: AC.err_dom });
+						} else {
+							var dh = body.replace(/^(full:|domain:)/i, "").replace(/^\.+/, "").trim();
+							if (!dh || /\s/.test(dh) || !/^[a-zA-Z0-9_.-]+$/.test(dh)) {
+								errs.push({ line: i + 1, msg: AC.err_dom });
+							}
+						}
+					}
+					if (errs.length >= 4) break;
+				}
+				return errs;
+			};
+
+			window.pwInsertRulePrefix = function(ta, pfx, isSuffixMode) {
+				if (!ta) return;
+				var val = ta.value || "";
+				var start = ta.selectionStart || 0;
+				var end = ta.selectionEnd || 0;
+				var lineStart = val.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+				var lineEnd = val.indexOf("\n", end);
+				if (lineEnd === -1) lineEnd = val.length;
+				var chunk = val.slice(lineStart, lineEnd);
+				var updated;
+				if (!chunk.trim()) {
+					updated = pfx;
+				} else {
+					updated = chunk.split("\n").map(function(ln) {
+						var t = ln.trim();
+						if (!t || t.charAt(0) === "#") return ln;
+						if (isSuffixMode) {
+							return t.replace(/\/\d+$/, "") + pfx;
+						}
+						return pfx + t.replace(/^(full:|domain:|keyword:|regexp:|geosite:)/i, "");
+					}).join("\n");
+				}
+				ta.value = val.slice(0, lineStart) + updated + val.slice(lineEnd);
+				ta.focus();
+				var curPos = lineStart + updated.length;
+				ta.setSelectionRange(curPos, curPos);
+				ta.dispatchEvent(new Event("input", { bubbles: true }));
+				ta.dispatchEvent(new Event("change", { bubbles: true }));
+			};
+
+			window.pwCleanSingleRuleTextarea = function(ta, isIp) {
+				if (!ta) return;
+				var lines = String(ta.value || "").replace(/\r\n/g, "\n").split("\n");
+				var seen = Object.create(null);
+				var out = [];
+				lines.forEach(function(raw) {
+					var t = raw.trim();
+					if (!t) return;
+					if (t.charAt(0) === "#") { out.push(t); return; }
+					var cmt = "";
+					var body = t;
+					if (!/^regexp:/i.test(t) && !/^[a-zA-Z]+:\/\//.test(t) && t.indexOf("#") !== -1) {
+						var idx = t.indexOf("#");
+						body = t.slice(0, idx).trim();
+						cmt = t.slice(idx).trim();
+					}
+					if (isIp) {
+						body = body.replace(/^\[([^\]]+)\]:\d+$/, "$1");
+						if (body.indexOf(":") !== -1 && body.split(":").length === 2 && /^\d+\.\d+\.\d+\.\d+:\d+$/.test(body)) {
+							body = body.replace(/:\d+$/, "");
+						}
+						body = body.toLowerCase();
+					} else if (!/^(regexp:|keyword:|geosite:)/i.test(body)) {
+						var pfx = "";
+						if (/^full:/i.test(body)) { pfx = "full:"; body = body.slice(5).trim(); }
+						else if (/^domain:/i.test(body)) { body = body.slice(7).trim(); }
+						body = body.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").replace(/[/?#].*$/, "").replace(/^[^@]+@/, "").replace(/:\d+$/, "").replace(/^\*\./, "").replace(/^\.+|\.+$/g, "").toLowerCase();
+						if (body) body = pfx + body;
+					}
+					if (!body) return;
+					var dk = /^regexp:/i.test(body) ? body : body.toLowerCase();
+					if (seen[dk]) return;
+					seen[dk] = 1;
+					out.push(cmt ? (body + " " + cmt) : body);
+				});
+				ta.value = out.join("\n");
+				ta.dispatchEvent(new Event("input", { bubbles: true }));
+				ta.dispatchEvent(new Event("change", { bubbles: true }));
+			};
+
+			function appendPresetToTextarea(ta, list) {
+				if (!ta || !Array.isArray(list)) return;
+				var cur = String(ta.value || "").replace(/\r\n/g, "\n");
+				var seen = Object.create(null);
+				cur.split("\n").forEach(function(ln) {
+					var b = ln.replace(/#.*$/, "").trim().toLowerCase().replace(/^(full:|domain:)/, "");
+					if (b) seen[b] = 1;
+				});
+				var added = [];
+				list.forEach(function(d) {
+					if (!seen[d.toLowerCase()]) {
+						seen[d.toLowerCase()] = 1;
+						added.push(d);
+					}
+				});
+				if (!added.length) {
+					if (window.pwToast) window.pwToast(AC.already_has, "info");
+					return;
+				}
+				ta.value = (cur.trim() ? (cur.replace(/\n+$/, "") + "\n") : "") + added.join("\n") + "\n";
+				ta.dispatchEvent(new Event("input", { bubbles: true }));
+				ta.dispatchEvent(new Event("change", { bubbles: true }));
+				if (window.pwToast) window.pwToast("✓ " + AC.added_preset + " (+" + added.length + ")", "ok");
+			}
+
+			window.pwMountRuleTextareaAssist = function(ta, isIp, presetMode) {
+				if (!ta || ta.dataset.pwAssistMounted === "1") return;
+				ta.dataset.pwAssistMounted = "1";
+				var bar = document.createElement("div");
+				bar.className = "pw-ta-assist-bar";
+				var items = isIp
+					? [
+						{ lbl: "+ /32", fn: function() { window.pwInsertRulePrefix(ta, "/32", true); } },
+						{ lbl: "+ /24", fn: function() { window.pwInsertRulePrefix(ta, "/24", true); } }
+					]
+					: [
+						{ lbl: "+ full:", fn: function() { window.pwInsertRulePrefix(ta, "full:", false); } },
+						{ lbl: "+ domain:", fn: function() { window.pwInsertRulePrefix(ta, "domain:", false); } },
+						{ lbl: "+ keyword:", fn: function() { window.pwInsertRulePrefix(ta, "keyword:", false); } },
+						{ lbl: "+ regexp:", fn: function() { window.pwInsertRulePrefix(ta, "regexp:", false); } }
+					];
+				items.forEach(function(it) {
+					var b = document.createElement("button");
+					b.type = "button";
+					b.className = "pw-bare-btn pw-ta-chip";
+					b.textContent = it.lbl;
+					b.onclick = it.fn;
+					bar.appendChild(b);
+				});
+				var cleanBtn = document.createElement("button");
+				cleanBtn.type = "button";
+				cleanBtn.className = "pw-bare-btn pw-ta-chip";
+				cleanBtn.style.fontFamily = "inherit";
+				cleanBtn.textContent = "🧹 " + AC.clean_btn;
+				cleanBtn.onclick = function() { window.pwCleanSingleRuleTextarea(ta, isIp); runLint(); };
+				bar.appendChild(cleanBtn);
+
+				if (presetMode === "excluded") {
+					[
+						{ k: "mijia", lbl: "🏠 " + AC.preset_mijia },
+						{ k: "apple", lbl: "🍎 " + AC.preset_apple },
+						{ k: "stun",  lbl: "🎮 " + AC.preset_stun },
+						{ k: "ntp",   lbl: "🕒 " + AC.preset_ntp }
+					].forEach(function(pr) {
+						var pb = document.createElement("button");
+						pb.type = "button";
+						pb.className = "pw-bare-btn pw-ta-chip is-preset";
+						pb.textContent = pr.lbl;
+						pb.onclick = function() { appendPresetToTextarea(ta, EXCL_PRESETS[pr.k]); runLint(); };
+						bar.appendChild(pb);
+					});
+				}
+
+				var lintBox = document.createElement("div");
+				lintBox.className = "pw-ta-lint-box";
+				ta.parentNode.insertBefore(bar, ta);
+				if (ta.nextSibling) ta.parentNode.insertBefore(lintBox, ta.nextSibling);
+				else ta.parentNode.appendChild(lintBox);
+
+				var timer = null;
+				function runLint() {
+					var errs = window.pwLintRuleTextarea(ta, isIp);
+					if (!errs.length) {
+						lintBox.style.display = "none";
+						lintBox.innerHTML = "";
+						return;
+					}
+					var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
+					var hasFix = errs.some(function(e) { return e.fixable; });
+					lintBox.innerHTML = errs.map(function(e) {
+						return "<div>⚠ <b>" + esc(AC.line_lbl) + " " + e.line + ":</b> " + esc(e.msg) + "</div>";
+					}).join("") + (hasFix ? '<div style="margin-top:4px;"><button type="button" class="pw-bare-btn pw-ta-chip" style="font-family:inherit;" data-lint-fix="1">✨ ' + esc(AC.fix_now) + '</button></div>' : '');
+					var fb = lintBox.querySelector("[data-lint-fix='1']");
+					if (fb) fb.onclick = function() { window.pwCleanSingleRuleTextarea(ta, isIp); runLint(); };
+					lintBox.style.display = "block";
+				}
+				ta.addEventListener("input", function() {
+					if (timer) clearTimeout(timer);
+					timer = setTimeout(runLint, 200);
+				});
+			};
+
+			document.addEventListener("DOMContentLoaded", function() {
+				["direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip", "domains_excluded"].forEach(function(k) {
+					var ta = document.querySelector('textarea[id$=".' + k + '"]');
+					if (ta) window.pwMountRuleTextareaAssist(ta, /_ip$/.test(k), k === "domains_excluded" ? "excluded" : "");
+				});
+			});
+		})();
+		</script>]===]
+	end
+end
 
 
 -- [[ Tab 2: Zero-Dependency .srs Rule-Set Inspector & Bidirectional Reverse Lookup ]] --

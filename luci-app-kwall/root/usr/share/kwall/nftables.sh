@@ -1343,16 +1343,27 @@ filter_direct_node_list() {
 	)
 }
 
+clean_legacy_init_mwan3() {
+	if [ -s "/etc/init.d/mwan3" ] && grep -q "${CONFIG}" /etc/init.d/mwan3 2>/dev/null; then
+		sed -i "/${CONFIG}/d" /etc/init.d/mwan3 >/dev/null 2>&1
+	fi
+}
+
 del_script_mwan3() {
-	[ -s "/etc/init.d/mwan3" ] && sed -i "/${CONFIG}/d" /etc/init.d/mwan3 >/dev/null 2>&1
+	clean_legacy_init_mwan3
+	mwan3_stop
 }
 
 add_script_mwan3() {
-	del_script_mwan3
-	[ -s "/etc/init.d/mwan3" ] && {
-		sed -i '/^start_service()/,/^}/ s/^}/    \/usr\/share\/kwall\/nftables.sh mwan3_start\n}/' /etc/init.d/mwan3
-		sed -i '/^stop_service().*{/a \    \/usr\/share\/kwall\/nftables.sh mwan3_stop' /etc/init.d/mwan3
-	}
+	clean_legacy_init_mwan3
+	if [ -f "/etc/mwan3.user" ] || [ -s "/etc/init.d/mwan3" ] || [ -f "/etc/config/mwan3" ]; then
+		local _mw_hook="[ -d "/tmp/etc/${CONFIG}" ] && /usr/share/${CONFIG}/nftables.sh mwan3_start >/dev/null 2>&1"
+		if [ ! -f "/etc/mwan3.user" ]; then
+			printf '#!/bin/sh\n%s\n' "$_mw_hook" > /etc/mwan3.user 2>/dev/null
+		elif ! grep -q "/usr/share/${CONFIG}/nftables.sh" /etc/mwan3.user 2>/dev/null; then
+			printf '\n%s\n' "$_mw_hook" >> /etc/mwan3.user 2>/dev/null
+		fi
+	fi
 }
 
 mwan3_stop() {
@@ -1364,6 +1375,7 @@ mwan3_stop() {
 }
 
 mwan3_start() {
+	nft list table "$NFTABLE_NAME" >/dev/null 2>&1 || return 0
 	nft list chain ip mangle mwan3_hook >/dev/null 2>&1 || return 0
 	mwan3_stop
 	nft insert rule ip mangle mwan3_hook ct mark and ${FWMARK_MASK} == ${TUN_FWMARK} counter return >/dev/null 2>&1
@@ -2165,7 +2177,14 @@ add_firewall_rule() {
 	load_acl
 
 	[ -d "${TMP_IFACE_PATH}" ] && {
-		for iface in $(ls ${TMP_IFACE_PATH}); do
+		local _if_entry iface
+		for _if_entry in "${TMP_IFACE_PATH}"/*; do
+			[ -e "$_if_entry" ] || continue
+			iface="${_if_entry##*/}"
+			case "$iface" in
+				""|"."|".."|*[!A-Za-z0-9_.:@-]*) continue ;;
+			esac
+			[ "${#iface}" -le 15 ] || continue
 			[ -z "${is_tproxy}" ] && {
 				nft "insert rule $NFTABLE_NAME KWL_OUTPUT_TCP_FILTER oifname \"$iface\" counter return"
 				nft "insert rule $NFTABLE_NAME KWL_OUTPUT_NAT oifname \"$iface\" counter return"

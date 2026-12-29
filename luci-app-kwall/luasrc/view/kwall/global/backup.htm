@@ -302,6 +302,14 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 					+ dRows.join(" · ")
 					+ '</div>';
 			}
+			if (Array.isArray(s.diff_items) && s.diff_items.length > 0) {
+				var itemPills = s.diff_items.map(function(it) {
+					var pCls = (it.op === "add") ? "pw-pill-green" : ((it.op === "del") ? "pw-pill-red" : "pw-pill-amber");
+					var sym = (it.op === "add") ? "+" : ((it.op === "del") ? "−" : "~");
+					return '<span class="pw-pill ' + pCls + '" style="font-size:10.5px;">' + sym + ' ' + pwBkEsc(it.cat) + ': ' + pwBkEsc(it.label) + '</span>';
+				}).join("");
+				diffHtml += '<div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:4px 6px;">' + itemPills + '</div>';
+			}
 		}
 		var redactWarn = s.is_redacted
 			? '<div style="margin-top:6px;color:#d97706;font-size:11.5px;font-weight:600;">⚠ <%:This archive is a redacted export (passwords & subscription URLs were stripped). Restore Shunt/DNS rules only, or choose Merge mode.%></div>'

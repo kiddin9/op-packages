@@ -286,6 +286,29 @@ local function failover_status()
 			e.active_degraded = (asrec and asrec.degraded) and true or false
 			e.active_biz_fails = (asrec and asrec.biz_fails) or 0
 		end
+		local top_ent = entries[1]
+		if e.wan_offline then
+			e.decision_basis = i18n.translate("Physical WAN offline: penalty scoring and node switching are temporarily frozen.")
+		elseif fo_strategy ~= "optimal" then
+			if e.is_switched then
+				e.decision_basis = i18n.translate("Primary node failed probes; highest-ranked healthy backup is actively guarding traffic.")
+			else
+				e.decision_basis = i18n.translate("Primary node is online and healthy; standby pool remains on hot guard.")
+			end
+		else
+			local act_ms = tonumber(e.active_rtt) or 0
+			if top_ent and top_ent.id == act_id then
+				e.decision_basis = i18n.translate("Current node holds the #1 composite Smart Score in the pool.")
+			elseif act_ms > 0 and act_ms <= comfort_rtt and not e.active_degraded then
+				e.decision_basis = string.format(i18n.translate("Current RTT (%d ms) is within Comfort Threshold (<=%d ms); held steady to avoid unnecessary switching."), act_ms, comfort_rtt)
+			elseif top_ent and act_ms > 0 and top_ent.rtt > 0 and (act_ms - top_ent.rtt) < min_diff and not e.active_degraded then
+				e.decision_basis = string.format(i18n.translate("Top candidate is %d ms faster (below %d ms switch margin); held by anti-jitter hysteresis."), math.max(0, act_ms - top_ent.rtt), min_diff)
+			elseif top_ent and top_ent.id ~= act_id then
+				e.decision_basis = string.format(i18n.translate("Candidate '%s' leads by score; awaiting next optimization cycle confirmation."), tostring(top_ent.remark or top_ent.id))
+			else
+				e.decision_basis = i18n.translate("Evaluating candidate pool health and latency baseline.")
+			end
+		end
 	else
 		local insufficient_pool = (#b_list == 0) or (fo_strategy == "optimal" and #b_list == 1 and b_list[1] == cfg_main)
 		if not fo_enabled then
@@ -452,6 +475,10 @@ local function log_center_data()
 		node_on = true
 		loglevel = "debug"
 	end
+	local raw_req = (http.formvalue("raw") == "1")
+	if not raw_req and content ~= "" and type(api.mask_log_credentials) == "function" then
+		content = api.mask_log_credentials(content)
+	end
 	http_write_json({
 		type = ltype,
 		path = target,
@@ -461,6 +488,7 @@ local function log_center_data()
 		simple_dns_takeover = (api.get_cache_var("GLOBAL_DNS_BACKEND") == "passthrough"),
 		loglevel = loglevel,
 		trace_session = trace_st,
+		masked = (not raw_req),
 		content = content
 	})
 end
@@ -1054,10 +1082,22 @@ local function index_status()
 	if default_acl_on then
 		local has_tproxy = api.get_cache_var("HAS_TPROXY")
 		if not has_tproxy then
-			local handle = io.popen("lsmod")
-			local mods = handle and handle:read("*a") or ""
-			if handle then handle:close() end
-			has_tproxy = (mods:find("TPROXY") or mods:find("nft_tproxy")) and "1" or "0"
+			if fs.access("/sys/module/nft_tproxy") or fs.access("/sys/module/xt_TPROXY") then
+				has_tproxy = "1"
+			else
+				local mods = fs.readfile("/proc/modules") or ""
+				if mods:find("nft_tproxy", 1, true) or mods:find("TPROXY", 1, true) then
+					has_tproxy = "1"
+				else
+					local urel = api.trim(fs.readfile("/proc/sys/kernel/osrelease") or "")
+					local builtin = (urel ~= "") and (fs.readfile("/lib/modules/" .. urel .. "/modules.builtin") or "") or ""
+					if builtin:find("nft_tproxy", 1, true) or builtin:find("xt_TPROXY", 1, true) then
+						has_tproxy = "1"
+					else
+						has_tproxy = (luci.sys.call("nft list chain inet kwall KWL_MANGLE >/dev/null 2>&1") == 0) and "1" or "0"
+					end
+				end
+			end
 			api.set_cache_var("HAS_TPROXY", has_tproxy)
 		end
 		local core_pid, core_inst, core_rss = inspect_global_core_proc(true)
@@ -1099,6 +1139,12 @@ local function index_status()
 		e.conflict_alert = _C.detect_neighbor_proxy_conflict()
 	end
 	e.last_reload = api.get_last_reload_info()
+	if type(api.read_logbook) == "function" then
+		local lb = api.read_logbook()
+		e.logbook_issues = (lb.warn_count or 0) + (lb.error_count or 0)
+		e.logbook_errors = lb.error_count or 0
+		e.unclean_recent = lb.unclean_recent or false
+	end
 
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
@@ -2451,6 +2497,19 @@ local function urltest_runtime_action()
 		priority_filter = prio_rule,
 		has_tiers = (t1_obj ~= nil and t2_obj ~= nil),
 		active_tier = (inner_obj and inner_obj.now == ("ut-t2-" .. gid)) and 2 or 1,
+		hold_basis = (function()
+			if is_pinned then
+				return i18n.translate("Manually pinned via Clash API; automatic URLTest switching is paused until released.")
+			elseif tostring(gsec.urltest_group_type or "") == "fallback" then
+				return i18n.translate("Fallback passive circuit-breaking: keeps current healthy member in order and auto-bypasses failed hops.")
+			elseif t1_obj ~= nil and t2_obj ~= nil then
+				if inner_obj and inner_obj.now == ("ut-t2-" .. gid) then
+					return i18n.translate("Priority Tier 1 members unreachable; automatically failed over to Tier 2 backup pool.")
+				end
+				return string.format(i18n.translate("Priority Tier 1 active; held within %s ms tolerance margin."), tostring(gsec.urltest_tolerance or 50))
+			end
+			return string.format(i18n.translate("Auto-selected lowest RTT member (anti-flap tolerance: %s ms)."), tostring(gsec.urltest_tolerance or 50))
+		end)(),
 		members = members,
 	})
 end
@@ -2534,7 +2593,28 @@ M.self_heal_switch = self_heal_switch
 M.quick_switch_route_mode = quick_switch_route_mode
 M.sync_router_clock = sync_router_clock
 M.compound_node_check = compound_node_check
+local function logbook_action()
+	local act = api.trim(http.formvalue("act") or "list")
+	if act == "clear" then
+		if type(api.clear_logbook) == "function" then
+			api.clear_logbook()
+		end
+		http_write_json({ ok = true, entries = {}, warn_count = 0, error_count = 0 })
+		return
+	end
+	local lb = (type(api.read_logbook) == "function") and api.read_logbook() or { entries = {}, warn_count = 0, error_count = 0 }
+	http_write_json({
+		ok = true,
+		entries = lb.entries or {},
+		warn_count = lb.warn_count or 0,
+		error_count = lb.error_count or 0,
+		unclean_recent = lb.unclean_recent or false,
+		server_now = os.time() or 0,
+	})
+end
+
 M.urltest_runtime_action = urltest_runtime_action
 M.cmdk_context = cmdk_context
+M.logbook_action = logbook_action
 
 return M

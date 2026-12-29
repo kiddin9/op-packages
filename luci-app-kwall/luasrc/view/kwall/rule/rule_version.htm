@@ -51,7 +51,9 @@ local rule_items = {
 	{ key = "chnroute6", label = "China IPv6 (chnroute6)", info = inspect_rule_file("/usr/share/kwall/rules/chnroute6", false) },
 }
 local geosite_label = "Geosite (geosite.dat · " .. translate("for geosite: tag expansion") .. ")"
-rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = inspect_rule_file(geo_dir .. "geosite.dat", true) }
+local geosite_disp_path = fs.access(geo_dir .. "geosite.dat") and (geo_dir .. "geosite.dat")
+	or (fs.access("/tmp/etc/kwall_assets/geosite.dat") and "/tmp/etc/kwall_assets/geosite.dat" or (geo_dir .. "geosite.dat"))
+rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = inspect_rule_file(geosite_disp_path, true) }
 
 local sec_id = section or api.resolve_uci_section(map.uci, map.config, "@global_rules[0]", false)
 local checked_cnt = 0

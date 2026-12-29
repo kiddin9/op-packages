@@ -100,7 +100,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		if (el.tagName === "INPUT") el.value = txt; else el.textContent = txt;
 	}
 
-	function ManualSubscribe(sectionId, btnEl) {
+	function ManualSubscribe(sectionId, btnEl, forceOnceDirect) {
 		var cached = null;
 		if (Array.isArray(window._pwOvSubsCache)) {
 			for (var ci = 0; ci < window._pwOvSubsCache.length; ci++) {
@@ -117,9 +117,27 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			if (urlInput) urlInput.focus();
 			return;
 		}
+		var accessInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".access_mode']");
+		var effAccess = accessInput ? accessInput.value : ((cached && cached.access_mode) || "");
+		if (!forceOnceDirect && effAccess === "proxy" && window._pwOvServiceRunning === false) {
+			var promptMsg = "<%:Core proxy is currently stopped, while this subscription is configured to update via proxy. Temporarily bypass proxy and fetch directly for this update only? (Your saved proxy policy will not be changed.)%>";
+			if (typeof window.pwConfirmModal === "function") {
+				window.pwConfirmModal({
+					title: "⚡ <%:Core Stopped · Direct Bypass Confirmation%>",
+					message: promptMsg,
+					confirmText: "<%:Fetch Directly Once%>",
+					cancelText: "<%:Cancel%>",
+					onConfirm: function() { ManualSubscribe(sectionId, btnEl, true); }
+				});
+				return;
+			} else if (window.confirm(promptMsg)) {
+				forceOnceDirect = true;
+			} else {
+				return;
+			}
+		}
 		var origVal = getSubBtnText(btnEl);
 		if (btnEl) { btnEl.disabled = true; setSubBtnText(btnEl, "<%:Subscribing...%>"); }
-		var accessInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".access_mode']");
 		var uaInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".user_agent'], select[name='cbid." + appname + "." + sectionId + ".user_agent']");
 		var params = new URLSearchParams();
 		params.append("section", sectionId);
@@ -127,6 +145,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		if (currentRemark) params.append("remark", currentRemark);
 		if (accessInput) params.append("access_mode", accessInput.value);
 		if (uaInput) params.append("user_agent", uaInput.value.trim());
+		if (forceOnceDirect) params.append("once_direct", "1");
 		fetch('<%= api.url("subscribe_manual") %>', {
 			method: "POST",
 			body: params

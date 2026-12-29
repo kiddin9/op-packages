@@ -428,6 +428,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 				</div>
 			</div>
 
+			<div id="pw-fo-basis" style="display:none;margin:0 0 9px 0;padding:5px 10px;border-radius:7px;border:1px solid var(--pw-sub-border,rgba(128,128,128,0.18));background:var(--pw-sub-surface,rgba(128,128,128,0.04));font-size:11.5px;opacity:0.9;"></div>
 			<div class="pw-fo-grid">
 				<div class="pw-fo-card">
 					<div class="pw-fo-card-label">
@@ -625,6 +626,16 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 			metaParts.push("<%:Last Check%>: " + res.last_check);
 		}
 		meta.textContent = metaParts.join(" · ");
+		const basisEl = document.getElementById("pw-fo-basis");
+		if (basisEl) {
+			if (res.running && res.decision_basis) {
+				basisEl.textContent = "🧭 <%:Decision Basis%>: " + res.decision_basis;
+				basisEl.style.display = "block";
+			} else {
+				basisEl.style.display = "none";
+				basisEl.textContent = "";
+			}
+		}
 
 		if (btnProbe && !btnProbe.disabled) {
 			btnProbe.value = isOptimal ? "<%:Optimize Now%>" : "<%:Check Now%>";
@@ -971,11 +982,14 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 	document.addEventListener("DOMContentLoaded", function() {
 		syncViewModeUI();
 		pollStatus();
-		setInterval(function() {
+		var _pwFoTimer = setInterval(function() {
 			if (document.visibilityState !== "hidden" && isFailoverTabVisible()) {
 				pollStatus();
 			}
 		}, 5000);
+		window.addEventListener("pagehide", function() {
+			if (_pwFoTimer) { clearInterval(_pwFoTimer); _pwFoTimer = null; }
+		});
 		document.addEventListener("click", function(e) {
 			const li = e.target && e.target.closest && e.target.closest(".cbi-tab, .cbi-tab-disabled");
 			if (li) {

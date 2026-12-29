@@ -759,7 +759,8 @@
 		{ cat: '系统维护', title: '核心组件版本与 OpenWrt 软件包在线更新', desc: '查看 KWall / Sing-Box / ChinaDNS-NG 版本并通过 opkg / apk 检查与更新软件包', kw: 'app update pkg opkg apk sing-box chinadns-ng version 组件状态 核心版本 软件包更新 升级', path: '/other?tab=maintain', tab: 'maintain', hl: 'app_version' },
 		{ cat: '连接与诊断', title: '实时连接监控、直连域名嗅探与一键分流固定', desc: '查看当前局域网所有活跃连接、展开完整路由链路、过滤正则并一键改分流', kw: 'live connections sniff direct pin rule regex 实时连接 活跃连接 嗅探 一键分流 正则', path: '/log?type=conns', tab: 'conns', hl: 'pw_conn_filter_inp' },
 		{ cat: '连接与诊断', title: '故障自检、Google 送中检测、受控抓包 (SSHDump / PCAP) 与 NAT 探测', desc: '检测出口 IP 是否被 Google 标记送中、生成 Wireshark SSH 远程抓包命令或导出 2MB 封顶微抓包', kw: 'diagnostics selfcheck google area check cn marked sshdump wireshark pcap tcpdump packet capture leak shield underlay wan censorship nat fullcone 诊断 自检 送中检测 抓包 远程抓包 隐私防漏 宽带封锁 nat类型', path: '/log?type=diag', tab: 'diag', hl: '_log_fieldset' },
-		{ cat: '连接与诊断', title: '运行日志与当前生效 Sing-Box 完整配置检视', desc: '实时查看服务脚本日志、Sing-Box 核心日志与当前运行 JSON 配置', kw: 'service log core log trace session 10m debug running config json 服务日志 核心日志 排障录制 限时debug 运行配置', path: '/log?type=main', tab: 'main', hl: 'pw_log_filter_inp' },
+		{ cat: '连接与诊断', title: '结构化事件账本 (Logbook · 异常断电 / 熔断 / 崩溃恢复)', desc: '零闪存磨损折叠记录配置拒绝、异常断电重启、进程守护自愈与订阅/规则更新故障', kw: 'logbook event ledger crash oom power cut unclean exit emergency bypass 事件账本 异常断电 崩溃恢复 熔断历史 故障记录', path: '/log?type=logbook', tab: 'logbook', hl: '_log_fieldset' },
+		{ cat: '连接与诊断', title: '运行日志与当前生效 Sing-Box 完整配置检视', desc: '实时查看服务脚本日志、Sing-Box 核心日志（默认凭据脱敏）与当前运行 JSON 配置', kw: 'service log core log mask redact credentials trace session 10m debug running config json 服务日志 核心日志 凭据脱敏 排障录制 限时debug 运行配置', path: '/log?type=main', tab: 'main', hl: 'pw_log_filter_inp' },
 		{ cat: '服务端', title: 'KWall 服务端 (回家 VPN / 入站节点部署)', desc: '在公网或家庭有公网 IP 的路由器上一键搭建回家代理服务端', kw: 'server side inbound vpn home 服务端 回家 入站搭建', path: '/server', hl: 'cbi-kwall_server' }
 	];
 
@@ -1468,12 +1469,85 @@
 		}
 	}
 
+	window.pwHasNativeQrDecoder = function () {
+		return typeof window.BarcodeDetector === 'function' && typeof window.createImageBitmap === 'function';
+	};
+
+	window.pwDecodeQrImageFile = function (fileOrBlob, cb) {
+		if (!fileOrBlob || typeof cb !== 'function') return;
+		if (!window.pwHasNativeQrDecoder()) {
+			cb(false, 'UNSUPPORTED');
+			return;
+		}
+		try {
+			var detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+			window.createImageBitmap(fileOrBlob).then(function (bmp) {
+				return detector.detect(bmp).then(function (codes) {
+					try { if (bmp && bmp.close) bmp.close(); } catch (e) {}
+					var vals = [];
+					(codes || []).forEach(function (c) {
+						if (c && c.rawValue && String(c.rawValue).trim()) {
+							var rv = String(c.rawValue).trim();
+							if (/^sub:\/\//i.test(rv)) {
+								try {
+									var b64 = rv.slice(6).replace(/#.*$/, '').replace(/-/g, '+').replace(/_/g, '/');
+									while (b64.length % 4) b64 += '=';
+									var dec = decodeURIComponent(escape(window.atob(b64)));
+									if (/^https?:\/\//i.test(dec)) rv = dec;
+								} catch (e) {}
+							}
+							vals.push(rv);
+						}
+					});
+					if (vals.length > 0) cb(true, vals.join('\n'));
+					else cb(false, 'NOT_FOUND');
+				}, function () {
+					try { if (bmp && bmp.close) bmp.close(); } catch (e) {}
+					cb(false, 'DETECT_ERR');
+				});
+			}).catch(function () {
+				cb(false, 'IMAGE_ERR');
+			});
+		} catch (e) {
+			cb(false, 'UNSUPPORTED');
+		}
+	};
+
 	document.addEventListener('keydown', function (ev) {
+		if (ev.isComposing || ev.keyCode === 229) return;
 		if (!isKwallPageContext()) return;
-		if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'k' || ev.key === 'K')) {
+		if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'k' || ev.key === 'K')) {
 			ev.preventDefault();
 			window.pwOpenSettingsSearch();
 			return;
+		}
+		if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 's' || ev.key === 'S')) {
+			var nqd = document.getElementById('pw_node_quick_drawer_mask');
+			if (nqd && nqd.classList.contains('is-open') && typeof window.pwSaveNodeQuickDrawer === 'function') {
+				ev.preventDefault();
+				window.pwSaveNodeQuickDrawer();
+				return;
+			}
+			var sdr = document.getElementById('pw_shunt_drawer_mask');
+			if (sdr && sdr.classList.contains('is-open') && typeof window.pwSaveDrawerRule === 'function') {
+				ev.preventDefault();
+				window.pwSaveDrawerRule(true);
+				return;
+			}
+			var applyBtn = document.querySelector('.cbi-page-actions .cbi-button-apply:not([disabled]), .cbi-page-actions input[name="cbi.apply"]:not([disabled]), .cbi-page-actions button[name="cbi.apply"]:not([disabled])');
+			if (applyBtn && applyBtn.offsetParent !== null) {
+				ev.preventDefault();
+				applyBtn.click();
+				return;
+			}
+		}
+		if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+			if (!document.querySelector('.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open, #pw_cmd_palette_mask.is-open')) {
+				if (typeof window.dechecked_all_node === 'function' && document.querySelector('#node_list input.nodes_select:checked')) {
+					window.dechecked_all_node();
+					return;
+				}
+			}
 		}
 		if (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
 			var ae = document.activeElement;
@@ -1485,6 +1559,15 @@
 			}
 			if (document.querySelector('.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open')) {
 				return;
+			}
+			var localInputs = document.querySelectorAll('.cbi-tabcontainer:not([style*="none"]) .pw-filter input[type="search"], #pw_conn_filter_inp, #pw_log_filter_inp, #kw_dev_search, #pw_cl_search_inp, #pw_srs_q');
+			for (var li = 0; li < localInputs.length; li++) {
+				if (localInputs[li] && localInputs[li].offsetParent !== null) {
+					ev.preventDefault();
+					localInputs[li].focus();
+					if (localInputs[li].select) localInputs[li].select();
+					return;
+				}
 			}
 			ev.preventDefault();
 			window.pwOpenSettingsSearch();

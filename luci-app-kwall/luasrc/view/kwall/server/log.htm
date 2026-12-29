@@ -49,7 +49,9 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 		});
 	}
 	document.addEventListener('visibilitychange', function() { if (!document.hidden) pwPollServerLog(); });
-	document.addEventListener('DOMContentLoaded', function() { pwPollServerLog(); setInterval(pwPollServerLog, 3000); });
+	var _pwSrvLogTimer = null;
+	document.addEventListener('DOMContentLoaded', function() { pwPollServerLog(); _pwSrvLogTimer = setInterval(pwPollServerLog, 3000); });
+	window.addEventListener('pagehide', function() { if (_pwSrvLogTimer) { clearInterval(_pwSrvLogTimer); _pwSrvLogTimer = null; } });
 	//]]>
 </script>
 <<%=section_tag%> class="cbi-section" id="_log_fieldset">
