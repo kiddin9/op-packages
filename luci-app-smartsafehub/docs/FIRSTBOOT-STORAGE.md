@@ -4,7 +4,7 @@ Approved ROM only. The `79_smartsafehub_storage` hook runs after the recovery/fa
 
 **Safety boundary:** a deliberate Factory installation of this image must be treated as a data-reset operation. Factory and Sysupgrade share ROM content. Therefore the hook also requires a strict model, layout and mount check, and a volume that is not in use, before deleting anything.
 
-**Volume rule (both models from 1.1.0-r5, AX3000Q from 1.1.0-r4):** the hook follows [`mount_root`](https://github.com/openwrt/fstools/blob/master/libfstools/overlay.c), which runs next. Unless `.fs_state` is `2` (ready), `mount_root` deletes everything in the volume except `sysupgrade.tgz`. The hook therefore recreates the volume only if `mount_root` would clear it anyway:
+**Volume rule (AX3000SM from 1.1.0-r5, AX3000Q from 1.1.0-r4, AX3000SE from 1.1.1-r3):** the hook follows [`mount_root`](https://github.com/openwrt/fstools/blob/master/libfstools/overlay.c), which runs next. Unless `.fs_state` is `2` (ready), `mount_root` deletes everything in the volume except `sysupgrade.tgz`. The hook therefore recreates the volume only if `mount_root` would clear it anyway:
 
 | Volume | Result |
 | --- | --- |
@@ -42,7 +42,9 @@ The same hook runs on AX3000Q when its ROM has both `ax3000q-recovery-v1` and `s
 - Data and free LEBs must total 767, the only expanded size that the Installer accepts for OEM restoration. Expect `READY overlay_lebs=767` and `available_lebs` 0 in identity schema 6.
 - When the hook skips, 265/502 LEB remain and the Installer requires the authenticated Sysupgrade step instead.
 
-From 1.1.0-r3, both models also write these messages to the kernel log. After boot, run `dmesg | grep 'firstboot storage'`. `SKIP_ROM`, `SKIP_MOUNTED` and `SKIP_RECORD` mean that the ROM, mount or firmware record check failed.
+AX3000SE (1.1.1-r3) follows the same rules with the same two markers. Its OEM firmware has the same device tree and partitions as AX3000Q. The volume layout is not yet confirmed on a real AX3000SE; any other layout logs `SKIP_LAYOUT` and nothing is changed.
+
+From 1.1.0-r3, all models also write these messages to the kernel log. After boot, run `dmesg | grep 'firstboot storage'`. `SKIP_ROM`, `SKIP_MOUNTED` and `SKIP_RECORD` mean that the ROM, mount or firmware record check failed.
 
 On 2026-12-26 a 1.1.0-r2 Beta Factory installation on AX3000Q did not expand and kept 265 LEB. The reason was not recorded. On the same day 1.1.0-r3 logged `SKIP_NOT_OEM`: the volume held a file system from earlier firmware whose files did not match the AX3000SM directory check. `mount_root` then reported that the overlay was not fully initialized and cleared it, so the original file names are unknown. 1.1.0-r4 then expanded AX3000Q to 767 LEB, both from OEM firmware and after a repeated installation.
 

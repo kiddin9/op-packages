@@ -13,6 +13,7 @@ DEFAULT_FALLBACK_GH_PROXY = "https://gh-proxy.org/"
 DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204"
 DEFAULT_HEALTH_INTERVAL = "3m"
 DEFAULT_FAILBACK_TOLERANCE = 30000
+DEFAULT_DYNAMIC_POOL_TOLERANCE = 80
 DEFAULT_UPDATE_INTERVAL = "1d"
 AI_STICKY_PROBE_URL = "https://chat.openai.com/cdn-cgi/trace"
 
@@ -77,7 +78,7 @@ end
 
 local function canon_ip_rule_token(raw_line)
 	local s = api.trim(tostring(raw_line or ""):gsub("#.*$", ""))
-	if s == "" then return nil, nil end
+	if s == "" or s:lower():find("^geoip[/:]") then return nil, nil end
 	local ip, mask = s:match("^([^/]+)/(%d+)$")
 	if ip and mask then
 		local m = tonumber(mask)
@@ -407,6 +408,65 @@ local function is_strict_child_of_suffix_set(host, suffix_set)
 	return nil
 end
 
+function is_global_unconstrained_shunt_rule(r)
+	if not r or r.enabled == "0" then return false end
+	if tostring(r.invert or "0") == "1" then return false end
+	if #to_array(r.sources) > 0 then return false end
+	if api.trim(tostring(r.port or "")) ~= "" then return false end
+	if #to_array(r.protocol) > 0 then return false end
+	local inb = to_array(r.inbound)
+	if #inb > 0 then
+		local has_tp = false
+		for _, ib in ipairs(inb) do
+			if ib == "tproxy" then has_tp = true; break end
+		end
+		if not has_tp then return false end
+	end
+	local tgt = api.trim(tostring(r.node or "_default"))
+	if tgt == "" then return false end
+	return true
+end
+
+function collect_single_node_shunt_customs()
+	local out = {
+		block_domains = {},
+		block_ips = {},
+		direct_domains = {},
+		direct_ips = {},
+		proxy_domains = {},
+		proxy_ips = {},
+	}
+	local claimed_dom = {}
+	local claimed_ip = {}
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		if not is_global_unconstrained_shunt_rule(r) then return end
+		local tgt = api.trim(tostring(r.node or "_default"))
+		local dom_bucket, ip_bucket
+		if tgt == "_blackhole" then
+			dom_bucket, ip_bucket = out.block_domains, out.block_ips
+		elseif tgt == "_direct" then
+			dom_bucket, ip_bucket = out.direct_domains, out.direct_ips
+		else
+			dom_bucket, ip_bucket = out.proxy_domains, out.proxy_ips
+		end
+		for _, raw in ipairs(to_array(r.domains)) do
+			local tok = canon_domain_rule_token(raw)
+			if tok ~= "" and not tok:find("^rule%-set:") and not tok:find("^rs:") and not claimed_dom[tok] then
+				claimed_dom[tok] = true
+				dom_bucket[#dom_bucket + 1] = tok
+			end
+		end
+		for _, raw in ipairs(to_array(r.ip_cidrs)) do
+			local cidr, key = canon_ip_rule_token(raw)
+			if cidr and key and not claimed_ip[key] then
+				claimed_ip[key] = true
+				ip_bucket[#ip_bucket + 1] = { cidr = cidr, key = key }
+			end
+		end
+	end)
+	return out
+end
+
 function load_custom_rule_lists(is_returnhome)
 	if is_returnhome == nil then
 		is_returnhome = api.is_returnhome_mode()
@@ -452,19 +512,64 @@ function load_custom_rule_lists(is_returnhome)
 		return list, seen
 	end
 
-	-- 1) User Block (highest priority)
+	-- 1) User Block (highest priority; in Single-Node mode also aggregate custom domains/ip_cidrs from all global simple_shunt_rule sections)
+	local g_nid = api.uci_get_c("@global[0]", "node") or ""
+	local g_is_shunt = (g_nid ~= "" and api.uci_get_c(g_nid, "protocol") == "_shunt")
+	local all_shunt_custom = collect_single_node_shunt_customs()
+	local sn_custom = (not g_is_shunt) and all_shunt_custom or nil
+	local shunt_blk_dom_seen, shunt_blk_sfx, shunt_blk_ip_seen = {}, {}, {}
+	local shunt_prx_dom_seen, shunt_prx_ip_seen = {}, {}
+	if g_is_shunt and all_shunt_custom then
+		for _, tok in ipairs(all_shunt_custom.block_domains or {}) do
+			shunt_blk_dom_seen[tok] = true
+			local h, is_full = extract_plain_host_from_tok(tok)
+			if h and not is_full then shunt_blk_sfx[h] = true end
+		end
+		for _, it in ipairs(all_shunt_custom.block_ips or {}) do shunt_blk_ip_seen[it.key] = true end
+		for _, tok in ipairs(all_shunt_custom.proxy_domains or {}) do shunt_prx_dom_seen[tok] = true end
+		for _, it in ipairs(all_shunt_custom.proxy_ips or {}) do shunt_prx_ip_seen[it.key] = true end
+	end
+	local function append_dom_tokens(src, list, seen, suffix_set)
+		if not src then return end
+		for _, tok in ipairs(src) do
+			if tok ~= "" and not seen[tok] then
+				seen[tok] = true
+				list[#list + 1] = tok
+				if suffix_set then
+					local h, is_full = extract_plain_host_from_tok(tok)
+					if h and not is_full then suffix_set[h] = true end
+				end
+			end
+		end
+	end
+	local function append_ip_tokens(src, list, seen)
+		if not src then return end
+		for _, item in ipairs(src) do
+			if not seen[item.key] then
+				seen[item.key] = true
+				list[#list + 1] = item.cidr
+			end
+		end
+	end
+
 	local block_doms, block_dom_seen, block_sfx = read_user_dom_list("block_host")
+	append_dom_tokens(sn_custom and sn_custom.block_domains, block_doms, block_dom_seen, block_sfx)
 	local block_ips, block_ip_seen = read_user_ip_list("block_ip")
+	append_ip_tokens(sn_custom and sn_custom.block_ips, block_ips, block_ip_seen)
 
 	local function is_dom_blocked(tok, h)
 		return block_dom_seen[tok] or (h and (block_sfx[h] or is_strict_child_of_suffix_set(h, block_sfx) ~= nil)) or false
 	end
 
 	-- 2) User Direct & User Proxy raw read
-	local raw_u_direct_doms = read_user_dom_list("direct_host")
-	local raw_u_direct_ips = read_user_ip_list("direct_ip")
+	local raw_u_direct_doms, raw_u_direct_seen = read_user_dom_list("direct_host")
+	append_dom_tokens(sn_custom and sn_custom.direct_domains, raw_u_direct_doms, raw_u_direct_seen, nil)
+	local raw_u_direct_ips, raw_u_direct_ip_seen = read_user_ip_list("direct_ip")
+	append_ip_tokens(sn_custom and sn_custom.direct_ips, raw_u_direct_ips, raw_u_direct_ip_seen)
 	local raw_u_proxy_doms, raw_u_proxy_seen = read_user_dom_list("proxy_host")
+	append_dom_tokens(sn_custom and sn_custom.proxy_domains, raw_u_proxy_doms, raw_u_proxy_seen, nil)
 	local raw_u_proxy_ips, raw_u_proxy_ip_seen = read_user_ip_list("proxy_ip")
+	append_ip_tokens(sn_custom and sn_custom.proxy_ips, raw_u_proxy_ips, raw_u_proxy_ip_seen)
 
 	local direct_doms, direct_dom_seen, direct_sfx = {}, {}, {}
 	local user_direct_dom_seen = {}
@@ -489,12 +594,15 @@ function load_custom_rule_lists(is_returnhome)
 		end
 	end
 
-	-- 3) Built-in Direct Baseline (active outside Return-Home mode; yields to explicit User Proxy / User Block)
+	-- 3) Built-in Direct Baseline (active outside Return-Home mode; yields to explicit User Proxy / User Block in both Single-Node & Simple Shunt)
 	if not is_returnhome then
 		for _, tok in ipairs(builtin_dh) do
 			local h, is_full = extract_plain_host_from_tok(tok)
 			local overridden_by_uproxy = raw_u_proxy_seen[tok] or (h and raw_u_proxy_seen["full:" .. h])
-			if not is_dom_blocked(tok, h) and not direct_dom_seen[tok] and not overridden_by_uproxy then
+				or shunt_prx_dom_seen[tok] or (h and shunt_prx_dom_seen["full:" .. h])
+			local overridden_by_ublk = is_dom_blocked(tok, h) or shunt_blk_dom_seen[tok]
+				or (h and (shunt_blk_sfx[h] or is_strict_child_of_suffix_set(h, shunt_blk_sfx) ~= nil))
+			if not overridden_by_ublk and not direct_dom_seen[tok] and not overridden_by_uproxy then
 				direct_dom_seen[tok] = true
 				direct_doms[#direct_doms + 1] = tok
 				if h and not is_full then direct_sfx[h] = true end
@@ -502,14 +610,14 @@ function load_custom_rule_lists(is_returnhome)
 		end
 		for _, cidr in ipairs(builtin_di) do
 			local _, key = canon_ip_rule_token(cidr)
-			if key and not block_ip_seen[key] and not direct_ip_seen[key] and not raw_u_proxy_ip_seen[key] then
+			if key and not block_ip_seen[key] and not shunt_blk_ip_seen[key] and not direct_ip_seen[key] and not raw_u_proxy_ip_seen[key] and not shunt_prx_ip_seen[key] then
 				direct_ip_seen[key] = true
 				direct_ips[#direct_ips + 1] = cidr
 			end
 		end
 	end
 
-	-- 4) User Proxy (pre-shunt; promotes strict child subdomains above Direct)
+	-- 4) User Proxy (pre-shunt; promotes strict child subdomains above Direct across both Single-Node & Simple Shunt)
 	local promoted_proxy_doms, promoted_seen = {}, {}
 	local user_proxy_doms, user_proxy_seen = {}, {}
 	for _, tok in ipairs(raw_u_proxy_doms) do
@@ -521,6 +629,31 @@ function load_custom_rule_lists(is_returnhome)
 			else
 				user_proxy_seen[tok] = true
 				user_proxy_doms[#user_proxy_doms + 1] = tok
+			end
+		end
+	end
+	if g_is_shunt then
+		local pin_dir = api.uci_get_c("spl_pin_direct")
+		local pin_prx = api.uci_get_c("spl_pin_proxy")
+		if pin_prx and pin_prx.enabled ~= "0" and (not pin_prx.node or pin_prx.node == "_default") then
+			local pin_dir_sfx = {}
+			for k in pairs(direct_sfx) do pin_dir_sfx[k] = true end
+			if pin_dir and pin_dir.enabled ~= "0" then
+				for _, raw in ipairs(to_array(pin_dir.domains)) do
+					local dtok = canon_domain_rule_token(raw)
+					local dh, is_dfull = extract_plain_host_from_tok(dtok)
+					if dh and not is_dfull then pin_dir_sfx[dh] = true end
+				end
+			end
+			for _, raw in ipairs(to_array(pin_prx.domains)) do
+				local ptok = canon_domain_rule_token(raw)
+				local ph = extract_plain_host_from_tok(ptok)
+				if ptok ~= "" and ph and not promoted_seen[ptok] and not shunt_blk_dom_seen[ptok]
+					and not (shunt_blk_sfx[ph] or is_strict_child_of_suffix_set(ph, shunt_blk_sfx) ~= nil)
+					and is_strict_child_of_suffix_set(ph, pin_dir_sfx) then
+					promoted_seen[ptok] = true
+					promoted_proxy_doms[#promoted_proxy_doms + 1] = ptok
+				end
 			end
 		end
 	end
@@ -615,6 +748,18 @@ function inspect_custom_rule_lists_ui()
 		return seen, cnt
 	end
 
+	local g_nid = api.uci_get_c("@global[0]", "node") or ""
+	local g_is_shunt = (g_nid ~= "" and api.uci_get_c(g_nid, "protocol") == "_shunt")
+	local sn_custom = (not g_is_shunt) and collect_single_node_shunt_customs() or nil
+	local sn_map = sn_custom and {
+		block_host  = sn_custom.block_domains,
+		block_ip    = sn_custom.block_ips,
+		direct_host = sn_custom.direct_domains,
+		direct_ip   = sn_custom.direct_ips,
+		proxy_host  = sn_custom.proxy_domains,
+		proxy_ip    = sn_custom.proxy_ips,
+	} or nil
+
 	for _, f in ipairs(files) do
 		local useen, ucnt = canonical_user_set(f.name, f.is_ip)
 		if f.name == "domains_excluded" then
@@ -630,6 +775,15 @@ function inspect_custom_rule_lists_ui()
 			counts[f.name] = ucnt
 			seen_by_file[f.name] = useen
 		else
+			if sn_map and sn_map[f.name] then
+				for _, item in ipairs(sn_map[f.name]) do
+					local k = f.is_ip and item.key or item
+					if k and k ~= "" and not useen[k] then
+						useen[k] = true
+						ucnt = ucnt + 1
+					end
+				end
+			end
 			local blist = get_builtin_rule_list_and_set(f.name, f.is_ip)
 			counts[f.name] = ucnt
 			user_total = user_total + ucnt
@@ -761,6 +915,19 @@ function collect_fakeip_filter_domains(skip_direct_host)
 				elseif api.datatypes.hostname(s) then
 					add_s(s)
 				end
+			end
+		end
+	end
+
+	local pin_dir_sec = api.uci_get_c("spl_pin_direct")
+	if pin_dir_sec and pin_dir_sec.enabled ~= "0" then
+		for _, raw in ipairs(to_array(pin_dir_sec.domains)) do
+			local tok = canon_domain_rule_token(raw)
+			if tok ~= "" and not tok:find("^geosite:") then
+				if tok:find("^regexp:") then add_r(tok:sub(8))
+				elseif tok:find("^full:") then add_e(tok:sub(6))
+				elseif tok:find("^keyword:") then add_k(tok:sub(9))
+				elseif api.datatypes.hostname(tok) then add_s(tok) end
 			end
 		end
 	end
@@ -1493,7 +1660,7 @@ function check_kernel_bypass_safety(shunt_node)
 	if mode == "1" or mode == "force" then
 		return true, "forced"
 	end
-	local inner_fakedns = (shunt_node.fakedns == "1")
+	local inner_fakedns = api.is_fakedns_enabled(shunt_node)
 	local conflict_rule = nil
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if conflict_rule or r.enabled == "0" then return end
@@ -1507,7 +1674,7 @@ function check_kernel_bypass_safety(shunt_node)
 			end
 		end
 		if r.sources and ((type(r.sources) == "table" and #r.sources > 0) or tostring(r.sources):match("%S")) then
-			if not (inner_fakedns and r.fakedns == "1") then
+			if not inner_fakedns then
 				conflict_rule = "source_rule:" .. (r.remarks or r[".name"])
 				return false
 			end
@@ -1559,9 +1726,16 @@ local function rules_match_only_builtin(preset_list)
 			end
 		end
 	end
+	local function is_user_top_overlay_id(rid)
+		return rid == "spl_pin_block" or rid == "spl_pin_direct" or rid == "spl_pin_proxy"
+			or (rid and (rid:find("^spl_dev_") ~= nil or rid:find("^spl_dd_") ~= nil)) or false
+	end
 	local count = 0
 	local all_builtin = true
 	api.uci:foreach(api.c_config, "simple_shunt_rule", function(r)
+		if is_user_top_overlay_id(r[".name"]) then
+			return
+		end
 		count = count + 1
 		local p = allowed_ids[r[".name"]] or allowed_rmks[r.remarks or ""]
 		if not p then
@@ -1577,7 +1751,7 @@ local function rules_match_only_builtin(preset_list)
 			or (r.protocol or "") ~= (p.protocol or "")
 			or (r.network and r.network ~= "" and r.network ~= "tcp,udp")
 			or (r.inbound and r.inbound ~= "")
-			or r.warp_exit == "1" or r.fakedns == "1"
+			or r.warp_exit == "1"
 			or r.proxy_tag or r.fallback_nodes or r.rule_set_urls or r.sources or r.port or r.invert == "1" then
 			all_builtin = false
 			return false
@@ -1588,7 +1762,9 @@ end
 
 function write_preset_rule(uci, cfg, uid, p)
 	uci:section(cfg, "simple_shunt_rule", uid)
-	uci:set(cfg, uid, "enabled", p.enabled or "1")
+	if p.enabled and p.enabled ~= "1" then
+		uci:set(cfg, uid, "enabled", p.enabled)
+	end
 	uci:set(cfg, uid, "remarks", p.remarks)
 	if p.rule_sets and #p.rule_sets > 0 then
 		uci:set_list(cfg, uid, "rule_sets", p.rule_sets)
@@ -1619,14 +1795,32 @@ function sync_presets_for_scenario(target_mode, force_replace)
 		end
 	end
 	local rm_ids = {}
+	local kept_top_ids = {}
 	uci:foreach(cfg, "simple_shunt_rule", function(r)
-		rm_ids[#rm_ids + 1] = r[".name"]
+		local rid = r[".name"] or ""
+		if rid == "spl_pin_block" or rid == "spl_pin_direct" or rid == "spl_pin_proxy"
+			or rid:find("^spl_dev_") or rid:find("^spl_dd_") then
+			kept_top_ids[#kept_top_ids + 1] = rid
+		else
+			rm_ids[#rm_ids + 1] = rid
+		end
 	end)
 	for _, rid in ipairs(rm_ids) do
 		uci:delete(cfg, rid)
 	end
 	for _, p in ipairs(dst_presets) do
 		write_preset_rule(uci, cfg, p.id, p)
+	end
+	if #kept_top_ids > 0 then
+		local base_idx = nil
+		uci:foreach(cfg, "simple_shunt_rule", function(r)
+			local ri = tonumber(r[".index"])
+			if ri and (not base_idx or ri < base_idx) then base_idx = ri end
+		end)
+		base_idx = base_idx or 0
+		for idx, tid in ipairs(kept_top_ids) do
+			pcall(function() uci:reorder(cfg, tid, base_idx + idx - 1) end)
+		end
 	end
 	return true
 end
@@ -2400,7 +2594,7 @@ function build_singbox_simple(ctx)
 	local gen_outbound_get_tag = ctx.gen_outbound_get_tag
 	local singbox_settings = ctx.singbox_settings or {}
 
-	local inner_fakedns = node.fakedns == "1"
+	local inner_fakedns = api.is_fakedns_enabled(node)
 	local base = api.trim(node.ruleset_url_base or DEFAULT_RULESET_BASE)
 	if base == "" or base == "local" or base == "auto" then base = OFFICIAL_RULESET_BASE end
 	local update_interval = api.trim(node.ruleset_update_interval or DEFAULT_UPDATE_INTERVAL)
@@ -2416,11 +2610,10 @@ function build_singbox_simple(ctx)
 	local idle_sec = math.max(1800, interval_sec * 2)
 	local idle_timeout = api.format_go_time(tostring(idle_sec) .. "s", "30m")
 
-	local tolerance = tonumber(node.failback_tolerance)
-	if not tolerance or tolerance < 1 or tolerance > 30000 then
-		tolerance = DEFAULT_FAILBACK_TOLERANCE
-	end
-	tolerance = math.floor(tolerance)
+	local raw_tol = tonumber(node.failback_tolerance)
+	local has_custom_tol = (raw_tol ~= nil and raw_tol >= 1 and raw_tol <= 30000)
+	local tolerance = has_custom_tol and math.floor(raw_tol) or DEFAULT_FAILBACK_TOLERANCE
+	local dyn_tolerance = (has_custom_tol and tolerance < DEFAULT_FAILBACK_TOLERANCE) and tolerance or DEFAULT_DYNAMIC_POOL_TOLERANCE
 
 	local member_tag_cache = {}
 	local group_tag_cache = {}
@@ -2575,7 +2768,7 @@ function build_singbox_simple(ctx)
 				outbounds = dyn_tags,
 				url = health_url,
 				interval = health_interval,
-				tolerance = math.max(tolerance, 80),
+				tolerance = dyn_tolerance,
 				idle_timeout = idle_timeout,
 				interrupt_exist_connections = false,
 			})
@@ -2731,7 +2924,7 @@ function build_singbox_simple(ctx)
 		default_outbound_tag = "kwl-spl-def"
 		track_proxy_tag(default_outbound_tag)
 	end
-	local default_fakedns = (inner_fakedns and node.default_fakedns == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block")
+	local default_fakedns = (inner_fakedns and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block")
 
 	-- Rule-set deduplication & registration
 	local remote_rs_tags = {}
@@ -3285,7 +3478,7 @@ function build_singbox_simple(ctx)
 
 		-- Register ordered DNS rules for domain/geosite conditions (guard device/inbound/network/port-scoped rules against polluting global DNS)
 		if not inbound_tags and not protocols and not network and not port_list and not port_ranges and not (has_source and (out_tag == "direct" or out_tag == "block")) then
-			local row_fakedns = (not has_source and inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "block") or nil
+			local row_fakedns = (not has_source and inner_fakedns and out_tag ~= "direct" and out_tag ~= "block") or nil
 			local shunt_tag_base = "spl_dns_" .. row_idx
 
 			if is_invert then
@@ -3607,6 +3800,573 @@ function build_singbox_simple(ctx)
 end
 
 
+-- Migrate user-added lines from legacy /etc/kwall/rules/{block,direct,proxy}_{host,ip} into Simple Shunt top-priority rules
+function migrate_custom_lists_to_simple_shunt(custom_uci)
+	ensure_user_rule_files_migrated(false)
+	local uci = custom_uci or api.uci
+	local cfg = api.c_config
+	local udir = string.format("/etc/%s/rules", cfg)
+
+	local specs = {
+		{ rid = "spl_pin_block",  rmk = "固定屏蔽", node = "_blackhole", dom_fn = "block_host",  ip_fn = "block_ip"  },
+		{ rid = "spl_pin_direct", rmk = "固定直连", node = "_direct",    dom_fn = "direct_host", ip_fn = "direct_ip" },
+		{ rid = "spl_pin_proxy",  rmk = "固定代理", node = "_default",   dom_fn = "proxy_host",  ip_fn = "proxy_ip"  },
+	}
+
+	local function read_clean_tokens(fn, is_ip)
+		local out = {}
+		local fp = udir .. "/" .. fn
+		if not api.fs.access(fp) then return out, fp end
+		local raw = strip_builtin_custom_rule_lines(fn, api.fs.readfile(fp) or "")
+		for line in tostring(raw):gmatch("[^\r\n]+") do
+			if is_ip then
+				local cidr = canon_ip_rule_token(line)
+				if cidr and cidr ~= "" then out[#out + 1] = cidr end
+			else
+				local tok = canon_domain_rule_token(line)
+				if tok and tok ~= "" then out[#out + 1] = tok end
+			end
+		end
+		return out, fp
+	end
+
+	local any_uci_changed = false
+	local files_to_clear = {}
+	local created_top_rids = {}
+
+	for _, sp in ipairs(specs) do
+		local doms, dom_fp = read_clean_tokens(sp.dom_fn, false)
+		local ips, ip_fp = read_clean_tokens(sp.ip_fn, true)
+		if #doms > 0 or #ips > 0 then
+			local existed = (uci:get_all(cfg, sp.rid) ~= nil)
+			if not existed then
+				uci:section(cfg, "simple_shunt_rule", sp.rid)
+				uci:set(cfg, sp.rid, "enabled", "1")
+				uci:set(cfg, sp.rid, "remarks", sp.rmk)
+				uci:set(cfg, sp.rid, "node", sp.node)
+				created_top_rids[#created_top_rids + 1] = sp.rid
+				any_uci_changed = true
+			end
+			if #doms > 0 then
+				local cur = to_array(uci:get(cfg, sp.rid, "domains"))
+				local seen = {}
+				for _, v in ipairs(cur) do seen[api.trim(tostring(v)):lower()] = true end
+				local added = false
+				for _, d in ipairs(doms) do
+					local k = d:lower()
+					if not seen[k] then
+						seen[k] = true
+						cur[#cur + 1] = d
+						added = true
+					end
+				end
+				if added then
+					uci:set_list(cfg, sp.rid, "domains", cur)
+					any_uci_changed = true
+				end
+				files_to_clear[#files_to_clear + 1] = dom_fp
+			end
+			if #ips > 0 then
+				local cur = to_array(uci:get(cfg, sp.rid, "ip_cidrs"))
+				local seen = {}
+				for _, v in ipairs(cur) do seen[api.trim(tostring(v)):lower()] = true end
+				local added = false
+				for _, ip in ipairs(ips) do
+					local k = ip:lower()
+					if not seen[k] then
+						seen[k] = true
+						cur[#cur + 1] = ip
+						added = true
+					end
+				end
+				if added then
+					uci:set_list(cfg, sp.rid, "ip_cidrs", cur)
+					any_uci_changed = true
+				end
+				files_to_clear[#files_to_clear + 1] = ip_fp
+			end
+		end
+	end
+
+	if any_uci_changed then
+		api.uci_save(uci, cfg, true, false)
+		if #created_top_rids > 0 then
+			local anchor = 0
+			uci:foreach(cfg, "simple_shunt_rule", function(r)
+				local rid = r[".name"] or ""
+				if rid:find("^spl_dev_") or rid:find("^spl_dd_") then
+					anchor = (tonumber(r[".index"]) or anchor) + 1
+				end
+			end)
+			for idx = #created_top_rids, 1, -1 do
+				pcall(api.sh_uci_reorder, cfg, created_top_rids[idx], anchor, true)
+			end
+			pcall(function() uci:load(cfg) end)
+		end
+	end
+
+	for _, fp in ipairs(files_to_clear) do
+		api.fs.writefile(fp, "")
+	end
+	return any_uci_changed
+end
+
+PIN_LIST_SPECS = {
+	{ key = "block",  rid = "spl_pin_block",  default_rmk = "Pinned Block",  node = "_blackhole", global_flag = "use_block_list"  },
+	{ key = "direct", rid = "spl_pin_direct", default_rmk = "Pinned Direct", node = "_direct",    global_flag = "use_direct_list" },
+	{ key = "proxy",  rid = "spl_pin_proxy",  default_rmk = "Pinned Proxy",  node = "_default",   global_flag = "use_proxy_list"  },
+}
+
+local KNOWN_DOM_PREFIXES = {
+	["full"] = true,
+	["domain"] = true,
+	["keyword"] = true,
+	["regexp"] = true,
+	["geosite"] = true,
+}
+
+function parse_mixed_pin_list_text(raw_text)
+	local i18n = require "luci.i18n"
+	local domains, dom_seen = {}, {}
+	local ip_cidrs, ip_seen = {}, {}
+	local normalized_lines = {}
+	local invalid = {}
+
+	local function process_one_token(raw_tok, line_no)
+		local t = api.trim(tostring(raw_tok or ""))
+		if t == "" or t:sub(1, 1) == "#" or t:sub(1, 1) == ";" or t:sub(1, 2) == "//" then
+			return
+		end
+		-- 1) Preserve regexp:... verbatim after prefix
+		if t:lower():find("^regexp:") then
+			local pat = api.trim(t:sub(8))
+			if pat == "" then
+				invalid[#invalid + 1] = { line = line_no, token = raw_tok, reason = i18n.translate("Empty regexp pattern") }
+				return
+			end
+			local entry = "regexp:" .. pat
+			local k = entry:lower()
+			if not dom_seen[k] then
+				dom_seen[k] = true
+				domains[#domains + 1] = entry
+				normalized_lines[#normalized_lines + 1] = entry
+			end
+			return
+		end
+
+		-- 2) Strip URL scheme, userinfo, path/query/fragment if user pasted a full URL
+		if t:find("://", 1, true) then
+			t = t:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", ""):gsub("^[^@]+@", "")
+			t = api.trim(t)
+		end
+
+		-- 3) Reject geoip:... in custom lists with a clear pointer to built-in rule-sets
+		if t:lower():find("^geoip[/:]") then
+			invalid[#invalid + 1] = {
+				line = line_no,
+				token = raw_tok,
+				reason = i18n.translate("GeoIP sets belong in Built-in Rule-Sets (.srs) below"),
+			}
+			return
+		end
+
+		-- 4) Handle bracketed IPv6 ([2001:db8::1] or [2001:db8::1]:443 or [2001:db8::]/32)
+		if t:sub(1, 1) == "[" then
+			local inner, rest = t:match("^%[([^%]]+)%](.*)$")
+			if inner then
+				rest = api.trim(rest or "")
+				if rest == "" or rest:match("^:%d+$") then
+					t = inner
+				elseif rest:match("^/%d+$") then
+					t = inner .. rest
+				end
+			end
+		end
+
+		-- 5) Normalize geosite/foo -> geosite:foo
+		if t:lower():find("^geosite/") then
+			t = "geosite:" .. t:sub(9)
+		end
+
+		-- 6) Strip accidental :port on non-prefixed IPv4/hostnames (e.g. 1.2.3.4:8080 or example.com:443)
+		local pfx_cand, after_colon = t:match("^([%w_%-%.]+):(.+)$")
+		if pfx_cand and after_colon and not t:find(":", #pfx_cand + 2, true) then
+			if not KNOWN_DOM_PREFIXES[pfx_cand:lower()] and after_colon:match("^%d+$") then
+				t = pfx_cand
+			elseif pfx_cand:lower() == "full" or pfx_cand:lower() == "domain" then
+				after_colon = after_colon:gsub("[/%?#].*$", ""):gsub(":%d+$", "")
+				t = pfx_cand:lower() .. ":" .. after_colon
+			end
+		end
+
+		-- 7) Check IPv4 / IPv6 / CIDR first
+		local cidr, ip_key = canon_ip_rule_token(t)
+		if cidr and ip_key then
+			if not ip_seen[ip_key] then
+				ip_seen[ip_key] = true
+				ip_cidrs[#ip_cidrs + 1] = cidr
+				normalized_lines[#normalized_lines + 1] = cidr
+			end
+			return
+		end
+		-- Catch malformed IP/CIDR (e.g. 1.2.3.4/99 or 999.1.1.1) before domain parser
+		if t:match("^%d+%.%d+%.%d+%.%d+") or (t:find(":", 1, true) and not pfx_cand) or t:find("/", 1, true) then
+			invalid[#invalid + 1] = {
+				line = line_no,
+				token = raw_tok,
+				reason = i18n.translate("Invalid IP address or CIDR mask"),
+			}
+			return
+		end
+
+		-- 8) Domain / rule token validation
+		local pfx, body = t:match("^([%a]+):(.+)$")
+		if pfx then
+			pfx = pfx:lower()
+			body = api.trim(body)
+			if not KNOWN_DOM_PREFIXES[pfx] then
+				invalid[#invalid + 1] = {
+					line = line_no,
+					token = raw_tok,
+					reason = i18n.translate("Unsupported prefix (use full:, domain:, keyword:, regexp:, or geosite:)"),
+				}
+				return
+			end
+			if pfx == "keyword" then
+				local kw = body:lower()
+				if kw == "" or kw:find("%s") then
+					invalid[#invalid + 1] = { line = line_no, token = raw_tok, reason = i18n.translate("Invalid keyword token") }
+					return
+				end
+				local entry = "keyword:" .. kw
+				if not dom_seen[entry] then
+					dom_seen[entry] = true
+					domains[#domains + 1] = entry
+					normalized_lines[#normalized_lines + 1] = entry
+				end
+				return
+			elseif pfx == "geosite" then
+				local gs = body:lower()
+				if not gs:match("^[%w_%-!@%.]+$") then
+					invalid[#invalid + 1] = { line = line_no, token = raw_tok, reason = i18n.translate("Invalid geosite tag name") }
+					return
+				end
+				local entry = "geosite:" .. gs
+				if not dom_seen[entry] then
+					dom_seen[entry] = true
+					domains[#domains + 1] = entry
+					normalized_lines[#normalized_lines + 1] = entry
+				end
+				return
+			else
+				-- full: or domain:
+				local host = body:lower():gsub("[/%?#].*$", ""):gsub(":%d+$", ""):gsub("^%*%.", ""):gsub("^%.+", ""):gsub("%.+$", "")
+				if host == "" or not datatypes.hostname(host) or (pfx == "domain" and not host:find(".", 1, true)) then
+					invalid[#invalid + 1] = { line = line_no, token = raw_tok, reason = i18n.translate("Invalid domain name") }
+					return
+				end
+				local entry = (pfx == "full") and ("full:" .. host) or host
+				if not dom_seen[entry] then
+					dom_seen[entry] = true
+					domains[#domains + 1] = entry
+					normalized_lines[#normalized_lines + 1] = entry
+				end
+				return
+			end
+		end
+
+		-- Bare domain / wildcard domain (*.example.com or .example.com or example.com)
+		local bare = t:lower():gsub("^%*%.", ""):gsub("^%.+", ""):gsub("%.+$", ""):gsub("[/%?#].*$", "")
+		if bare == "localhost" then
+			local entry = "full:localhost"
+			if not dom_seen[entry] then
+				dom_seen[entry] = true
+				domains[#domains + 1] = entry
+				normalized_lines[#normalized_lines + 1] = entry
+			end
+			return
+		end
+		if bare == "" or not datatypes.hostname(bare) then
+			invalid[#invalid + 1] = { line = line_no, token = raw_tok, reason = i18n.translate("Invalid domain or IP format") }
+			return
+		end
+		if not bare:find(".", 1, true) then
+			invalid[#invalid + 1] = {
+				line = line_no,
+				token = raw_tok,
+				reason = i18n.translate("Missing domain TLD (use keyword: for keyword match or full: for single LAN hostname)"),
+			}
+			return
+		end
+		if not dom_seen[bare] then
+			dom_seen[bare] = true
+			domains[#domains + 1] = bare
+			normalized_lines[#normalized_lines + 1] = bare
+		end
+	end
+
+	local line_no = 0
+	for raw_line in tostring(raw_text or ""):gsub("\r\n", "\n"):gmatch("[^\n]+") do
+		line_no = line_no + 1
+		local clean_line = raw_line:gsub("%s+#.*$", ""):gsub("^%s*#.*$", ""):gsub("%s+//.*$", ""):gsub("^%s*//.*$", "")
+		clean_line = api.trim(clean_line)
+		if clean_line ~= "" and clean_line:sub(1, 1) ~= ";" then
+			if clean_line:lower():find("^regexp:") then
+				process_one_token(clean_line, line_no)
+			else
+				for tok in clean_line:gmatch("[^,%s;]+") do
+					process_one_token(tok, line_no)
+				end
+			end
+		end
+	end
+
+	return {
+		domains = domains,
+		ip_cidrs = ip_cidrs,
+		normalized_text = table.concat(normalized_lines, "\n"),
+		invalid = invalid,
+	}
+end
+
+function inspect_pin_lists_editor(custom_uci)
+	local uci = custom_uci or api.uci
+	local cfg = api.c_config
+	local lists = {}
+	local pin_ids = { spl_pin_block = "block", spl_pin_direct = "direct", spl_pin_proxy = "proxy" }
+	local pin_claimed_dom = {}
+	local pin_claimed_ip = {}
+
+	for _, sp in ipairs(PIN_LIST_SPECS) do
+		local sec = uci:get_all(cfg, sp.rid)
+		local doms, ips, lines = {}, {}, {}
+		local enabled = true
+		if sec and sec[".type"] == "simple_shunt_rule" then
+			enabled = (tostring(sec.enabled or "1") ~= "0")
+			for _, d in ipairs(to_array(sec.domains)) do
+				local dt = api.trim(tostring(d or ""))
+				if dt ~= "" then
+					doms[#doms + 1] = dt
+					lines[#lines + 1] = dt
+					if enabled then pin_claimed_dom[canon_domain_rule_token(dt)] = true end
+				end
+			end
+			for _, ip in ipairs(to_array(sec.ip_cidrs)) do
+				local it = api.trim(tostring(ip or ""))
+				if it ~= "" then
+					ips[#ips + 1] = it
+					lines[#lines + 1] = it
+					local _, ik = canon_ip_rule_token(it)
+					if enabled and ik then pin_claimed_ip[ik] = true end
+				end
+			end
+		end
+		lists[sp.key] = {
+			rid = sp.rid,
+			exists = (sec ~= nil),
+			enabled = enabled,
+			domains = doms,
+			ip_cidrs = ips,
+			dom_count = #doms,
+			ip_count = #ips,
+			total = #doms + #ips,
+			text = table.concat(lines, "\n"),
+			inherited = {},
+			inherited_count = 0,
+		}
+	end
+
+	-- Collect custom domains/IPs from OTHER unconstrained global shunt rules so Single-Node users see 100% of active custom entries
+	uci:foreach(cfg, "simple_shunt_rule", function(r)
+		local rid = r[".name"] or ""
+		if pin_ids[rid] or not is_global_unconstrained_shunt_rule(r) then return end
+		local tgt = api.trim(tostring(r.node or "_default"))
+		local bkey = (tgt == "_blackhole" and "block") or (tgt == "_direct" and "direct") or "proxy"
+		local bucket = lists[bkey]
+		local rmk = r.remarks or rid
+		for _, raw in ipairs(to_array(r.domains)) do
+			local tok = canon_domain_rule_token(raw)
+			if tok ~= "" and not tok:find("^rule%-set:") and not tok:find("^rs:") and not pin_claimed_dom[tok] then
+				pin_claimed_dom[tok] = true
+				bucket.inherited[#bucket.inherited + 1] = { value = tok, rule = rmk, rid = rid }
+			end
+		end
+		for _, raw in ipairs(to_array(r.ip_cidrs)) do
+			local cidr, ik = canon_ip_rule_token(raw)
+			if cidr and ik and not pin_claimed_ip[ik] then
+				pin_claimed_ip[ik] = true
+				bucket.inherited[#bucket.inherited + 1] = { value = cidr, rule = rmk, rid = rid }
+			end
+		end
+		bucket.inherited_count = #bucket.inherited
+	end)
+
+	return {
+		block = lists.block,
+		direct = lists.direct,
+		proxy = lists.proxy,
+		total_pin = lists.block.total + lists.direct.total + lists.proxy.total,
+		total_with_inherited = lists.block.total + lists.direct.total + lists.proxy.total
+			+ lists.block.inherited_count + lists.direct.inherited_count + lists.proxy.inherited_count,
+	}
+end
+
+function apply_pin_lists_to_uci(custom_uci, payload)
+	local i18n = require "luci.i18n"
+	local uci = custom_uci or api.uci
+	local cfg = api.c_config
+	payload = type(payload) == "table" and payload or {}
+
+	local parsed_by_key = {}
+	local all_invalid = {}
+	for _, sp in ipairs(PIN_LIST_SPECS) do
+		local raw_txt = payload[sp.key .. "_text"]
+		if raw_txt == nil and type(payload[sp.key]) == "table" then
+			raw_txt = payload[sp.key].text
+		end
+		local p = parse_mixed_pin_list_text(raw_txt or "")
+		parsed_by_key[sp.key] = p
+		for _, inv in ipairs(p.invalid) do
+			all_invalid[#all_invalid + 1] = {
+				box = sp.key,
+				line = inv.line,
+				token = inv.token,
+				reason = inv.reason,
+			}
+		end
+	end
+
+	if #all_invalid > 0 and not payload.allow_skip_invalid then
+		local first = all_invalid[1]
+		local box_lbl = (first.box == "block" and i18n.translate("Block List"))
+			or (first.box == "direct" and i18n.translate("Direct List"))
+			or i18n.translate("Proxy List")
+		return false, {
+			invalid = all_invalid,
+			message = string.format("%s [%s]: %s", box_lbl, tostring(first.token), tostring(first.reason)),
+		}
+	end
+
+	-- Cross-list deduplication in strict precedence order: block > direct > proxy
+	local global_dom_seen = {}
+	local global_ip_seen = {}
+	local cross_deduped = {}
+	for _, sp in ipairs(PIN_LIST_SPECS) do
+		local p = parsed_by_key[sp.key]
+		local en_val = payload[sp.key .. "_enabled"]
+		local is_en = (en_val == nil) or (tostring(en_val) ~= "0" and en_val ~= false)
+		local kept_doms = {}
+		for _, d in ipairs(p.domains) do
+			local dk = d:lower()
+			if global_dom_seen[dk] then
+				cross_deduped[#cross_deduped + 1] = { token = d, winner = global_dom_seen[dk], dropped_from = sp.key }
+			else
+				if is_en then global_dom_seen[dk] = sp.key end
+				kept_doms[#kept_doms + 1] = d
+			end
+		end
+		local kept_ips = {}
+		for _, cidr in ipairs(p.ip_cidrs) do
+			local _, ik = canon_ip_rule_token(cidr)
+			ik = ik or cidr:lower()
+			if global_ip_seen[ik] then
+				cross_deduped[#cross_deduped + 1] = { token = cidr, winner = global_ip_seen[ik], dropped_from = sp.key }
+			else
+				if is_en then global_ip_seen[ik] = sp.key end
+				kept_ips[#kept_ips + 1] = cidr
+			end
+		end
+		p.domains = kept_doms
+		p.ip_cidrs = kept_ips
+		p.is_en = is_en
+	end
+
+	local created_rids = {}
+	local deleted_rids = {}
+	local active_pin_rids = {}
+	for _, sp in ipairs(PIN_LIST_SPECS) do
+		local p = parsed_by_key[sp.key]
+		local has_entries = (#p.domains > 0 or #p.ip_cidrs > 0)
+		local existing = uci:get_all(cfg, sp.rid)
+		if has_entries then
+			if not existing then
+				uci:section(cfg, "simple_shunt_rule", sp.rid)
+				uci:set(cfg, sp.rid, "remarks", i18n.translate(sp.default_rmk))
+				uci:set(cfg, sp.rid, "node", sp.node)
+				created_rids[#created_rids + 1] = sp.rid
+			else
+				if not existing.remarks or existing.remarks == "" then
+					uci:set(cfg, sp.rid, "remarks", i18n.translate(sp.default_rmk))
+				end
+				if sp.key == "block" or sp.key == "direct" then
+					uci:set(cfg, sp.rid, "node", sp.node)
+				elseif not existing.node or existing.node == "" or existing.node == "_direct" or existing.node == "_blackhole" then
+					uci:set(cfg, sp.rid, "node", "_default")
+				end
+			end
+			uci:set(cfg, sp.rid, "enabled", p.is_en and "1" or "0")
+			if #p.domains > 0 then
+				uci:set_list(cfg, sp.rid, "domains", p.domains)
+			else
+				uci:delete(cfg, sp.rid, "domains")
+			end
+			if #p.ip_cidrs > 0 then
+				uci:set_list(cfg, sp.rid, "ip_cidrs", p.ip_cidrs)
+			else
+				uci:delete(cfg, sp.rid, "ip_cidrs")
+			end
+			uci:set(cfg, "@global[0]", sp.global_flag, "1")
+			active_pin_rids[#active_pin_rids + 1] = sp.rid
+		elseif existing then
+			local has_rs = (#to_array(existing.rule_sets) > 0) or (#to_array(existing.rule_set_urls) > 0)
+			if has_rs then
+				uci:delete(cfg, sp.rid, "domains")
+				uci:delete(cfg, sp.rid, "ip_cidrs")
+			else
+				uci:delete(cfg, sp.rid)
+				deleted_rids[#deleted_rids + 1] = sp.rid
+			end
+		end
+	end
+
+	-- Ensure active spl_pin_* rules sit cleanly at the top of global shunt rules (right after any spl_dev_*/spl_dd_* device rules)
+	if #created_rids > 0 and #active_pin_rids > 0 then
+		local base_idx = nil
+		local dev_ids, other_ids = {}, {}
+		local pin_set = { spl_pin_block = true, spl_pin_direct = true, spl_pin_proxy = true }
+		uci:foreach(cfg, "simple_shunt_rule", function(r)
+			local ri = tonumber(r[".index"])
+			if ri and (not base_idx or ri < base_idx) then base_idx = ri end
+			local rid = r[".name"] or ""
+			if rid ~= "" and not pin_set[rid] then
+				if rid:find("^spl_dev_") or rid:find("^spl_dd_") then
+					dev_ids[#dev_ids + 1] = rid
+				else
+					other_ids[#other_ids + 1] = rid
+				end
+			end
+		end)
+		local present_pins = {}
+		for _, sp in ipairs(PIN_LIST_SPECS) do
+			if uci:get_all(cfg, sp.rid) then present_pins[#present_pins + 1] = sp.rid end
+		end
+		local desired_order = {}
+		for _, id in ipairs(dev_ids) do desired_order[#desired_order + 1] = id end
+		for _, id in ipairs(present_pins) do desired_order[#desired_order + 1] = id end
+		for _, id in ipairs(other_ids) do desired_order[#desired_order + 1] = id end
+		base_idx = base_idx or 0
+		for idx, oid in ipairs(desired_order) do
+			pcall(function() uci:reorder(cfg, oid, base_idx + idx - 1) end)
+		end
+	end
+
+	return true, {
+		created_rids = created_rids,
+		deleted_rids = deleted_rids,
+		cross_deduped = cross_deduped,
+	}
+end
+
 -- Ensure Global Singleton 'simpleshunt' exists and matches an installed core
 function ensure_singleton_shunt()
 	local uci = api.uci
@@ -3643,12 +4403,6 @@ function ensure_singleton_shunt()
 		uci:set(cfg, SINGLETON_ID, "type", fallback_core)
 		uci:set(cfg, SINGLETON_ID, "protocol", "_shunt")
 		uci:set(cfg, SINGLETON_ID, "shunt_mode", "simple")
-		uci:set(cfg, SINGLETON_ID, "simple_takeover", "1")
-		uci:set(cfg, SINGLETON_ID, "simple_kernel_bypass", "auto")
-		uci:set(cfg, SINGLETON_ID, "health_check_interval", DEFAULT_HEALTH_INTERVAL)
-		uci:set(cfg, SINGLETON_ID, "failback_tolerance", tostring(DEFAULT_FAILBACK_TOLERANCE))
-		uci:set(cfg, SINGLETON_ID, "ruleset_url_base", DEFAULT_RULESET_BASE)
-		uci:set(cfg, SINGLETON_ID, "ruleset_update_interval", DEFAULT_UPDATE_INTERVAL)
 		changed = true
 	else
 		if spl.protocol ~= "_shunt" then uci:set(cfg, SINGLETON_ID, "protocol", "_shunt"); changed = true end
@@ -3678,6 +4432,9 @@ function ensure_singleton_shunt()
 
 	if changed then
 		api.uci_save(uci, cfg, true, false)
+	end
+	if migrate_custom_lists_to_simple_shunt(uci) then
+		changed = true
 	end
 	return SINGLETON_ID, changed
 end
@@ -3991,7 +4748,7 @@ function build_dns_query_path(map_or_uci)
 	local remote_addr
 	if dns_m ~= "tcp" and dns_m ~= "udp" then
 		if v2_m == "doh" or v2_m == "http3" then
-			local raw_doh = api.trim((get_g("remote_dns_doh") or (is_rh and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")):match("^([^,%s]+)") or "")
+			local raw_doh = api.trim((get_g("remote_dns_doh") or (is_rh and "https://223.5.5.5/dns-query" or "https://cloudflare-dns.com/dns-query,1.1.1.1")):match("^([^,%s]+)") or "")
 			remote_addr = ((v2_m == "http3") and "H3 " or "") .. raw_doh
 		elseif v2_m == "tls" or v2_m == "quic" then
 			local raw_dot = api.trim((get_g("remote_dns_dot") or "1.1.1.1"):match("^([^,%s]+)") or "")
@@ -4057,7 +4814,7 @@ function build_dns_query_path(map_or_uci)
 
 	if is_shunt then
 		local takeover = (nsec.simple_takeover or "1") ~= "0"
-		local global_fake = (nsec.fakedns == "1")
+		local global_fake = api.is_fakedns_enabled(nsec)
 		local crl = load_custom_rule_lists(is_rh)
 		if (not takeover) or crl.has_block or crl.has_direct or crl.has_user_proxy or crl.has_promoted_proxy then
 			steps[#steps + 1] = {
@@ -4087,7 +4844,7 @@ function build_dns_query_path(map_or_uci)
 
 		local eff_def = get_effective_default_node(nsec)
 		local def_is_direct = is_rh or (eff_def == "_direct")
-		local final_fake = (not def_is_direct) and global_fake and (nsec.default_fakedns == "1")
+		local final_fake = (not def_is_direct) and global_fake
 		if not def_is_direct and is_cn_dns_fallback_enabled(nsec) then
 			local has_eval = takeover and api.is_singbox_extended() and not final_fake
 			steps[#steps + 1] = {

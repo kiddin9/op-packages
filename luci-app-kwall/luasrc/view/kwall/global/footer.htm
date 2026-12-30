@@ -213,12 +213,6 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		if (ipv6TpChk) {
 			toggleFieldRow(null, "ipv6_leak_guard", !ipv6TpChk.checked);
 		}
-		const rwSel = document.querySelector('select[name$=".restart_week_mode"]');
-		if (rwSel) {
-			const wv = String(rwSel.value || "");
-			toggleFieldRow(null, "restart_time_mode", wv === "7" || wv === "1");
-			toggleFieldRow(null, "restart_interval_mode", wv === "8");
-		}
 	}
 
 	function evaluateLiveGuardrails() {

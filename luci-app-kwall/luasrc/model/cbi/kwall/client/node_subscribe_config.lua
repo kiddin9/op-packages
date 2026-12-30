@@ -204,8 +204,8 @@ o = s:option(ListValue, "post_update_workflow", translate("Post-Update Automated
 	translate("Run single-process batch URL test, sort by real latency, or clean dead nodes automatically after updating this subscription."))
 o.default = "global"
 o:value("global", translate("Follow Global Workflow Setting"))
-o:value("0", translate("Update Nodes Only"))
 o:value("1", translate("Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)"))
+o:value("0", translate("Update Nodes Only"))
 o:value("2", translate("Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort"))
 
 -- [[ 3. Per-Subscription Keyword Filter ]] --

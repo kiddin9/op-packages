@@ -6,9 +6,11 @@
 module("luci.controller.kwall", package.seeall)
 
 function index()
+	local fresh_cfg = false
 	if not nixio.fs.access("/etc/config/kwall") then
 		if nixio.fs.access("/usr/share/kwall/0_default_config") then
 			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall')
+			fresh_cfg = true
 		else return end
 	end
 	if not nixio.fs.access("/etc/kwall/rules") then
@@ -17,16 +19,15 @@ function index()
 	local api = require "luci.kwall.api"
 	local appname = api.appname		-- global definitions not available
 	local has_singbox = api.finded_com("sing-box")
-	entry({"admin", "services", appname, "show"}, call("show_menu")).leaf = true
-	entry({"admin", "services", appname, "hide"}, call("hide_menu")).leaf = true
+	if fresh_cfg and has_singbox then
+		pcall(function()
+			api.uci:unload(appname)
+			require("luci.kwall.util_simple_shunt").ensure_singleton_shunt()
+		end)
+	end
 	entry({"admin", "services", appname, "flush_menu_cache"}, call("flush_menu_cache")).leaf = true
 	entry({"admin", "services", appname, "ip"}, call('check_ip')).leaf = true
-	local e
-	if not api.is_main_menu_hidden() then
-		e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), _("KWall"), -1)
-	else
-		e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), nil, -1)
-	end
+	local e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), _("KWall"), -1)
 	e.dependent = true
 	e.i18n = "kwall"
 	e.acl_depends = { "luci-app-kwall" }
@@ -135,6 +136,8 @@ function index()
 	entry({"admin", "services", appname, "shunt_rule_detail"}, call("shunt_rule_detail")).leaf = true
 	entry({"admin", "services", appname, "shunt_rule_save"}, call("shunt_rule_save")).leaf = true
 	entry({"admin", "services", appname, "shunt_rule_delete"}, call("shunt_rule_delete")).leaf = true
+	entry({"admin", "services", appname, "pin_lists_data"}, call("pin_lists_data")).leaf = true
+	entry({"admin", "services", appname, "pin_lists_save"}, call("pin_lists_save")).leaf = true
 	entry({"admin", "services", appname, "quick_pin_rule"}, call("quick_pin_rule")).leaf = true
 	entry({"admin", "services", appname, "batch_quick_pin_rules"}, call("batch_quick_pin_rules")).leaf = true
 	entry({"admin", "services", appname, "undo_quick_pin"}, call("undo_quick_pin")).leaf = true
@@ -162,6 +165,7 @@ function index()
 	entry({"admin", "services", appname, "verify_node_region"}, call("verify_node_region")).leaf = true
 	entry({"admin", "services", appname, "reset_node_overrides"}, call("reset_node_overrides")).leaf = true
 	entry({"admin", "services", appname, "toggle_node_fav"}, call("toggle_node_fav")).leaf = true
+	entry({"admin", "services", appname, "save_node_list_pref"}, call("save_node_list_pref")).leaf = true
 	entry({"admin", "services", appname, "clean_timeout_nodes"}, call("clean_timeout_nodes")).leaf = true
 	entry({"admin", "services", appname, "preview_batch_group"}, call("preview_batch_group")).leaf = true
 	entry({"admin", "services", appname, "webdav_action"}, call("webdav_action")).leaf = true
@@ -192,9 +196,9 @@ end
 
 local _M = getfenv(1)
 local _LAZY_ROUTES = {
-	ctrl_status = { "show_menu", "hide_menu", "flush_menu_cache", "get_now_use_node", "failover_status", "failover_action", "get_socks_log", "clear_log", "log_center_data", "runtime_config_data", "log_center_toggle", "check_ip", "index_status", "socks_status", "connect_status", "ping_node", "urltest_node", "batch_urltest", "udp_test_nodes", "node_speed_microtest", "self_heal_switch", "trace_session_action", "quick_switch_route_mode", "sync_router_clock", "dismiss_config_rejected", "compound_node_check", "urltest_runtime_action", "cmdk_context", "logbook_action", "entry_exit_chain_info" },
-	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "fetch_cert_info", "gen_crypto_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region", "toggle_node_fav", "clean_timeout_nodes", "preview_batch_group", "sub_retry_via_proxy", "sub_retry_once_direct", "batch_assign_urltest_group", "lan_socks_share_info", "dangling_refs_action", "probe_warp_endpoints", "switch_group_to_fallback", "preview_subscribe_url", "validate_singbox_json" },
-	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "topology_data", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_ifaces_save", "local_bypass_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "undo_quick_pin", "quick_pin_rule", "batch_quick_pin_rules", "shunt_dryrun", "add_overlay_direct", "toggle_warp_clean_exit" },
+	ctrl_status = { "flush_menu_cache", "get_now_use_node", "failover_status", "failover_action", "get_socks_log", "clear_log", "log_center_data", "runtime_config_data", "log_center_toggle", "check_ip", "index_status", "socks_status", "connect_status", "ping_node", "urltest_node", "batch_urltest", "udp_test_nodes", "node_speed_microtest", "self_heal_switch", "trace_session_action", "quick_switch_route_mode", "sync_router_clock", "dismiss_config_rejected", "compound_node_check", "urltest_runtime_action", "cmdk_context", "logbook_action", "entry_exit_chain_info" },
+	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "fetch_cert_info", "gen_crypto_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region", "toggle_node_fav", "save_node_list_pref", "clean_timeout_nodes", "preview_batch_group", "sub_retry_via_proxy", "sub_retry_once_direct", "batch_assign_urltest_group", "lan_socks_share_info", "dangling_refs_action", "probe_warp_endpoints", "switch_group_to_fallback", "preview_subscribe_url", "validate_singbox_json" },
+	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "topology_data", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_ifaces_save", "local_bypass_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "pin_lists_data", "pin_lists_save", "undo_quick_pin", "quick_pin_rule", "batch_quick_pin_rules", "shunt_dryrun", "add_overlay_direct", "toggle_warp_clean_exit" },
 	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "srs_inspector", "external_rulesets_action", "pkg_update_action", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "webdav_action", "reset_config", "flush_set" },
 	ctrl_diag = { "connections_data", "connections_close", "connections_capture", "diag_domain", "export_diagnostics", "unlock_probe", "ip_quality_probe", "fault_selfcheck", "route_matrix_check", "nat_probe", "fix_dnsmasq", "dns_auto_tune", "leak_shield_test", "underlay_wan_check", "quick_enable_block_quic", "google_area_check", "pcap_capture_action", "entry_route_trace", "quick_enable_block_browser_doh" },
 }

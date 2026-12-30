@@ -66,15 +66,32 @@ end
 
 local types_dir = "/usr/lib/lua/luci/model/cbi/" .. api.appname .. "/client/type/"
 s.val = m:get(arg[1]) or {}
-
-if luci.http.formvalue("cbi.submit") == "1" then
-	local formvalue_type = luci.http.formvalue(formvalue_key .. "type")
-	if formvalue_type then
-		s.val["type"] = formvalue_type
+if s.val["type"] == "Socks" then
+	m:set(arg[1], "type", "sing-box")
+	if not s.val["protocol"] or s.val["protocol"] == "" then
+		m:set(arg[1], "protocol", "socks")
+		s.val["protocol"] = "socks"
 	end
 end
+s.val["type"] = "sing-box"
 
-o = s:option(ListValue, "type", translate("Type"))
+o = s:option(Value, "type", "")
+o.template = m:template_path("/cbi/hidevalue")
+o.default = "sing-box"
+o.rmempty = false
+o.forcewrite = true
+o.cfgvalue = function()
+	return "sing-box"
+end
+o.formvalue = function()
+	return "sing-box"
+end
+o.write = function(self, section)
+	if self.map:get(section, "type") ~= "sing-box" then
+		self.map.changed = true
+		self.map:set(section, "type", "sing-box")
+	end
+end
 
 local type_table = {}
 for filename in api.fs.dir(types_dir) do

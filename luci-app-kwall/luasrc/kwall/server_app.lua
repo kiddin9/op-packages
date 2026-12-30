@@ -117,7 +117,7 @@ local function prepare()
 			end
 			if _G.type(config) == "table" and next(config) then
 				bin_dst = stage_bin(api.get_app_path("sing-box"), "sing-box")
-				subcmd = "run -c " .. config_file
+				subcmd = "run --disable-color -c " .. config_file
 			end
 		end
 
@@ -127,7 +127,7 @@ local function prepare()
 				f:write(api.json_stringify(config, 1))
 				f:close()
 			end
-			local chk_rc = sys.call(string.format("%s check -c %s >/dev/null 2>&1", api.util.shellquote(bin_dst), api.util.shellquote(config_file)))
+			local chk_rc = sys.call(string.format("%s check --disable-color -c %s >/dev/null 2>&1", api.util.shellquote(bin_dst), api.util.shellquote(config_file)))
 			if chk_rc ~= 0 then
 				log(string.format("错误：%s 配置校验未通过 (sing-box check -c %s)，已跳过启动该实例！", remarks, config_file))
 				api.remove(config_file)

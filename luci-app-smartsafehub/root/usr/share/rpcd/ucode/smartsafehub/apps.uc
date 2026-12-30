@@ -6,6 +6,7 @@ import { failure, success } from './core.uc';
 import { ensure_job, job_state, request_job } from './rpc-jobs.uc';
 
 const CATALOG_FILE = '/tmp/smartsafehub/apps-catalog.json';
+const PURCHASED_FILE = '/tmp/smartsafehub/apps-purchased';
 
 function text(value, max_length) {
 	return type(value) == 'string' && length(value) <= max_length ? value : '';
@@ -107,6 +108,20 @@ export function approved_web_ui(item, id) {
 	return null;
 };
 
+// App IDs Hub reported as purchased. Only labels cards; every install still
+// asks Hub, so a missing or stale file cannot permit or block one.
+function purchased_apps() {
+	const raw = fs.readfile(PURCHASED_FILE);
+	const ids = {};
+	if (type(raw) != 'string' || length(raw) > 16384)
+		return ids;
+	for (let id in split(raw, '\n')) {
+		if (match(id, /^[a-z0-9][a-z0-9-]{0,79}$/) != null)
+			ids[id] = true;
+	}
+	return ids;
+}
+
 // This endpoint is *read-only*. The catalog never supplies executable
 // commands, repository URLs or permissions to a package installer. The
 // separate privileged installer must revalidate every approval in the future.
@@ -153,6 +168,7 @@ export function read_apps_catalog(request) {
 			return success({ schema: 1, deviceCode: '', firmwareBuildId: '', channel: '', apps: [],
 				ready: false, refreshing: pending, refreshFailed: operation.phase == 'failed' });
 	}
+	const purchased = purchased_apps();
 	const apps = [];
 	for (let item in data.apps) {
 		if (type(item) != 'object' || item.runtime != 'router' || item.installer != 'apk') {
@@ -177,6 +193,9 @@ export function read_apps_catalog(request) {
 			developerName: text(item?.developer?.name, 200),
 			developerWebsiteUrl: public_https_url(item?.developer?.website_url, false),
 			iconImageUrl: public_https_url(item?.icon_image_url, true),
+			// An unknown price stays empty; the page must never guess "free".
+			pricing: item?.pricing == 'free' || item?.pricing == 'paid' ? item.pricing : '',
+			purchased: purchased[id] == true,
 			version: text(item?.version, 64),
 			webUi: approved_web_ui(item, id),
 		});

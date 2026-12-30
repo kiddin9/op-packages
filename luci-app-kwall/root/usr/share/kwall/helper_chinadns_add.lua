@@ -339,6 +339,15 @@ local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out
 	end
 end
 
+local _crl_memo = {}
+local function get_memo_custom_rule_lists(simple_util, eff_rh)
+	local k = eff_rh and "1" or "0"
+	if not _crl_memo[k] then
+		_crl_memo[k] = (simple_util and simple_util.load_custom_rule_lists) and simple_util.load_custom_rule_lists(eff_rh) or {}
+	end
+	return _crl_memo[k]
+end
+
 local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
 	if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
@@ -348,11 +357,25 @@ local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 	local cache_base = CACHE_RULES_PATH .. "/" .. rule_basename .. (eff_rh and "_rh" or "")
 	local sig_path = cache_base .. ".sig"
 	local ok_path = cache_base .. "_ok"
+
+	local src_tokens = {}
+	if ok_su and simple_util and simple_util.load_custom_rule_lists then
+		local crl = get_memo_custom_rule_lists(simple_util, eff_rh)
+		if rule_basename == "block_host" then
+			src_tokens = crl.block_domains or {}
+		elseif rule_basename == "direct_host" then
+			src_tokens = crl.direct_domains or {}
+		elseif rule_basename == "proxy_host" then
+			for _, t in ipairs(crl.promoted_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
+			for _, t in ipairs(crl.user_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
+			for _, t in ipairs(crl.stock_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
+		end
+	end
+	local raw_tokens_blob = table.concat(src_tokens, "\n")
+	local tokens_digest = (api.md5_string and api.md5_string(raw_tokens_blob)) or (tostring(#src_tokens) .. ":" .. tostring(#raw_tokens_blob))
 	local cur_sig = table.concat({
-		"r36_builtin",
-		file_sig(USER_RULES_PATH .. "/block_host"),
-		file_sig(USER_RULES_PATH .. "/direct_host"),
-		file_sig(USER_RULES_PATH .. "/proxy_host"),
+		"r76_uci_crl",
+		tokens_digest,
 		file_sig(get_geosite_dat_path()),
 		eff_rh and "rh1" or "rh0"
 	}, "|")
@@ -364,19 +387,6 @@ local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 
 	local domains, lookup = {}, {}
 	local geosite_specs, geosite_seen = {}, {}
-	local src_tokens = {}
-	if ok_su and simple_util and simple_util.load_custom_rule_lists then
-		local crl = simple_util.load_custom_rule_lists(eff_rh)
-		if rule_basename == "block_host" then
-			src_tokens = crl.block_domains or {}
-		elseif rule_basename == "direct_host" then
-			src_tokens = crl.direct_domains or {}
-		elseif rule_basename == "proxy_host" then
-			for _, t in ipairs(crl.promoted_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
-			for _, t in ipairs(crl.user_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
-			for _, t in ipairs(crl.stock_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
-		end
-	end
 	for _, tok in ipairs(src_tokens) do
 		local line = api.trim(tok or "")
 		if line ~= "" then
@@ -918,8 +928,40 @@ else
 	log(string.format("  - 默认 DNS ：%s", "智能匹配"))
 end
 
---输出配置文件
+local function build_procd_dnl_watch_sig(lines)
+	local parts, seen = {}, {}
+	local stock_chn = RULES_PATH .. "/chnlist"
+	local stock_gfw = RULES_PATH .. "/gfwlist"
+	local function add_path(raw_p)
+		local p = api.trim(raw_p or "")
+		if p == "" or seen[p] then return end
+		seen[p] = true
+		if p == stock_chn or p == stock_gfw then
+			parts[#parts + 1] = p .. "=" .. file_sig(p)
+		else
+			local body = fs.readfile(p) or ""
+			local dg = (api.md5_string and api.md5_string(body)) or (tostring(#body) .. ":" .. file_sig(p))
+			parts[#parts + 1] = p .. "=" .. dg
+		end
+	end
+	for i = 1, #lines do
+		local ln = lines[i] or ""
+		local csv = ln:match("^group%-dnl%s+(.+)$")
+		if csv then
+			for p in csv:gmatch("[^,]+") do add_path(p) end
+		else
+			local sf = ln:match("^gfwlist%-file%s+(.+)$") or ln:match("^chnlist%-file%s+(.+)$")
+			if sf then add_path(sf) end
+		end
+	end
+	table.sort(parts)
+	local blob = table.concat(parts, "\n")
+	return (api.md5_string and api.md5_string(blob)) or blob
+end
+
+--输出配置文件（首行嵌入外部域名表摘要签名，确保 procd file watch 100% 感知外部列表内容变更）
 if #config_lines > 0 then
+	print("# kwl-dnl-sig: " .. build_procd_dnl_watch_sig(config_lines))
 	for i = 1, #config_lines do
 		local line = config_lines[i]
 		if line ~= "" and not line:find("^#--") then

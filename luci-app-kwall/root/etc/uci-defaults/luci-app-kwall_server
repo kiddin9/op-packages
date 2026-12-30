@@ -20,7 +20,7 @@ fi
 _fresh_srv_cfg=0
 if [ ! -s "/etc/config/kwall_server" ]; then
 	_fresh_srv_cfg=1
-	printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
+	printf "\nconfig global 'global'\n" > /etc/config/kwall_server
 fi
 
 for exec_file in \

@@ -3,7 +3,6 @@
 # Resume a bounded restore after a late WAN reconnection, not on LAN churn.
 [ "${ACTION:-}" = ifup ] || exit 0
 case "${INTERFACE:-}" in wan|wan6) ;; *) exit 0;; esac
-[ -d /etc/smartsafehub/apps-installed ] || exit 0
 # A live restore already retries transient connectivity failures.
 [ ! -d /tmp/smartsafehub/apps-restore.lock ] || exit 0
 [ -r /tmp/smartsafehub/apps-restore.state ] || exit 0

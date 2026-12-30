@@ -1,0 +1,248 @@
+#!/usr/bin/ucode
+'use strict';
+
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as fs from 'fs';
+
+const RUN_DIR = '/var/run/rddns';
+const OUT_FILE = '/var/run/rddns/config.json';
+const SELF_PID = fs.readlink('/proc/self') || ('' + time());
+const TMP_FILE = '/var/run/rddns/config.json.tmp.' + SELF_PID;
+
+function to_bool(val, fallback) {
+	if (val == null || val === '')
+		return fallback;
+	let s = lc('' + val);
+	return (s == '1' || s == 'true' || s == 'yes' || s == 'on');
+}
+
+function to_int(val, fallback) {
+	if (val == null || val === '')
+		return fallback;
+	let n = int(val);
+	return (n != null && n == n) ? n : fallback;
+}
+
+function to_list(val) {
+	if (val == null)
+		return [];
+	if (type(val) == 'array') {
+		let res = [];
+		for (let item in val) {
+			let s = trim('' + item);
+			if (s != '')
+				push(res, s);
+		}
+		return res;
+	}
+	let s = trim('' + val);
+	return s != '' ? [ s ] : [];
+}
+
+function parse_headers(val) {
+	let headers = {};
+	for (let line in to_list(val)) {
+		let pos = index(line, ':');
+		if (pos > 0) {
+			let k = trim(substr(line, 0, pos));
+			let v = trim(substr(line, pos + 1));
+			if (k != '')
+				headers[k] = v;
+		}
+	}
+	return headers;
+}
+
+function resolve_l3_device(ubus_conn, iface) {
+	if (!ubus_conn || !iface || iface == '')
+		return '';
+	let st = ubus_conn.call('network.interface.' + iface, 'status');
+	if (!st)
+		return '';
+	if (st.l3_device && st.l3_device != '')
+		return st.l3_device;
+	if (st.device && st.device != '')
+		return st.device;
+	return '';
+}
+
+function get_system_timezone(uci_ctx) {
+	let tz = '';
+	uci_ctx.foreach('system', 'system', function(s) {
+		if (tz == '' && s.zonename && trim(s.zonename) != '')
+			tz = trim(s.zonename);
+	});
+	return tz != '' ? tz : 'UTC';
+}
+
+let uci_ctx = cursor();
+let ubus_conn = connect();
+
+let g = uci_ctx.get_all('rddns', 'main') || {};
+
+let tz = trim(g.timezone || '');
+if (tz == '')
+	tz = get_system_timezone(uci_ctx);
+
+let dns_servers = to_list(g.dns_servers);
+if (length(dns_servers) == 0)
+	dns_servers = [ '223.5.5.5:53', '119.29.29.29:53', '114.114.114.114:53' ];
+
+let ip4_urls = to_list(g.ip4_urls);
+if (length(ip4_urls) == 0)
+	ip4_urls = [ 'https://4.ipw.cn', 'https://myip4.ipip.net', 'https://ddns.oray.com/checkip', 'https://ip.3322.net' ];
+
+let ip6_urls = to_list(g.ip6_urls);
+if (length(ip6_urls) == 0)
+	ip6_urls = [ 'https://6.ipw.cn', 'https://speed.neu6.edu.cn/getIP.php' ];
+
+function norm_tpl(val) {
+	if (val == null || val === '')
+		return '';
+	return replace('' + val, /\r\n/g, '\n');
+}
+
+let event_templates = {};
+
+function parse_u32_mark(val) {
+	if (val == null)
+		return 0;
+	let s = lc(trim('' + val));
+	if (s == '' || s == '0' || s == '0x0')
+		return 0;
+	let n = (substr(s, 0, 2) == '0x') ? hex(s) : int(s);
+	return (n != null && n > 0 && n <= 4294967295) ? n : 0;
+}
+
+let probe_bind_device = '';
+let probe_so_mark = 0;
+if (to_bool(g.probe_bypass_proxy, false)) {
+	probe_bind_device = trim(g.probe_bind_device || '');
+	if (probe_bind_device == '') {
+		let piface = trim(g.probe_interface || '');
+		if (piface != '')
+			probe_bind_device = resolve_l3_device(ubus_conn, piface);
+	}
+	probe_so_mark = parse_u32_mark(g.probe_so_mark);
+}
+
+let config = {
+	global: {
+		log_level: trim(g.log_level || 'info'),
+		timezone: tz,
+		check_interval: to_int(g.check_interval, 600),
+		debounce_sec: to_int(g.debounce_sec, 5),
+		http_timeout: to_int(g.http_timeout, 15),
+		dns_timeout: to_int(g.dns_timeout, 3),
+		max_backoff: to_int(g.max_backoff, 3600),
+		ca_file: trim(g.ca_file || ''),
+		dns_servers: dns_servers,
+		ip4_urls: ip4_urls,
+		ip4_force_v4: to_bool(g.ip4_force_v4, true),
+		ip6_urls: ip6_urls,
+		ip6_force_v6: to_bool(g.ip6_force_v6, true),
+		probe_bind_device: probe_bind_device,
+		probe_so_mark: probe_so_mark,
+		webhook: {
+			enabled: to_bool(g.webhook_enabled, false),
+			type: trim(g.webhook_type || 'custom'),
+			url: trim(g.webhook_url || ''),
+			method: trim(g.webhook_method || 'POST'),
+			timeout: to_int(g.webhook_timeout, 10),
+			ca_file: trim(g.webhook_ca_file || ''),
+			insecure_skip_verify: to_bool(g.webhook_insecure_skip_verify, false),
+			headers: parse_headers(g.webhook_headers),
+			bot_token: trim(g.webhook_bot_token || ''),
+			chat_id: trim(g.webhook_chat_id || ''),
+			parse_mode: trim(g.webhook_parse_mode || ''),
+			title_template: norm_tpl(g.webhook_title_template),
+			body_template: norm_tpl(g.webhook_body_template),
+			event_templates: event_templates
+		}
+	},
+	records: []
+};
+
+let cred_map = {};
+uci_ctx.foreach('rddns', 'credential', function(c) {
+	let cid = c['.name'] || '';
+	if (cid == '')
+		return;
+	cred_map[cid] = {
+		provider: trim(c.provider || 'cloudflare'),
+		token: trim(c.token || ''),
+		access_key_id: trim(c.access_key_id || ''),
+		access_key_secret: trim(c.access_key_secret || ''),
+		zone_id: trim(c.zone_id || '')
+	};
+});
+
+uci_ctx.foreach('rddns', 'record', function(s) {
+	let id = s['.name'] || '';
+	if (id == '')
+		return;
+
+	let cred_ref = trim(s.credential || '');
+	let shared = (cred_ref != '' && cred_map[cred_ref]) ? cred_map[cred_ref] : null;
+
+	let provider = shared ? shared.provider : trim(s.provider || 'cloudflare');
+	let credentials = shared ? {
+		token: shared.token,
+		access_key_id: shared.access_key_id,
+		access_key_secret: shared.access_key_secret,
+		zone_id: trim(s.zone_id || '') != '' ? trim(s.zone_id) : shared.zone_id
+	} : {
+		token: trim(s.token || ''),
+		access_key_id: trim(s.access_key_id || ''),
+		access_key_secret: trim(s.access_key_secret || ''),
+		zone_id: trim(s.zone_id || '')
+	};
+
+	let ip_source = trim(s.ip_source || 'interface');
+	let dev = trim(s.device || '');
+	if (dev == '' && ip_source == 'interface') {
+		let iface = trim(s.interface || '');
+		if (iface != '')
+			dev = resolve_l3_device(ubus_conn, iface);
+	}
+
+	push(config.records, {
+		id: id,
+		enabled: to_bool(s.enabled, true),
+		provider: provider,
+		domain: trim(s.domain || ''),
+		zone: trim(s.zone || ''),
+		record_type: trim(s.record_type || 'A'),
+		ip_source: ip_source,
+		device: dev,
+		ip_cmd: trim(s.ip_cmd || ''),
+		ipv6_match: trim(s.ipv6_match || ''),
+		fallback_to_url: to_bool(s.fallback_to_url, false),
+		prefer_eui64: to_bool(s.prefer_eui64, false),
+		ttl: to_int(s.ttl, 300),
+		proxied: to_bool(s.proxied, false),
+		credentials: credentials
+	});
+});
+
+if (ubus_conn)
+	ubus_conn.disconnect();
+
+fs.mkdir(RUN_DIR, 0700);
+
+let json_str = sprintf('%.2J\n', config);
+if (!fs.writefile(TMP_FILE, json_str)) {
+	fs.unlink(TMP_FILE);
+	warn('rddns-render-config: failed to write temporary config file\n');
+	exit(1);
+}
+
+fs.chmod(TMP_FILE, 0600);
+if (!fs.rename(TMP_FILE, OUT_FILE)) {
+	fs.unlink(TMP_FILE);
+	warn('rddns-render-config: failed to replace config.json\n');
+	exit(1);
+}
+fs.chmod('/etc/config/rddns', 0600);
+exit(0);

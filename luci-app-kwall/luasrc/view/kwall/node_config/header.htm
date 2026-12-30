@@ -57,7 +57,7 @@ local locked_fields = is_sub_node and (map:get(sid, "user_edited") or "") or ""
 			protocol: draft.protocol || pickVisibleInput("_protocol") || "",
 			address: draft.address || pickVisibleInput("_address") || "",
 			port: draft.port || pickVisibleInput("_port") || "",
-			hop: draft.hysteria2_hop || draft.hysteria_hop || pickVisibleInput("_hop") || "",
+			hop: draft.hysteria2_hop || pickVisibleInput("_hop") || "",
 			sni: draft.tls_serverName || pickVisibleInput("_tls_serverName") || ""
 		};
 	}

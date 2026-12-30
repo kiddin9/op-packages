@@ -92,7 +92,7 @@ def check(mode, cgi):
                     persistent = mode in ("install-persistent", "install-q")
                     if mode == "install-q":
                         request("?schema=6", 200, {
-                            "schema": 6, "device_code": "iptime-ax3000q",
+                            "schema": 6, "device_code": os.environ["DEVICE_CODE"],
                             "build_id": "20261222T064558Z-252b729f6060", "storage": "persistent",
                             "overlay_metadata": "matches",
                             "allocation": {"overlay_lebs": 265, "available_lebs": 502, "overlay_total_kib": 28440},

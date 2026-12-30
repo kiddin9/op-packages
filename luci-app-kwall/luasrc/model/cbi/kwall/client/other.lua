@@ -436,9 +436,39 @@ o = s_global:taboption("adv", Flag, "flush_set_on_reboot", translate("Clear NFTS
 o.default = "0"
 
 if has_singbox then
+	o = s_global:taboption("adv", Flag, "remote_fakedns", '<span style="color:#FF8C00;font-weight:600;">FakeDNS</span> ' .. translate("Main switch"),
+		translate("Return virtual FakeIP (198.18.0.0/16) immediately for all proxied channels and proxy default outbound to eliminate remote DNS round-trip latency; direct rules and the scene presets below always resolve real IPs."))
+	o.default = "0"
+	o.rmempty = false
+	o.cfgvalue = function(self, section)
+		local v = m:get(section, "remote_fakedns")
+		if v == "1" or v == "0" then return v end
+		if m:get("simpleshunt") and m:get("simpleshunt", "fakedns") == "1" then
+			return "1"
+		end
+		return self.default
+	end
+	o.write = function(self, section, value)
+		local nv = (tostring(value or "0") == "1") and "1" or "0"
+		Flag.write(self, section, nv)
+		if m:get("simpleshunt") then
+			m:set("simpleshunt", "fakedns", nv)
+			m:del("simpleshunt", "default_fakedns")
+		end
+	end
+	o.remove = function(self, section)
+		Flag.write(self, section, "0")
+		if m:get("simpleshunt") then
+			m:set("simpleshunt", "fakedns", "0")
+			m:del("simpleshunt", "default_fakedns")
+		end
+	end
+
 	o = s_global:taboption("adv", MultiValue, "fakeip_bypass_presets", translate("Always-Real-IP Scene Presets (Bypass FakeIP)"),
 		translate("Force real IP DNS answers for latency/STUN/certificate-sensitive services while keeping FakeIP fast routing for everything else (zero stock rule file modification)."))
 	o.widget = "checkbox"
+	o:depends("remote_fakedns", "1")
+	api.preserve_when_hidden(o, "remote_fakedns", "1")
 	o:value("game_console", "🎮 " .. translate("Console Gaming & STUN (Switch / PS5 / Xbox / Steam)"))
 	o:value("voice_webrtc", "📞 " .. translate("Google Voice / WebRTC / Discord STUN"))
 	o:value("apple_push", "🍎 " .. translate("Apple Push / Time / GS Activation"))
@@ -750,18 +780,34 @@ o.template = m:template_path("/global/backup")
 
 -- [[ Mounted Sections for Categorized Sub-Tabs ]] --
 
--- A. Mounted into `forwarding` Tab: Port Exemptions & Advanced Forwarding
+-- A. Mounted into `forwarding` Tab: Forwarding Ports, Exemptions & Advanced Policy
 s = m:section(NamedSection, "@global_forwarding[0]", "global_forwarding")
+
+local COMMON_TCP_PORTS = "22,25,53,80,143,443,853,873,5222,8080,8443,9418"
 
 local o_fwd_div2 = s:option(DummyValue, "_div_fwd_adv", "")
 o_fwd_div2.template = m:template_path("/cbi/section_divider")
-o_fwd_div2.divider_title = translate("Port Exemptions & Advanced Forwarding")
-o_fwd_div2.divider_desc_html = string.format(
-	'<span style="opacity:0.68;">%s · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-	translate("Excluded destination ports and QUIC policy"),
-	api.url("settings") .. "?expand=ports#ports",
-	translate("Common TCP/UDP forwarding ports are configured in Basic Settings"))
+o_fwd_div2.divider_title = translate("Forwarding Ports & Advanced Policy")
+o_fwd_div2.divider_desc = translate("Configure intercepted TCP/UDP destination ports, excluded ports, and QUIC fallback policy")
 o_fwd_div2.is_first = false
+
+o = s:option(Value, "tcp_redir_ports", translate("TCP Redir Ports"))
+o.default = COMMON_TCP_PORTS
+o.rmempty = false
+o:value(COMMON_TCP_PORTS, translate("Common Use"))
+o:value("1:65535", translate("All"))
+o:value("80,443", translate("Only Web"))
+o:value("disable", translate("Do Not Forward (Disable)"))
+o.validate = port_validate
+
+o = s:option(Value, "udp_redir_ports", translate("UDP Redir Ports"),
+	translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."))
+o.default = "1:65535"
+o.rmempty = false
+o:value("1:65535", translate("All"))
+o:value("disable", translate("Do Not Forward (Disable)"))
+o:value("53", "DNS (53)")
+o.validate = port_validate
 
 o = s:option(Value, "tcp_no_redir_ports", translate("TCP No Redir Ports"))
 o.default = "disable"
@@ -1105,10 +1151,6 @@ end
 -- C. Mounted into Top of `maintain` Tab: Startup/Timer & Server-Side Entry
 s = m:section(NamedSection, "@global_delay[0]", "global_delay", translate("Delay Settings"))
 
-o = s:option(Flag, "start_daemon", translate("Open and close Daemon"))
-o.default = "1"
-o.rmempty = false
-
 o = s:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
 o:value("0", "0 (" .. translate("Immediate") .. ")")
 o:value("1", "1 (" .. translate("Recommended") .. ")")
@@ -1118,52 +1160,6 @@ o:value("30", "30")
 o.datatype = "uinteger"
 o.default = "1"
 o.rmempty = true
-
-o = s:option(ListValue, "restart_week_mode", translate("Auto Restart Service"))
-o:value("", translate("Disable"))
-o:value("7", translate("Daily"))
-o:value("1", translate("Weekly (Every Monday)"))
-o:value("8", translate("Fixed Interval"))
-o.default = ""
-o.forcewrite = true
-o.cfgvalue = function(self, section)
-	local v = self.map:get(section, self.option)
-	return (v == "7" or v == "1" or v == "8") and v or ""
-end
-
-o = s:option(Value, "restart_time_mode", translate("Restart Time"))
-o:value("04:00", "04:00 (" .. translate("Recommended") .. ")")
-o:value("03:00", "03:00")
-o:value("05:00", "05:00")
-o:value("06:00", "06:00")
-o:value("12:00", "12:00")
-o:value("23:30", "23:30")
-o.default = "04:00"
-o.placeholder = "04:00"
-o.datatype = "timehhmm"
-o.forcewrite = true
-o:depends("restart_week_mode", "7")
-o:depends("restart_week_mode", "1")
-api.preserve_when_hidden(o, "restart_week_mode", { "7", "1" })
-o.cfgvalue = function(self, section)
-	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
-	if v == "" then return "04:00" end
-	if v:match("^%d:%d%d$") then v = "0" .. v end
-	return v
-end
-
-o = s:option(ListValue, "restart_interval_mode", translate("Restart Interval"))
-o:value("6", translate("Every 6 hours"))
-o:value("12", translate("Every 12 hours"))
-o:value("24", translate("Every 24 hours"))
-o.default = "12"
-o.forcewrite = true
-o:depends("restart_week_mode", "8")
-api.preserve_when_hidden(o, "restart_week_mode", "8")
-o.cfgvalue = function(self, section)
-	local v = tostring(self.map:get(section, self.option) or "")
-	return (v == "6" or v == "12" or v == "24") and v or "12"
-end
 
 s_srv = m:section(NamedSection, "@global_other[0]", "global_other", translate("Server-Side"))
 

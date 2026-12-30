@@ -102,7 +102,7 @@ assert 'const app_id = request?.args?.app_id;' in adapter
 assert 'const app_id = request?.app_id;' not in adapter
 assert 'match(app_id, /^[a-z0-9][a-z0-9-]{0,79}$/)' in adapter
 assert "run_command([ MANAGER, 'start', action, app_id ], 5000)" in adapter
-assert "run_command([ MANAGER, 'start', 'install', app_id, 'restore' ], 5000)" in adapter
+assert "run_command([ MANAGER, 'start', 'install', app_id, 'repair' ], 5000)" in adapter
 assert "export function repair_app(request)" in adapter
 assert "return repair_app(request);" in rpc
 PY_RPC

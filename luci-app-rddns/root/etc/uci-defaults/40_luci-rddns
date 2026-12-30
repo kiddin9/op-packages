@@ -1,0 +1,21 @@
+#!/bin/sh
+[ ! -f "/usr/share/ucitrack/luci-app-rddns.json" ] && {
+    cat > /usr/share/ucitrack/luci-app-rddns.json << EEOF
+{
+    "config": "rddns",
+    "init": "rddns"
+}
+EEOF
+}
+
+if [ -f /etc/config/ucitrack ]; then
+	uci -q batch <<-EOF >/dev/null
+		delete ucitrack.@rddns[-1]
+		add ucitrack rddns
+		set ucitrack.@rddns[-1].init=rddns
+		commit ucitrack
+	EOF
+fi
+
+rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null || true
+exit 0

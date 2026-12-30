@@ -33,6 +33,8 @@ HEXDUMP_BIN="${SMARTSAFEHUB_DEVICE_HEXDUMP_BIN:-hexdump}"
 UBUS_BIN="${SMARTSAFEHUB_DEVICE_UBUS_BIN:-ubus}"
 REQUEST_TIMEOUT_S=10
 APPS_METRICS="${SMARTSAFEHUB_APPS_METRICS_BIN:-/usr/libexec/smartsafehub-apps-metrics}"
+APPS_HUB="${SMARTSAFEHUB_APPS_HUB_BIN:-/usr/libexec/smartsafehub-apps-hub}"
+APPS_RESTORE="${SMARTSAFEHUB_APPS_RESTORE_BIN:-/usr/libexec/smartsafehub-apps-restore}"
 CHECK_INTERVAL_S=300
 RECOMMENDED_POLL_INTERVAL_S=30
 RECOMMENDED_POLL_MAX_RETRY_S=300
@@ -283,6 +285,14 @@ build_sync_request() {
  printf '}\n' >> "$out"
 }
 
+# Restore stopped at boot because the router was not linked. Checked on every
+# sync, not only on the transition, so an interrupted start is repeated.
+resume_apps_restore() {
+ [ -x "$APPS_RESTORE" ] || return 0
+ grep -q "^code[[:space:]]*ACCOUNT$" "$RUNTIME_DIR/apps-restore.state" 2>/dev/null || return 0
+ "$APPS_RESTORE" run </dev/null >/dev/null 2>&1 &
+}
+
 status_sync() {
  local token body out now registered previous_registered previous_plan plan last_success next code expires protection_refresh_pending error
  now="$(now_epoch)"; next=$((now + CHECK_INTERVAL_S))
@@ -332,6 +342,8 @@ status_sync() {
  # for protection refresh first can leave stale connected/disconnected state in
  # the router UI even though Hub already accepted the ownership change.
  write_state registered active '' "$registered" "$plan" "$code" "$expires" "$next" "$now" "$protection_refresh_pending"
+
+ [ "$registered" != true ] || resume_apps_restore
 
  # Hub-approved recommendations are reconciled by a separate local helper.
  # Keep the account state available even when SafeShield cannot be reached;
@@ -575,6 +587,7 @@ daemon() {
    fi
    # Backlogged Apps receipts are retried independently of account sync.
    [ ! -x "$APPS_METRICS" ] || "$APPS_METRICS" flush >/dev/null 2>&1 || :
+   [ ! -x "$APPS_HUB" ] || "$APPS_HUB" flush >/dev/null 2>&1 || :
    now="$(now_epoch)"
    next_full=$((now + delay))
    # Full sync already handled the recommended payload.

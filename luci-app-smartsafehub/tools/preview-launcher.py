@@ -48,7 +48,7 @@ def main():
     repo = args.repo.resolve()
     cgi = repo / 'root/www/cgi-bin/smartsafehub-app-launcher'
     assets = repo / 'root/usr/lib/smartsafehub/launcher'
-    for f in (cgi, *(assets / x for x in ('page-start.html', 'page-end.html', 'style.css', 'launcher.mjs', 'qr.svg'))):
+    for f in (cgi, *(assets / x for x in ('page-start.html', 'page-end.html', 'style.css', 'launcher.mjs', 'qr.mjs', 'qr.svg'))):
         if not f.is_file():
             parser.error(f'Missing {f}; use the repository root after applying the r18 patch')
     if args.empty and args.four:
@@ -146,7 +146,7 @@ esac''')
                     self.send_error(404); return
                 if url.path == '/' or url.path == BASE:
                     path_info = ''
-                elif re.fullmatch(re.escape(BASE) + r'/(style\.css|launcher\.mjs|qr\.svg)', url.path):
+                elif re.fullmatch(re.escape(BASE) + r'/(style\.css|launcher\.mjs|qr\.mjs|qr\.svg)', url.path):
                     path_info = url.path[len(BASE):]
                 elif url.path.startswith('/preview-app/'):
                     slug = url.path.removeprefix('/preview-app/').strip('/')

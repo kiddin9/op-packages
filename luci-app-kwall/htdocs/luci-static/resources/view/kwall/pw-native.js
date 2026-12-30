@@ -284,8 +284,16 @@
 		var m = p.match(/^(.*\/services\/[^/]+)/);
 		return m ? m[1] : '/cgi-bin/luci/admin/services/kwall';
 	}
+	function pwDecodePcdata(s) {
+		if (s == null) return '';
+		return String(s).replace(/&#(34|38|39|60|62);/g, function (_m, code) {
+			return String.fromCharCode(Number(code));
+		});
+	}
+	window.pwDecodePcdata = pwDecodePcdata;
+
 	function buildSmartToastContent(container, rawMsg, opts) {
-		var str = String(rawMsg == null ? '' : rawMsg);
+		var str = pwDecodePcdata(rawMsg);
 		var baseSvc = resolveKwallServiceBase();
 		var lastIdx = 0;
 		var hasAutoLink = false;
@@ -316,7 +324,7 @@
 			var actA = document.createElement('a');
 			actA.className = 'pw-toast-link';
 			actA.href = opts.actionHref || 'javascript:void(0)';
-			actA.textContent = opts.actionText;
+			actA.textContent = pwDecodePcdata(opts.actionText);
 			actA.addEventListener('click', function (ev) {
 				ev.stopPropagation();
 				if (typeof opts.onAction === 'function') {
@@ -400,7 +408,7 @@
 		btn.__pwOrigText = (btn.tagName === 'INPUT') ? btn.value : btn.textContent;
 		btn.setAttribute('data-pw-confirming', '1');
 		btn.classList.add('pw-inline-confirming');
-		var lbl = confirmLabel || '确认？';
+		var lbl = pwDecodePcdata(confirmLabel || '确认？');
 		if (btn.tagName === 'INPUT') btn.value = lbl;
 		else btn.textContent = lbl;
 		btn.__pwConfirmTimer = setTimeout(function () {
@@ -426,22 +434,22 @@
 		card.className = 'cbi-section pw-modal-card';
 		card.style.width = 'min(430px, 100%)';
 		var h3 = document.createElement('h3');
-		h3.textContent = opts.title || '确认操作';
+		h3.textContent = pwDecodePcdata(opts.title || '确认操作');
 		var body = document.createElement('div');
 		body.className = 'cbi-section-node pw-pad-node';
 		var p = document.createElement('div');
 		p.style.cssText = 'font-size:13.5px;line-height:1.6;margin-bottom:14px;white-space:pre-line;';
-		p.textContent = opts.message || '';
+		p.textContent = pwDecodePcdata(opts.message || '');
 		var foot = document.createElement('div');
 		foot.className = 'pw-modal-footer';
 		var bCancel = document.createElement('button');
 		bCancel.type = 'button';
 		bCancel.className = 'btn cbi-button cbi-button-neutral';
-		bCancel.textContent = opts.cancelText || '取消';
+		bCancel.textContent = pwDecodePcdata(opts.cancelText || '取消');
 		var bOk = document.createElement('button');
 		bOk.type = 'button';
 		bOk.className = 'btn cbi-button ' + (opts.danger ? 'cbi-button-remove' : 'cbi-button-apply');
-		bOk.textContent = opts.confirmText || '确认';
+		bOk.textContent = pwDecodePcdata(opts.confirmText || '确认');
 
 		var close = function () { mask.remove(); };
 		bCancel.onclick = close;
@@ -771,7 +779,7 @@
 
 	function gsT(key, zhFb) {
 		var dict = window.KW_GSEARCH_I18N || {};
-		return dict[key] || zhFb;
+		return pwDecodePcdata(dict[key] || zhFb);
 	}
 
 	var KWALL_SETTINGS_CATALOG = [
@@ -779,16 +787,16 @@
 		{ cat: '概览与基础', title: '零重载实时切换台、定向清流与隐藏超时节点', desc: '毫秒级热切主节点、按调用链定向排空旧连接、隐藏超时节点、一键快切全局/分流/直连模式', kw: 'live switchboard hot switch drain old connections hide timeout degraded self heal sparkline route mode quick switch 实时切换 热切换 秒切 定向清流 重连旧连接 隐藏超时 零重载 亚健康', path: '/settings', hl: 'pw_ls_toggle_btn' },
 		{ cat: '节点与订阅', title: '单订阅协议过滤白名单与节点名称幂等前缀', desc: '按 VLESS / Hysteria2 / TUIC / AnyTLS 协议类型筛选订阅节点并自动冠以机场专属前缀', kw: 'subscription protocol filter whitelist blacklist remark prefix 订阅 协议过滤 白名单 黑名单 节点前缀 幂等前缀', path: '/node_list?tab=subscribe', hl: '' },
 		{ cat: '连接与诊断', title: '定时更新结构化执行台账与事件日志簿 (Logbook)', desc: '查看订阅与分流规则集定时更新起止耗时、304 状态、节点变更数及系统自愈台账', kw: 'cron ledger scheduled task execution history logbook 定时任务 执行台账 历史 耗时 304 订阅日志 规则更新台账', path: '/log?type=logbook', hl: '' },
-		{ cat: '概览与基础', title: '端口与基础 DNS / 一键智能测速调优', desc: 'TCP/UDP 转发端口、直连 DNS、远程 DoH/DoH3 与自动测速择优', kw: 'ports base dns auto tune doh doh3 端口 基础dns 智能测速 自动调优 223.5.5.5 8.8.8.8 1.1.1.1', path: '/settings?expand=underlay', expand: 'underlay', hl: 'v2ray_dns_mode' },
-		{ cat: '概览与基础', title: 'FakeDNS 极速秒开', desc: '为代理域名返回虚拟 FakeIP 消除二次远程 DNS 往返延迟', kw: 'fakedns fakeip 虚拟ip 秒开 远程dns', path: '/settings?expand=underlay', expand: 'underlay', hl: 'remote_fakedns' },
-		{ cat: '概览与基础', title: '屏蔽代理 QUIC (UDP 443 回退 TCP)', desc: '规避晚高峰运营商对海外 UDP 443 的 QoS 限速丢包，无感回退 TCP', kw: 'quic udp 443 http3 youtube 卡顿 限速 丢包 disable proxy quic', path: '/settings?expand=underlay', expand: 'underlay', hl: '_basic_disable_proxy_quic' },
+		{ cat: '概览与基础', title: '基础 DNS / 一键智能测速调优', desc: '直连 DNS、远程 DoH/DoH3 与自动测速择优（默认常驻展开）', kw: 'base dns auto tune doh doh3 基础dns 智能测速 自动调优 223.5.5.5 8.8.8.8 1.1.1.1', path: '/settings', hl: 'v2ray_dns_mode' },
+		{ cat: '高级 DNS', title: 'FakeDNS 总开关与真实 IP 场景豁免', desc: '统一总开关：为所有代理域名与分流代理通道返回虚拟 FakeIP，并为游戏/银行/STUN 自动保留真实 IP', kw: 'fakedns fakeip bypass presets remote_fakedns 虚拟ip 秒开 游戏 网银 stun', path: '/other?tab=adv', tab: 'adv', hl: 'remote_fakedns' },
+		{ cat: '透明转发', title: '禁用代理 QUIC (UDP 443 回退 TCP)', desc: '权威单一开关：规避晚高峰运营商对海外 UDP 443 的 QoS 限速丢包，无感回退 TCP', kw: 'quic udp 443 http3 youtube 卡顿 限速 丢包 disable proxy quic', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'udp_proxy_drop_ports' },
 		{ cat: '智能优选', title: '智能优选与故障自动切换 (Smart Optimal)', desc: '多备选节点健康探测、高倍率剔除、故障秒切与自动回切主节点', kw: 'smart optimal failover backup health check 智能优选 故障转移 自动切换 备选池 回切', path: '/failover', hl: 'failover_enable' },
 		{ cat: '节点与订阅', title: '节点列表、单进程极速批量真测速、真 UDP 探测与清理超时', desc: '单实例批量 URL 测速、真 UDP 连通探测、一键清理超时节点、解锁探测与二维码分享', kw: 'node list urltest tcping udp stun speed microtest mbps keep_top keep top chain timeline clean timeout clean_timeout custom json custom_json security plaintext unlock qrcode share 节点列表 批量测速 真udp 带宽微测 智能瘦身 链式轨道 清理超时 自定义出站 安全风险 解锁 二维码 分享链接 去重', path: '/node_list?tab=list', tab: 'list', hl: 'pw_nodelist_toolbar' },
 		{ cat: '节点与订阅', title: '全格式机场订阅管理 (Clash / Sing-Box / Surge / Surfboard)、地区策略组与悬空引用巡检', desc: '兼容 Surge/Surfboard .conf 订阅与 [Panel] 公告、自动测速排序、无 UDP 预警与悬空节点引用一键修复', kw: 'subscription airport surge surfboard managed-config panel dangling references no-udp filter cron quota profile-title support-url post_update_workflow workflow region group 机场 订阅 悬空引用 无udp 定时更新 自动命名 官网 失败定责 地区策略组', path: '/node_list?tab=overview', tab: 'overview', hl: 'pw_nm_overview_panel' },
-		{ cat: '分流与设备', title: '分流规则与通道策略 (Simple Shunt)', desc: '按 AI / 流媒体 / 游戏 / 国内直连将流量分流至不同节点或动态区域池', kw: 'simple shunt rules openai netflix telegram youtube 分流规则 通道 策略 极简分流', path: '/simple_shunt?tab=rules', tab: 'rules', hl: 'cbi-kwall-simple_shunt_rule' },
+		{ cat: '分流与设备', title: '简洁分流与通道策略 (Simple Shunt)', desc: '按 AI / 流媒体 / 游戏 / 国内直连将流量分流至不同节点或动态区域池', kw: 'simple shunt rules openai netflix telegram youtube 简洁分流 分流规则 通道 策略 极简分流', path: '/simple_shunt?tab=rules', tab: 'rules', hl: 'cbi-kwall-simple_shunt_rule' },
 		{ cat: '分流与设备', title: '分流拓扑全景图与规则试运行 (Dry-Run)', desc: '可视化检视分流链路与输入任意域名/IP 模拟命中通道', kw: 'shunt topology dry run simulate 分流拓扑 试运行 模拟匹配 全景图', path: '/simple_shunt?tab=topology', tab: 'topology', hl: 'pw_shunt_flat_tabs' },
 		{ cat: '分流与设备', title: '局域网设备访问控制 (按 MAC / IP 分流或免代理)', desc: '指定手机、电视、NAS、游戏机走全局、直连免代理或专属节点', kw: 'device access control lan acl mac ip 局域网设备 访问控制 旁路 免代理 电视 游戏机 nas', path: '/devices', hl: 'cbi-kwall' },
-		{ cat: '分流与设备', title: '自定义直连 / 代理 / 屏蔽名单', desc: '手动编辑优先匹配的自定义域名与 IP/CIDR 黑白名单', kw: 'custom rule lists whitelist blacklist block direct proxy 自定义规则 白名单 黑名单 强制直连 强制代理 广告屏蔽', path: '/rule?tab=custom_list', tab: 'custom_list', hl: 'pw_shunt_flat_tabs' },
+		{ cat: '分流与设备', title: '自定义列表（直连 / 代理 / 屏蔽）', desc: '单节点与分流模式通用的三栏域名/IP/CIDR 混贴编辑器（直连列表、代理列表、屏蔽黑洞，保存即热生效）', kw: 'custom lists rule lists whitelist blacklist block direct proxy 自定义列表 自定义规则 白名单 黑名单 直连列表 代理列表 屏蔽列表 固定直连 固定代理 固定屏蔽', path: '/simple_shunt?tab=pin_lists', tab: 'pin_lists', hl: 'pw_pin_lists_panel' },
 		{ cat: '分流与设备', title: '规则集透视镜 (SRS / Geosite 查询)', desc: '检索内置规则集中包含哪些具体域名与网段，一键核查归属', kw: 'rule-set inspector srs geosite geoip 规则集透视 搜索域名 包含查询', path: '/rule?tab=srs_view', tab: 'srs_view', hl: 'pw_shunt_flat_tabs' },
 		{ cat: '分流与设备', title: '规则库更新与外部规则集防毒化缓存管家 (External Rulesets)', desc: '更新 GFWList/Chnroute，管理自定义远程 SRS/JSON 规则集缓存并一键清理孤儿缓存', kw: 'rule library update external rulesets srs magic orphan cache gfwlist chnroute chnlist geosite 规则更新 外部规则集 缓存管家 孤儿清理 防毒化', path: '/rule?tab=rule_update', tab: 'rule_update', hl: 'pw_shunt_flat_tabs' },
 		{ cat: '高级 DNS', title: '外部 DNS 协同模式 (AdGuardHome / MosDNS / SmartDNS)', desc: '固定本地分流 DNS 端口供上游 AdGuardHome 或 MosDNS 无冲突串联', kw: 'external dns coop adguardhome mosdns smartdns 外部dns 协同模式 串联 固定端口 1253', path: '/other?tab=adv', tab: 'adv', hl: 'dns_coop_enable' },
@@ -799,13 +807,13 @@
 		{ cat: '透明转发', title: 'WebRTC 真实公网 IP 防漏保护', desc: '阻断浏览器 STUN 旁路探测真实宽带公网 IP', kw: 'webrtc stun leak protection 防漏 真实ip 浏览器泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'webrtc_leak_guard' },
 		{ cat: '透明转发', title: '重载零泄漏护盾 (Reload Zero-Leak Shield)', desc: '完整重载窗口期通过独立内核护盾表原子拦截代理流量外泄，国内直连零中断并防止 TUN 路由回落泄漏', kw: 'reload zero leak shield guard blackhole quic fallback tun table 106 重载 零泄漏 防漏 护盾 黑洞 重启泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'reload_leak_guard' },
 		{ cat: '透明转发', title: '路由器本机代理与本机直连豁免服务 (DDNS / Tailscale / Samba)', desc: '控制路由器自身流量是否走代理，并豁免本机 BT/PT、DDNS、ZeroTier 等进程', kw: 'localhost proxy local bypass daemons ddns tailscale zerotier aria2 qbittorrent 本机代理 本机豁免', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'localhost_proxy' },
-		{ cat: '透明转发', title: '不转发端口豁免 / DSCP 与 FWMark 报文标记免代理', desc: '跳过 PT 下载端口或按 DSCP / 防火墙 fwmark 豁免特定流量', kw: 'no redir ports bypass dscp fwmark mwan3 不转发端口 端口豁免 标记', path: '/other?tab=forwarding&expand=fwd_mark', tab: 'forwarding', expand: 'fwd_mark', hl: 'tcp_no_redir_ports' },
+		{ cat: '透明转发', title: 'TCP/UDP 转发端口、不转发豁免与 DSCP/FWMark 标记', desc: '统一管理透明代理拦截端口、PT 下载豁免端口及 DSCP/fwmark 免代理标记', kw: 'redir ports no redir ports bypass dscp fwmark mwan3 转发端口 不转发端口 端口豁免 标记', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'tcp_redir_ports' },
 		{ cat: '核心与抗封锁', title: '本地 Socks5 / HTTP 混合代理监听', desc: '开启局域网显式代理端口 (Socks5 / HTTP Mixed Port)', kw: 'socks5 http mixed port 本地代理 混合端口 显式代理', path: '/other?tab=Socks', tab: 'Socks', hl: 'socks_enabled' },
 		{ cat: '核心与抗封锁', title: '抗 SNI 分片与伪装 (TLS Fragment / SNI Spoof)', desc: '切分 TLS ClientHello 握手报文对抗极端环境下的 SNI 嗅探阻断', kw: 'tls record tcp fragment sni spoof 抗封锁 分片 伪装 阻断', path: '/other?tab=core', tab: 'core', hl: '_tls_fragment_mode' },
 		{ cat: '系统维护', title: '配置备份、快照回滚、WebDAV 云同步与开机延迟启动', desc: '本地备份恢复、WebDAV 云盘一键同步回滚、进程守护与开机延迟', kw: 'backup restore snapshot webdav cloud nas jianguoyun alist nextcloud reset start delay 备份 恢复 快照 云备份 云盘 坚果云 群晖 重置 开机延迟', path: '/other?tab=maintain', tab: 'maintain', hl: '_webdav_cloud_div' },
 		{ cat: '系统维护', title: '核心组件版本与 OpenWrt 软件包在线更新', desc: '查看 KWall / Sing-Box / ChinaDNS-NG 版本并通过 opkg / apk 检查与更新软件包', kw: 'app update pkg opkg apk sing-box chinadns-ng version 组件状态 核心版本 软件包更新 升级', path: '/other?tab=maintain', tab: 'maintain', hl: 'app_version' },
 		{ cat: '连接与诊断', title: '实时连接监控、直连域名嗅探与一键分流固定', desc: '查看当前局域网所有活跃连接、展开完整路由链路、过滤正则并一键改分流', kw: 'live connections sniff direct pin rule regex 实时连接 活跃连接 嗅探 一键分流 正则', path: '/log?type=conns', tab: 'conns', hl: 'pw_conn_filter_inp' },
-		{ cat: '连接与诊断', title: '故障自检、Google 送中检测、受控抓包 (SSHDump / PCAP) 与 NAT 探测', desc: '检测出口 IP 是否被 Google 标记送中、生成 Wireshark SSH 远程抓包命令或导出 2MB 封顶微抓包', kw: 'diagnostics selfcheck google area check cn marked sshdump wireshark pcap tcpdump packet capture leak shield underlay wan censorship nat fullcone 诊断 自检 送中检测 抓包 远程抓包 隐私防漏 宽带封锁 nat类型', path: '/log?type=diag', tab: 'diag', hl: '_log_fieldset' },
+		{ cat: '连接与诊断', title: '网络诊断：故障自检、送中检测、受控抓包 (PCAP) 与 NAT 探测', desc: '检测出口 IP 是否被 Google 标记送中、生成 Wireshark SSH 远程抓包命令或导出 2MB 封顶微抓包', kw: 'network diagnostics selfcheck google area check cn marked sshdump wireshark pcap tcpdump packet capture leak shield underlay wan censorship nat fullcone 网络诊断 诊断 自检 送中检测 抓包 远程抓包 隐私防漏 宽带封锁 nat类型', path: '/log?type=diag', tab: 'diag', hl: '_log_fieldset' },
 		{ cat: '连接与诊断', title: '结构化事件账本 (Logbook · 异常断电 / 熔断 / 崩溃恢复)', desc: '零闪存磨损折叠记录配置拒绝、异常断电重启、进程守护自愈与订阅/规则更新故障', kw: 'logbook event ledger crash oom power cut unclean exit emergency bypass 事件账本 异常断电 崩溃恢复 熔断历史 故障记录', path: '/log?type=logbook', tab: 'logbook', hl: '_log_fieldset' },
 		{ cat: '连接与诊断', title: '运行日志与当前生效 Sing-Box 完整配置检视', desc: '实时查看服务脚本日志、Sing-Box 核心日志（默认凭据脱敏）与当前运行 JSON 配置', kw: 'service log core log mask redact credentials trace session 10m debug running config json 服务日志 核心日志 凭据脱敏 排障录制 限时debug 运行配置', path: '/log?type=main', tab: 'main', hl: 'pw_log_filter_inp' },
 		{ cat: '服务端', title: 'KWall 服务端 (回家 VPN / 入站节点部署)', desc: '在公网或家庭有公网 IP 的路由器上一键搭建回家代理服务端', kw: 'server side inbound vpn home 服务端 回家 入站搭建', path: '/server', hl: 'cbi-kwall_server' }
@@ -855,7 +863,7 @@
 		if (!expandKey) return;
 		if (expandKey === 'underlay') {
 			var uBtn = document.getElementById('pw_underlay_toggle_btn');
-			var hiddenRow = document.querySelector('div.cbi-value[id$="-v2ray_dns_mode"].pw-adv-hidden, div.cbi-value[id$="-_basic_tcp_redir_ports"].pw-adv-hidden');
+			var hiddenRow = document.querySelector('div.cbi-value[id$="-v2ray_dns_mode"].pw-adv-hidden');
 			if (hiddenRow && typeof window.pwToggleBasicUnderlay === 'function') {
 				window.pwToggleBasicUnderlay();
 			} else if (hiddenRow && uBtn) {
@@ -988,8 +996,8 @@
 			}
 		}
 		var needSrv = {
-			'vless': 1, 'vmess': 1, 'trojan': 1, 'shadowsocks': 1, 'hysteria': 1, 'hysteria2': 1,
-			'tuic': 1, 'anytls': 1, 'socks': 1, 'http': 1, 'ssh': 1, 'naive': 1, 'shadowtls': 1, 'mieru': 1, 'trusttunnel': 1
+			'vless': 1, 'vmess': 1, 'trojan': 1, 'shadowsocks': 1, 'hysteria2': 1,
+			'tuic': 1, 'anytls': 1, 'socks': 1, 'http': 1, 'ssh': 1, 'naive': 1, 'shadowtls': 1
 		};
 		if (needSrv[otype]) {
 			if (typeof ob.server !== 'string' || !ob.server.trim()) {
@@ -1224,14 +1232,14 @@
 				blocked: (!trOn && !isRun) ? '服务未运行' : '',
 				kw: 'debug trace log 抓错 调试日志 排障',
 				run: function () {
-					runPostAction('/trace_session_action', { act: trOn ? 'stop' : 'start', duration: '600' }, trOn ? '已停止 Debug 抓错会话' : '已开启 10 分钟 Debug 抓错', 'core');
+					runPostAction('/trace_session_action', { act: trOn ? 'stop' : 'start', duration: '600' }, trOn ? '已免重启停止 Debug 抓错会话' : '已免重启开启 10 分钟 Debug 抓错', 'hot');
 				}
 			});
 
 			cmds.push({
 				kind: 'cmd',
 				title: '🌍 运行 Google 送中与区域可用性检测',
-				desc: '跳转到分流诊断页并测量当前出口在 Google / YouTube 的识别地区',
+				desc: '跳转到网络诊断页并测量当前出口在 Google / YouTube 的识别地区',
 				cat: '⚡ 排障工具',
 				badge: '⚡ 跳转检测',
 				kw: 'google area check 送中 区域 诊断',
@@ -1716,13 +1724,13 @@
 			b.type = 'button';
 			b.className = 'pw-bare-btn pw-pop-menu-item' + (it.danger ? ' is-danger' : '');
 			b.setAttribute('role', 'menuitem');
-			if (it.title) b.title = it.title;
+			if (it.title) b.title = pwDecodePcdata(it.title);
 			var ico = document.createElement('span');
 			ico.className = 'pw-pop-menu-ico';
 			ico.textContent = it.icon || '';
 			var lbl = document.createElement('span');
 			lbl.className = 'pw-pop-menu-lbl';
-			lbl.textContent = it.label || '';
+			lbl.textContent = pwDecodePcdata(it.label || '');
 			b.appendChild(ico);
 			b.appendChild(lbl);
 			b.addEventListener('click', function (ce) {

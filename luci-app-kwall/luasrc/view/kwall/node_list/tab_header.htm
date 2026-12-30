@@ -260,6 +260,7 @@ local sub_count = tonumber(self.sub_count) or 0
 			// 1. Subscription Health Cards
 			var subs = data.subscriptions || [];
 			window._pwOvSubsCache = subs;
+			window._pwGlobalPostWf = data.global_post_update_workflow || "1";
 			window._pwOvServiceRunning = !!data.service_running;
 			html += '<div class="pw-ov-sec-title" style="margin-top:0;">'
 				+ '<span>📡 <%:Subscription Health Cards%> (' + subs.length + ')</span>'
@@ -317,7 +318,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						+ (s.tested_ok > 0 ? '<span class="pw-pill pw-pill-green" style="font-size:11.5px;"><%:Online%>: ' + s.tested_ok + '</span>' : '')
 						+ (s.failed > 0 ? '<span class="pw-pill pw-pill-amber" style="font-size:11.5px;"><%:Timeout%>: ' + s.failed + '</span>' : '')
 						+ (s.sub_dns ? '<span class="pw-pill pw-pill-purple" style="font-size:11px;" title="<%:Subscription Exclusive DNS%>: ' + pwOvEsc(s.sub_dns) + '">DNS · <%:Exclusive%></span>' : '')
-						+ ((s.post_update_workflow === '1' || s.post_update_workflow === '2') ? '<span class="pw-pill pw-pill-green" style="font-size:11px;" title="<%:Post-Update Automated Workflow%>">⚡ <%:Auto Test & Sort%></span>' : '')
+						+ (((s.eff_post_update_workflow || s.post_update_workflow) === '1' || (s.eff_post_update_workflow || s.post_update_workflow) === '2') ? '<span class="pw-pill pw-pill-green" style="font-size:11px;" title="<%:Post-Update Automated Workflow%>">⚡ <%:Auto Test & Sort%></span>' : '')
 						+ (s.suggest_interval ? '<span class="pw-pill pw-pill-slate" style="font-size:11px;" title="<%:Provider recommended update interval%>">⏱ ' + pwOvEsc(s.suggest_interval) + 'h</span>' : '')
 						+ (s.web_page_url ? '<a class="pw-pill pw-pill-blue" style="font-size:11px;text-decoration:none;" href="' + pwOvEsc(s.web_page_url) + '" target="_blank" rel="noopener noreferrer">🌐 <%:Official Site%> ↗</a>' : '')
 						+ (s.support_url ? '<a class="pw-pill pw-pill-slate" style="font-size:11px;text-decoration:none;" href="' + pwOvEsc(s.support_url) + '" target="_blank" rel="noopener noreferrer">💬 <%:Support%> ↗</a>' : '')
@@ -875,8 +876,8 @@ local sub_count = tonumber(self.sub_count) or 0
 					<label for="pw_sd_sub_workflow"><%:Post-Update Automated Workflow%></label>
 					<select id="pw_sd_sub_workflow" class="cbi-input-select">
 						<option value="global"><%:Follow Global Workflow Setting%></option>
-						<option value="0"><%:Update Nodes Only%></option>
 						<option value="1"><%:Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)%></option>
+						<option value="0"><%:Update Nodes Only%></option>
 						<option value="2"><%:Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort%></option>
 					</select>
 				</div>
@@ -1100,6 +1101,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						window._pwOvSubsCache[i].update_interval_mode = savedIv;
 						window._pwOvSubsCache[i].sub_auto_dns = savedDns;
 						window._pwOvSubsCache[i].post_update_workflow = savedWf;
+						window._pwOvSubsCache[i].eff_post_update_workflow = (!savedWf || savedWf === "global") ? (window._pwGlobalPostWf || "1") : savedWf;
 						window._pwOvSubsCache[i].country_filter = document.getElementById("pw_sd_sub_cfilter").value.trim().toUpperCase();
 						window._pwOvSubsCache[i].chain_proxy = document.getElementById("pw_sd_sub_chain").value;
 						window._pwOvSubsCache[i].filter_discard_list = savedDiscard;
@@ -1118,6 +1120,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						update_interval_mode: savedIv,
 						sub_auto_dns: savedDns,
 						post_update_workflow: savedWf,
+						eff_post_update_workflow: (!savedWf || savedWf === "global") ? (window._pwGlobalPostWf || "1") : savedWf,
 						filter_discard_list: savedDiscard,
 						filter_keep_list: savedKeep
 					});

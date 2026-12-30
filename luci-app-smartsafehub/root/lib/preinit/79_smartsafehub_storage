@@ -3,8 +3,9 @@
 # SMARTSAFEHUB_FIRSTBOOT_STORAGE_CONTRACT=1
 # SMARTSAFEHUB_FIRSTBOOT_STABLE_CONTRACT=1
 # SMARTSAFEHUB_AX3000Q_FIRSTBOOT_CONTRACT=1
+# SMARTSAFEHUB_AX3000SE_CONTRACT=1
 # ROM-enabled storage preparation. Never infer first install from volume size alone.
-# Both models follow the same rule: a volume in use or a settings backup wins.
+# Every model follows the same rule: a volume in use or a settings backup wins.
 # File names left by the OEM firmware are never used to decide.
 sshstorage_kmsg=/dev/kmsg
 # The console is not kept. The kernel log shows after boot why a step was skipped.
@@ -24,7 +25,7 @@ sshstorage_layout() (
     case "$6" in 4:rootfs2:dynamic:*) ;; *) exit 1 ;; esac
 )
 
-# AX3000Q has three volumes. Factory keeps the data volume at ID 3 (new device)
+# AX3000Q and AX3000SE have three volumes. Factory keeps the data volume at ID 3 (new device)
 # or 0 (after OEM restoration); Sysupgrade uses ID 2. Any other set is refused.
 # Prints the same form as recovery_snapshot; the data volume may be absent.
 sshstorage_q_snapshot() (
@@ -213,7 +214,8 @@ sshstorage_preinit() (
     . /usr/lib/smartsafehub/recovery-pilot.sh
     . /usr/lib/smartsafehub/recovery-prepare.sh
     if sshrec_q_gate ''; then
-        sshstorage_q=1; device=iptime-ax3000q
+        sshstorage_q=1; device="$(sshrec_q_model)" || exit 0
+        device="iptime-${device#iptime,}"
     elif sshrec_restore_gate ''; then
         sshstorage_q=0; device=iptime-ax3000sm
     else

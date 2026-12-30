@@ -1,0 +1,34 @@
+{
+	"luci-app-rddns": {
+		"description": "Grant access to RDDNS configuration and control interface",
+		"read": {
+			"uci": [ "rddns", "network" ],
+			"ubus": {
+				"luci.rddns": [
+					"service_status",
+					"get_health",
+					"get_status",
+					"get_record",
+					"get_log",
+					"list_dns_providers",
+					"list_notify_channels"
+				],
+				"network.interface": [ "dump" ],
+				"network.device": [ "status" ]
+			}
+		},
+		"write": {
+			"uci": [ "rddns" ],
+			"ubus": {
+				"luci.rddns": [
+					"service_action",
+					"diagnose_record",
+					"sync_record",
+					"clear_record_error",
+					"test_notify",
+					"reload_config"
+				]
+			}
+		}
+	}
+}

@@ -1,11 +1,14 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { fetchSafeShieldStatistics, setSafeShieldStatisticsPrivacy } from '../api/safeshield';
+import { fetchDeviceRegistrationStatus } from '../api/smartsafehub';
 import type { SafeShieldStatistics } from '../types/safeshield';
-import { statisticsPrivacyDraft, supportsStatisticsPrivacy, needsStatisticsConsent, statisticsUploadTiming } from '../utils/statisticsPrivacy';
+import { errorCode } from '../utils/errors';
+import { isStatisticsCloudNotReady, statisticsCloudNeedsAccount, statisticsPrivacyDraft, statisticsSaveFailure, supportsStatisticsPrivacy, needsStatisticsConsent, statisticsUploadTiming, type StatisticsSaveFailure } from '../utils/statisticsPrivacy';
 import { DatabaseIcon, DevicesIcon, GlobeIcon, ShieldIcon, SettingsIcon } from './Icons';
 
 const cardClass = 'mb-5 min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6';
+const accountLinkClass = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-teal-700 px-4 py-2 text-sm font-bold text-white no-underline';
 const buttonClass = 'rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 disabled:opacity-50';
 
 export function StatisticsPrivacySummary({ data, onOpen, disabled, compact = false }: {
@@ -76,8 +79,9 @@ function StatisticsExample() {
   </div>;
 }
 
-export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disabled }: {
+export function StatisticsPrivacyCard({ data, accountRegistered, refresh, onSaved, onClose, disabled }: {
   data: SafeShieldStatistics;
+  accountRegistered: boolean | null;
   refresh: () => Promise<unknown>;
   onSaved: (data: SafeShieldStatistics) => void;
   onClose?: () => void;
@@ -86,7 +90,8 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
   const [draft, setDraft] = useState(() => statisticsPrivacyDraft(data));
   const { local, cloud, names, clients } = draft;
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [failure, setFailure] = useState<StatisticsSaveFailure | null>(null);
+  const needsAccount = statisticsCloudNeedsAccount(accountRegistered);
   const reconsent = data.cloudSyncStatus === 'reconsent';
   useEffect(() => {
     setDraft(statisticsPrivacyDraft(data));
@@ -95,7 +100,7 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
   async function save(nextLocal: boolean, nextCloud: boolean, nextNames = false, nextClients: string[] = []) {
     if (busy || disabled || !supportsStatisticsPrivacy(data)) return;
     setBusy(true);
-    setMessage('');
+    setFailure(null);
     try {
       await setSafeShieldStatisticsPrivacy(nextLocal, nextCloud, nextNames, nextClients);
       // Read after the mutation, not an already in-flight polling response.
@@ -107,9 +112,14 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
         throw new Error('Statistics privacy state was not confirmed');
       }
       onSaved(saved);
-    } catch {
-      await refresh().catch(() => undefined);
-      setMessage('설정 적용을 확인하지 못했습니다. 현재 설정을 확인하고 다시 시도해 주세요.');
+    } catch (error) {
+      const code = errorCode(error);
+      // Read the current registration: the shared one can be a minute old.
+      const [account] = await Promise.all([
+        isStatisticsCloudNotReady(code) ? fetchDeviceRegistrationStatus().catch(() => null) : null,
+        refresh().catch(() => undefined),
+      ]);
+      setFailure(statisticsSaveFailure(code, account));
     } finally {
       setBusy(false);
     }
@@ -137,7 +147,11 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
         <PrivacyOption icon={<GlobeIcon class="size-5" />} title="어디서나 보호 현황 확인"
           benefit="외출 중에도 클라우드 콘솔에서 우리 집의 보호 현황을 확인하세요."
           notice="공유기 전체의 시간대별 DNS 요청·차단 건수와 생성 시각, 선택 기기의 임의 ID와 시간대별 집계를 약 30분마다 서버로 전송합니다. 계정·등록 공유기와 연결되며 서버는 접속 IP도 처리합니다. Free 7일 / Pro 30일 보관. 최초 동의 시 등록 및 서버 연결이 필요합니다."
-          checked={cloud} disabled={!local} onChange={value => setDraft(old => value ? { ...old, cloud: true } : { ...old, cloud: false, names: false })} />
+          checked={cloud} disabled={!local || (needsAccount && !cloud)} onChange={value => setDraft(old => value ? { ...old, cloud: true } : { ...old, cloud: false, names: false })} />
+        {needsAccount && <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+          <p class="m-0 min-w-0 flex-1 basis-60">클라우드 통계를 켜려면 먼저 공유기를 SmartSafeHub 계정에 연결해 주세요.</p>
+          <a class={accountLinkClass} href="#account">계정 연결하기</a>
+        </div>}
         <PrivacyOption icon={<DevicesIcon class="size-5" />} title="클라우드에 기기 이름 표시"
           benefit="iPhone, MacBook 등 자동으로 확인된 이름으로 기기를 쉽게 구분하세요."
           notice="선택 기기의 실제 호스트명을 클라우드 통계와 함께 전송하며, 설정 변경 시 이미 통계가 있는 기기의 현재 이름을 먼저 동기화할 수 있습니다. 같은 보관기간을 적용합니다. 이름에 개인정보가 포함될 수 있으며 IP·MAC 주소 형태의 이름은 전송하지 않습니다. 이름 표시를 끄면 서버 반영 후 기존 이름이 정리됩니다."
@@ -161,7 +175,11 @@ export function StatisticsPrivacyCard({ data, refresh, onSaved, onClose, disable
         {onClose && <button class={buttonClass} type="button" disabled={busy} onClick={onClose}>취소</button>}
       </div>
       <p class="mt-3 mb-0 text-xs text-slate-600">SafeShield에서 언제든지 설정을 변경할 수 있습니다. · 동의 문안 v{data.privacyPolicyVersion}</p>
-      {message && <p role="alert" class="mt-3 mb-0 text-sm text-amber-700">{message}</p>}
+      {failure && <div role="alert" class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+        <p class="m-0 font-bold">{failure.title}</p>
+        <p class="mt-1 mb-0">{failure.message}</p>
+        {failure.link && <a class={`mt-3 ${accountLinkClass}`} href={failure.link.href}>{failure.link.label}</a>}
+      </div>}
     </section>
   );
 }

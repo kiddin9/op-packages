@@ -156,9 +156,7 @@ local simple_json = self.simple_map_json or "{}"
 			return s.length > 26 ? (s.slice(0, 24) + "…") : s;
 		}
 
-		function buildUnderlayLiveSummary(isSimple) {
-			const tcpP = summarizePortVal(getCbiFieldValue("_basic_tcp_redir_ports"), false);
-			const udpP = summarizePortVal(getCbiFieldValue("_basic_udp_redir_ports"), true);
+		function buildUnderlayLiveSummary() {
 			const scen = getCbiFieldValue("network_mode") || "outbound";
 			const isRh = (scen === "returnhome");
 			const rProto = (getCbiFieldValue("v2ray_dns_mode") || "doh").toUpperCase();
@@ -183,25 +181,23 @@ local simple_json = self.simple_map_json or "{}"
 			} else if (dMode === "udp" || dMode === "tcp") {
 				dText = dMode.toUpperCase() + " (" + (shortEndpointHost(getCbiFieldValue(isRh ? "_direct_dns_rh_l4" : "_direct_dns_ob_l4")) || "53") + ")";
 			}
-			const fakeOn = !isSimple && (getCbiFieldValue("remote_fakedns") === "1");
-			const rLabel = (rProto === "HTTP3" ? "DoH3" : rProto) + (rHost ? (" (" + rHost + ")") : "") + (fakeOn ? " + FakeDNS" : "");
-			const quicDrop = !isRh && (getCbiFieldValue("_basic_disable_proxy_quic") !== "0");
-			const quicTxt = !isRh ? (" · <%:Proxy QUIC%>: " + (quicDrop ? "<%:TCP Fallback%>" : "<%:Allowed%>")) : "";
-			return "TCP: " + tcpP + " · UDP: " + udpP + quicTxt + " · <%:Remote DNS%>: " + rLabel + " · <%:Direct DNS%>: " + dText;
+			const rLabel = (rProto === "HTTP3" ? "DoH3" : rProto) + (rHost ? (" (" + rHost + ")") : "");
+			return "<%:Remote DNS%>: " + rLabel + " · <%:Direct DNS%>: " + dText;
 		}
 
 		function getUnderlayRows() {
-			const fwdDiv = document.querySelector('div.cbi-value[id$="-_div_forwarding"]');
-			if (!fwdDiv || !fwdDiv.parentElement) return { fwdDiv: null, rows: [] };
+			const rawBar = document.querySelector('div.cbi-value[id$="-_underlay_bar"]') || document.getElementById("pw_simple_underlay_bar");
+			const anchor = rawBar ? (rawBar.classList.contains("cbi-value") ? rawBar : (rawBar.closest(".cbi-value") || rawBar)) : null;
+			if (!anchor || !anchor.parentElement) return { fwdDiv: null, rows: [] };
 			const rows = [];
-			let cur = fwdDiv;
+			let cur = anchor.nextElementSibling;
 			while (cur) {
 				if (cur.nodeType === 1 && cur.classList && cur.classList.contains("cbi-value") && cur.id !== "pw_simple_underlay_bar" && !/-_underlay_bar$/.test(cur.id || "")) {
 					rows.push(cur);
 				}
 				cur = cur.nextElementSibling;
 			}
-			return { fwdDiv: fwdDiv, rows: rows };
+			return { fwdDiv: anchor, rows: rows };
 		}
 
 		function ensureUnderlayBar(fwdDiv) {
@@ -223,7 +219,6 @@ local simple_json = self.simple_map_json or "{}"
 				+ '<span id="pw_underlay_summary_txt" style="opacity:0.86;line-height:1.45;"></span>'
 				+ '</div>'
 				+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:7px;">'
-				+ '<button type="button" id="pw_underlay_toggle_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwToggleBasicUnderlay()"></button>'
 				+ '<button type="button" id="pw_dns_autotune_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwOpenDnsAutoTune && window.pwOpenDnsAutoTune()">⚡ <%:Auto-Tune DNS%></button>'
 				+ '<a id="pw_underlay_shunt_link" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;display:none;" href="' + SIMPLE_BASE + '"><%:Configure Shunt Rules%> →</a>'
 				+ '<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;" href="' + ADV_DNS_URL + '"><%:Advanced DNS%></a>'
@@ -255,7 +250,7 @@ local simple_json = self.simple_map_json or "{}"
 					pill.textContent = "✓ <%:Simple Shunt Unified Takeover%>";
 				} else {
 					pill.className = "pw-pill pw-pill-blue";
-					pill.textContent = "⚙ <%:Ports & Base DNS%>";
+					pill.textContent = "⚙ <%:Base DNS%>";
 				}
 			}
 			if (sumTxt) {
@@ -265,14 +260,9 @@ local simple_json = self.simple_map_json or "{}"
 				shuntLink.style.display = isSimple ? "" : "none";
 			}
 
-			const collapsed = !userExpandedUnderlay;
 			info.rows.forEach(function(r) {
-				r.classList.toggle("pw-adv-hidden", collapsed);
+				r.classList.remove("pw-adv-hidden");
 			});
-			const tBtn = document.getElementById("pw_underlay_toggle_btn");
-			if (tBtn) {
-				tBtn.textContent = collapsed ? "<%:Expand Ports & Base DNS%> ▾" : "<%:Hide Ports & Base DNS%> ▴";
-			}
 
 			if (!underlayChangeBound && info.fwdDiv.parentElement) {
 				underlayChangeBound = true;
@@ -586,11 +576,8 @@ local simple_json = self.simple_map_json or "{}"
 				obs.observe(hiddenSel, { childList: true, subtree: true, attributes: true });
 			}
 			if (userExpandedUnderlay) {
-				const h = (window.location.hash || "").toLowerCase();
-				const exp = (new URLSearchParams(window.location.search || "").get("expand") || "").toLowerCase();
-				const targetDiv = (h === "#dns" || exp === "dns")
-					? document.querySelector('div.cbi-value[id$="-_div_dns"]')
-					: document.querySelector('div.cbi-value[id$="-_div_forwarding"]');
+				const targetDiv = document.getElementById("pw_simple_underlay_bar")
+					|| document.querySelector('div.cbi-value[id$="-_underlay_bar"]');
 				if (targetDiv) {
 					setTimeout(function() {
 						try { targetDiv.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}

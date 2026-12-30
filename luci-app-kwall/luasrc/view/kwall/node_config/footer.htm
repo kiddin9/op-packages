@@ -58,12 +58,9 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 
 	function pwCollectNodeDraft() {
 		const prefixBase = "cbid.<%=config%>." + node_id + ".";
-		const typeSel = document.querySelector('select[name="' + prefixBase + 'type"]');
-		const curType = typeSel ? typeSel.value : "sing-box";
-		let optPrefix = "";
-		let stripPrefix = false;
-		if (curType === "sing-box") { optPrefix = "singbox_"; stripPrefix = true; }
-		else if (curType === "Socks") { optPrefix = "socks_"; stripPrefix = true; }
+		const curType = "sing-box";
+		const optPrefix = "singbox_";
+		const stripPrefix = true;
 
 		const draft = { type: curType };
 		const multiCounts = {};
@@ -85,7 +82,6 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 				key = key.slice(optPrefix.length);
 			}
 			if (key === "ss_method") key = "method";
-			if (curType === "Socks" && key === "socks_protocol") key = "protocol";
 
 			if (el.type === "checkbox") {
 				draft[key] = el.checked ? "1" : "0";

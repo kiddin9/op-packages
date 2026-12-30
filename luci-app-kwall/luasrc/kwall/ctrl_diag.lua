@@ -719,10 +719,10 @@ local function diag_domain()
 		local simple_util = require "luci.kwall.util_simple_shunt"
 		local snode = uci_get(g_node) or {}
 		local eff_def = simple_util.get_effective_default_node(snode)
-		local global_fake = (snode.fakedns == "1")
+		local global_fake = api.is_fakedns_enabled(snode)
 		local takeover = ((snode.simple_takeover or "1") ~= "0")
 		local def_lbl_shunt, def_v_shunt, def_id_shunt = resolve_target_display(eff_def, nil, "_direct")
-		local def_fake = global_fake and (snode.default_fakedns == "1") and (def_v_shunt == "proxy")
+		local def_fake = global_fake and (def_v_shunt == "proxy")
 		local function apply_cl_hit(cl_hit)
 			if not cl_hit then return false end
 			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" and takeover then
@@ -767,7 +767,7 @@ local function diag_domain()
 					dns_channel = i18n.translate("Direct DNS")
 				elseif verdict == "block" then
 					dns_channel = "NOERROR (" .. i18n.translate("Blackhole (Block)") .. ")"
-				elseif global_fake and r.fakedns == "1" then
+				elseif global_fake then
 					dns_channel = "FakeDNS (198.18.0.0/16)"
 				else
 					dns_channel = i18n.translate("Remote DNS")
@@ -876,7 +876,7 @@ local function diag_domain()
 			local nsec = uci_get(resolved_out_nid)
 			if nsec and nsec.address and tonumber(nsec.port) then
 				local p_low = tostring(nsec.protocol or nsec.type or ""):lower()
-				local is_udp_proto = (p_low == "hysteria2" or p_low == "hysteria" or p_low == "tuic" or p_low == "wireguard" or p_low == "warp" or p_low == "masque")
+				local is_udp_proto = (p_low == "hysteria2" or p_low == "tuic" or p_low == "wireguard" or p_low == "warp" or p_low == "masque")
 				if not is_udp_proto then
 					node_entry_ms = fast_direct_tcp_probe_ms(nsec.address, tonumber(nsec.port), 450)
 					node_entry_ok = (node_entry_ms ~= nil and node_entry_ms > 0)
@@ -1036,8 +1036,8 @@ end
 
 local PUBLIC_TECH_WORDS = {
 	["sing-box"] = true, ["sing-box-extended"] = true, ["vless"] = true, ["vmess"] = true, ["trojan"] = true,
-	["shadowsocks"] = true, ["hysteria2"] = true, ["hysteria"] = true, ["tuic"] = true,
-	["anytls"] = true, ["wireguard"] = true, ["warp"] = true, ["masque"] = true, ["mieru"] = true, ["sudoku"] = true, ["trusttunnel"] = true, ["fallback"] = true, ["naive"] = true, ["socks"] = true,
+	["shadowsocks"] = true, ["hysteria2"] = true, ["tuic"] = true, ["ssh"] = true,
+	["anytls"] = true, ["wireguard"] = true, ["warp"] = true, ["masque"] = true, ["fallback"] = true, ["naive"] = true, ["socks"] = true,
 	["http"] = true, ["https"] = true, ["direct"] = true, ["block"] = true, ["default"] = true,
 	["reality"] = true, ["chrome"] = true, ["firefox"] = true, ["safari"] = true, ["ios"] = true,
 	["android"] = true, ["random"] = true, ["randomized"] = true, ["xtls-rprx-vision"] = true,
@@ -1112,11 +1112,11 @@ local function build_two_pass_redactor()
 		"tls_serverName", "reality_publicKey", "reality_shortId", "ws_host", "ws_path",
 		"http_host", "http_path", "h2_host", "h2_path", "grpc_serviceName",
 		"xhttp_host", "xhttp_path", "wireguard_public_key", "wireguard_private_key",
-		"wireguard_preSharedKey", "hy2_obfs", "hysteria_obfs", "hysteria_auth_string",
-		"masque_headers", "snell_psk", "domain_resolver_dns", "domain_resolver_dns_https",
+		"wireguard_preSharedKey", "hy2_obfs", "hysteria2_obfs_password",
+		"masque_headers", "domain_resolver_dns", "domain_resolver_dns_https",
 		"ssh_priv_key", "ssh_priv_key_pp", "wireguard_secret_key",
 		"warp_private_key", "warp_auth_token", "warp_license",
-		"masque_private_key", "masque_auth_token", "masque_license", "sudoku_key",
+		"masque_private_key", "masque_auth_token", "masque_license",
 	}
 	uci_foreach("nodes", function(n)
 		if n.protocol == "_shunt" then return end
@@ -1260,11 +1260,11 @@ local function export_diagnostics()
 	if api.read_trace_session and api.stop_trace_session then
 		local tst = api.read_trace_session()
 		if tst and tst.active then
-			api.stop_trace_session()
-			api.log("排障录制会话：脱敏诊断报告已导出，自动结束限时 Debug 录制并恢复默认日志级别 (Warn)。")
-			if uci_get("@global[0]", "enabled") == "1" then
-				luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+			local st = api.stop_trace_session()
+			if api.apply_runtime_core_loglevel then
+				pcall(api.apply_runtime_core_loglevel, st.prev_level or "warn", false)
 			end
+			api.log("排障录制会话：脱敏诊断报告已导出，自动免重启结束限时 Debug 录制并恢复默认日志级别 (" .. tostring(st.prev_level or "warn") .. ")。")
 		end
 	end
 
@@ -3971,7 +3971,7 @@ local function leak_shield_test()
 
 		local ipv6_guard_on = (uci_get("@global_forwarding[0]", "ipv6_leak_guard") ~= "0")
 		local ipv6_tproxy_on = (uci_get("@global_forwarding[0]", "ipv6_tproxy") == "1")
-		local webrtc_guard_on = (uci_get("@global_forwarding[0]", "webrtc_leak_guard") == "1")
+		local webrtc_guard_on = (uci_get("@global_forwarding[0]", "webrtc_leak_guard") ~= "0")
 		local fakedns_on = (uci_get("@global[0]", "remote_fakedns") == "1")
 
 		-- Verdict evaluation (Hiddify LeakVerdict: safe / unsure / leak)
@@ -4370,17 +4370,90 @@ local function classify_trace_hop_ip(ip_str, target_ip, wan_gw)
 	return "isp", i18n.translate("ISP / Backbone")
 end
 
+local OVERSEAS_UNDERLAY_WARN_SUFFIXES = {
+	"google.com", "google.com.hk", "youtube.com", "ytimg.com", "googlevideo.com", "googleapis.com", "gstatic.com",
+	"chatgpt.com", "openai.com", "claude.ai", "anthropic.com", "netflix.com", "nflxvideo.net",
+	"twitter.com", "x.com", "t.co", "facebook.com", "fbcdn.net", "instagram.com",
+	"telegram.org", "t.me", "github.com", "githubusercontent.com", "wikipedia.org", "reddit.com", "discord.com",
+}
+
+local function is_common_overseas_proxied_domain(host)
+	local h = api.trim(tostring(host or "")):lower():gsub("%.$", "")
+	if h == "" or api.datatypes.ip4addr(h) or api.datatypes.ip6addr(h) then
+		return false
+	end
+	for _, suf in ipairs(OVERSEAS_UNDERLAY_WARN_SUFFIXES) do
+		if h == suf or h:sub(-(#suf + 1)) == ("." .. suf) then
+			return true
+		end
+	end
+	return false
+end
+
 local function resolve_active_first_hop_server()
 	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
 	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local cur = api.trim(default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node)
-	if fo_active and api.get_cache_var("FAILOVER_TARGET") == "global" and cur ~= "socks_failover" then
-		local fn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
-		if fn ~= "" then
-			cur = fn
+
+	local clash_proxies = nil
+	if default_acl_on then
+		local cp_res = clash_api_request("GET", "/proxies")
+		if type(cp_res) == "table" and type(cp_res.proxies) == "table" then
+			clash_proxies = cp_res.proxies
 		end
 	end
+
+	local function extract_uci_node_from_clash_tag(tag)
+		if type(tag) ~= "string" or tag == "" then return nil end
+		if tag == "direct" or tag == "direct-out" or tag == "block" or tag == "block-out" then
+			return nil
+		end
+		local base = tag:match("^([^:]+)") or tag
+		local stripped = base:match("^kwl%-fo%-(.+)$")
+			or base:match("^kwl%-live%-(.+)$")
+			or base:match("^spl%-(.+)$")
+			or base:match("^ut%-(.+)$")
+		local cand = stripped or base
+		if cand ~= "" and cand:match("^[%w_%-]+$") then
+			local s = uci_get(cand)
+			if type(s) == "table" then return cand end
+		end
+		return nil
+	end
+
+	local function walk_clash_selector_to_node(start_tag)
+		if type(clash_proxies) ~= "table" or not start_tag or not clash_proxies[start_tag] then
+			return nil
+		end
+		local ctag = start_tag
+		local seen_t = {}
+		for _ = 1, 8 do
+			if seen_t[ctag] then break end
+			seen_t[ctag] = true
+			local nid = extract_uci_node_from_clash_tag(ctag)
+			if nid then return nid end
+			local pobj = clash_proxies[ctag]
+			local nxt = type(pobj) == "table" and tostring(pobj.now or "") or ""
+			if nxt == "" or nxt == ctag then break end
+			ctag = nxt
+		end
+		return extract_uci_node_from_clash_tag(ctag)
+	end
+
+	local root_sec = (cur ~= "" and cur ~= "socks_failover") and uci_get(cur) or nil
+	if default_acl_on and (not root_sec or root_sec.protocol ~= "_shunt") then
+		local live_global = walk_clash_selector_to_node("kwl-smart") or walk_clash_selector_to_node("kwl-live")
+		if live_global and live_global ~= "" then
+			cur = live_global
+		elseif fo_active and api.get_cache_var("FAILOVER_TARGET") == "global" and cur ~= "socks_failover" then
+			local fn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
+			if fn ~= "" then
+				cur = fn
+			end
+		end
+	end
+
 	local visited = {}
 	for _ = 1, 32 do
 		if cur == "" or cur == "nil" or cur == "_direct" or cur == "_blackhole" or visited[cur] then
@@ -4388,28 +4461,29 @@ local function resolve_active_first_hop_server()
 		end
 		visited[cur] = true
 		if cur == "socks_failover" then
-			cur = api.trim(tostring((fo_active and (api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE"))) or select(1, api.resolve_failover_main_node()) or ""))
+			cur = walk_clash_selector_to_node("kwl-smart")
+				or api.trim(tostring((fo_active and (api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE"))) or select(1, api.resolve_failover_main_node()) or ""))
 		else
 			local sec = uci_get(cur)
 			if type(sec) ~= "table" then return nil end
 			if sec.protocol == "_shunt" then
-				local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
-				local eff = (ok_su and su and su.get_effective_default_node and su.get_effective_default_node(sec)) or sec.default_node or ""
-				if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == cur then
-					local sfn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
-					cur = (sfn ~= "" and sfn ~= cur) and sfn or api.trim(tostring(eff))
+				local live_spl = walk_clash_selector_to_node("kwl-spl-def")
+				if live_spl and live_spl ~= "" and live_spl ~= cur then
+					cur = live_spl
 				else
-					cur = api.trim(tostring(eff))
-				end
+					local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
+					local eff = (ok_su and su and su.get_effective_default_node and su.get_effective_default_node(sec)) or sec.default_node or ""
+					if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == cur then
+						local sfn = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or select(1, api.resolve_failover_main_node()) or ""))
+						cur = (sfn ~= "" and sfn ~= cur) and sfn or api.trim(tostring(eff))
+					else
+						cur = api.trim(tostring(eff))
+					end
+			end
 			elseif sec.protocol == "_urltest" then
-				local picked = ""
-				local ok_cp, cp_res = clash_api_request("GET", "/proxies")
-				if ok_cp and type(cp_res) == "table" and type(cp_res.proxies) == "table" then
-					local pobj = cp_res.proxies["urltest-" .. cur] or cp_res.proxies["fallback-" .. cur]
-					local now_t = type(pobj) == "table" and tostring(pobj.now or "") or ""
-					local cid = now_t:gsub("^ut%-", ""):match("^([%w_%-]+)")
-					if cid and uci_get(cid) then picked = cid end
-				end
+				local picked = walk_clash_selector_to_node("urltest-" .. cur)
+					or walk_clash_selector_to_node("fallback-" .. cur)
+					or ""
 				if picked == "" then
 					local ut_l = (sec.node_add_mode == "batch" and api.get_batch_nodes) and api.get_batch_nodes(sec) or sec.urltest_node
 					if type(ut_l) == "table" then
@@ -4463,6 +4537,95 @@ local function read_mono_ms()
 	return s and math.floor(s * 1000 + 0.5) or (os.time() * 1000)
 end
 
+local function parse_single_hop_trace_output(ttl, raw_content, target_ip, wan_gw)
+	local raw = tostring(raw_content or "")
+	local u0_s, u1_s, body = raw:match("^([%d%.]+)|([%d%.]+)\n(.*)$")
+	if not body then body = raw end
+	local wall_ms = nil
+	if u0_s and u1_s then
+		local dt = (tonumber(u1_s) or 0) - (tonumber(u0_s) or 0)
+		if dt >= 0 and dt < 5 then
+			wall_ms = math.max(1, math.floor(dt * 1000 + 0.5))
+		end
+	end
+
+	local resp_ip = nil
+	local explicit_ms = nil
+	local unreach_hn = false
+
+	-- 1) Primary parser: BusyBox / Linux `traceroute -n [-I] -f <ttl> -m <ttl> -q 1 -w 1`
+	for line in body:gmatch("[^\r\n]+") do
+		local low = line:lower()
+		if not low:find("^%s*traceroute") then
+			local hno_s, rest = line:match("^%s*(%d+)%s+(.+)$")
+			if hno_s and tonumber(hno_s) == ttl and rest then
+				local f_ip = rest:match("^(%d+%.%d+%.%d+%.%d+)")
+					or rest:match("%((%d+%.%d+%.%d+%.%d+)%)")
+				if f_ip and api.datatypes.ip4addr(f_ip) then
+					resp_ip = f_ip
+					if rest:find("<%s*1%s*ms") then
+						explicit_ms = 0.5
+					else
+						explicit_ms = tonumber(rest:match("([%d%.]+)%s*ms"))
+					end
+					if rest:find("![HN]") then
+						unreach_hn = true
+					end
+					break
+				end
+			end
+		end
+	end
+
+	-- 2) Fallback parser: `iputils-ping` (`From x.x.x.x ... Time to live exceeded` / `bytes from x.x.x.x`)
+	if not resp_ip then
+		explicit_ms = tonumber(body:match("time[=<]([%d%.]+)%s*ms"))
+		for line in body:gmatch("[^\r\n]+") do
+			local f_ip = line:match("[Ff]rom%s+(%d+%.%d+%.%d+%.%d+)")
+			if f_ip and api.datatypes.ip4addr(f_ip) then
+				local low = line:lower()
+				if low:find("bytes from", 1, true) or low:find("exceeded", 1, true) or low:find("unreachable", 1, true) then
+					resp_ip = f_ip
+					if low:find("unreachable", 1, true) and not low:find("port unreachable", 1, true) then
+						unreach_hn = true
+					end
+					break
+				end
+			end
+		end
+	end
+
+	if not resp_ip then
+		return {
+			ttl = ttl,
+			ip = "*",
+			rtt_ms = nil,
+			reached = false,
+			kind = "timeout",
+			kind_label = i18n.translate("ICMP Filtered / No Reply"),
+		}
+	end
+
+	local final_ms = explicit_ms and math.max(0.1, math.floor(explicit_ms * 10 + 0.5) / 10) or wall_ms
+	local reached = (resp_ip == target_ip) and (not unreach_hn)
+	local kind, klbl = classify_trace_hop_ip(resp_ip, target_ip, wan_gw)
+	if reached then
+		kind = "target"
+		klbl = i18n.translate("Reached Target")
+	elseif resp_ip == target_ip and unreach_hn then
+		kind = "isp"
+		klbl = i18n.translate("ISP / Backbone")
+	end
+	return {
+		ttl = ttl,
+		ip = resp_ip,
+		rtt_ms = final_ms,
+		reached = reached,
+		kind = kind,
+		kind_label = klbl,
+	}
+end
+
 local function entry_route_trace()
 	local raw_target = api.trim(http.formvalue("target") or "entry")
 	local max_hops = tonumber(http.formvalue("max_hops")) or 16
@@ -4471,19 +4634,19 @@ local function entry_route_trace()
 	local target_label = ""
 	local target_host = ""
 	local target_mode = "custom"
+	local active_entry = resolve_active_first_hop_server()
 
 	if raw_target == "" or raw_target == "entry" then
 		target_mode = "entry"
-		local entry_srv = resolve_active_first_hop_server()
-		if not entry_srv or entry_srv.host == "" then
+		if not active_entry or active_entry.host == "" then
 			http_write_json({
 				ok = false,
 				message = i18n.translate("No active proxy entry server is configured or selected."),
 			})
 			return
 		end
-		target_host = entry_srv.host
-		target_label = entry_srv.remarks .. (entry_srv.port ~= "" and (" (" .. entry_srv.host .. ":" .. entry_srv.port .. ")") or (" (" .. entry_srv.host .. ")"))
+		target_host = active_entry.host
+		target_label = active_entry.remarks .. (active_entry.port ~= "" and (" (" .. active_entry.host .. ":" .. active_entry.port .. ")") or (" (" .. active_entry.host .. ")"))
 	elseif raw_target == "wan_ref" then
 		target_mode = "wan_ref"
 		target_host = "223.5.5.5"
@@ -4502,6 +4665,7 @@ local function entry_route_trace()
 		target_label = stripped
 	end
 
+	local input_was_domain = false
 	local target_ip = ""
 	if api.datatypes.ip4addr(target_host) then
 		target_ip = target_host
@@ -4512,6 +4676,7 @@ local function entry_route_trace()
 		})
 		return
 	else
+		input_was_domain = true
 		local ips = api.resolve_domain(target_host)
 		if type(ips) == "table" then
 			for _, cand in ipairs(ips) do
@@ -4540,100 +4705,135 @@ local function entry_route_trace()
 		return
 	end
 
+	local dns_poisoned = false
+	local underlay_warning = ""
+	if target_mode == "custom" and input_was_domain then
+		local is_entry_same = active_entry and active_entry.host ~= "" and (active_entry.host:lower() == target_host:lower())
+		local is_decoy = (api.is_gfw_sinkhole_ip and api.is_gfw_sinkhole_ip(target_ip))
+			or (api.is_gfw_collateral_decoy_ip and api.is_gfw_collateral_decoy_ip(target_ip))
+		if not is_entry_same and is_decoy then
+			dns_poisoned = true
+			underlay_warning = string.format(
+				i18n.translate("Physical WAN direct DNS returned a suspected GFW-poisoned / decoy IP (%s) for %s. Entry Route Trace bypasses the proxy tunnel to inspect physical ISP hops to your proxy node's first-hop entry; click Active Node Entry to trace your proxy underlay path, or switch to Domain Shunt to test proxied routing."),
+				target_ip,
+				target_host
+			)
+		elseif not is_entry_same and is_common_overseas_proxied_domain(target_host) then
+			underlay_warning = string.format(
+				i18n.translate("Tracing %s directly over physical WAN (bypassing the proxy tunnel). Overseas websites may be dropped at the ISP international gateway; click Active Node Entry to trace your proxy server's ISP path, or switch to Domain Shunt to test proxied access."),
+				target_host
+			)
+		end
+	end
+
 	local wan_dev, wan_gw = detect_physical_wan_default_route()
 	local work_dir = "/tmp/kwl_rtrace_" .. api.gen_random_char(6)
 	fs.mkdirr(work_dir)
 	local t_begin = read_mono_ms()
 
-	local iface_arg = (wan_dev ~= "" and wan_dev:match("^[%w%.%-_]+$")) and ("-I " .. util.shellquote(wan_dev)) or ""
+	local valid_dev = (wan_dev ~= "" and wan_dev:match("^[%w%.%-_]+$"))
+	local iface_tr_arg = valid_dev and ("-i " .. util.shellquote(wan_dev)) or ""
+	local iface_ping_arg = valid_dev and ("-I " .. util.shellquote(wan_dev)) or ""
 	local q_ip = util.shellquote(target_ip)
 	local q_dir = util.shellquote(work_dir)
+	local q_wgw = util.shellquote(wan_gw or "")
 
-	local function run_ttl_batch(t_from, t_to)
+	local function run_ttl_batch(t_from, t_to, force_udp)
 		local sh = string.format([==[
 		D=%s
 		TIP=%s
+		WGW=%s
+		FUDP=%d
+		has_tr_line() {
+			printf '%%s
+' "$1" | awk -v t="$2" '$1 == t { f=1; exit } END { exit(f ? 0 : 1) }'
+		}
 		for ttl in $(seq %d %d); do
 			(
 				read u0 _ < /proc/uptime
-				out=$(LC_ALL=C ping -n -c 1 -W 1 -t "$ttl" %s "$TIP" 2>&1)
-				if [ -z "$out" ] || printf '%%s' "$out" | grep -qiE 'invalid option|unrecognized option|illegal option'; then
-					out=$(LC_ALL=C ping -n -c 1 -W 1 -t "$ttl" "$TIP" 2>&1)
+				out=""
+				if command -v traceroute >/dev/null 2>&1; then
+					if [ "$FUDP" -eq 0 ]; then
+						out=$(LC_ALL=C traceroute -n -I -f "$ttl" -m "$ttl" -q 1 -w 1 %s "$TIP" 2>&1)
+						if ! has_tr_line "$out" "$ttl" && [ -n %s ]; then
+							out=$(LC_ALL=C traceroute -n -I -f "$ttl" -m "$ttl" -q 1 -w 1 "$TIP" 2>&1)
+						fi
+					fi
+					if [ "$FUDP" -eq 1 ] || ! has_tr_line "$out" "$ttl"; then
+						uport=$((33434 + ttl * 4))
+						out=$(LC_ALL=C traceroute -n -p "$uport" -f "$ttl" -m "$ttl" -q 1 -w 1 %s "$TIP" 2>&1)
+						if ! has_tr_line "$out" "$ttl" && [ -n %s ]; then
+							out=$(LC_ALL=C traceroute -n -p "$uport" -f "$ttl" -m "$ttl" -q 1 -w 1 "$TIP" 2>&1)
+						fi
+					fi
+				else
+					out=$(LC_ALL=C ping -n -c 1 -W 1 -t "$ttl" %s "$TIP" 2>&1)
+					if [ -z "$out" ] || printf '%%s' "$out" | grep -qiE 'invalid option|unrecognized option|illegal option'; then
+						out=$(LC_ALL=C ping -n -c 1 -W 1 -t "$ttl" "$TIP" 2>&1)
+					fi
+					if [ "$ttl" -eq 1 ] && [ -n "$WGW" ] && ! printf '%%s' "$out" | grep -qiE 'bytes from|exceeded|unreachable'; then
+						gw_out=$(LC_ALL=C ping -n -c 1 -W 1 "$WGW" 2>&1)
+						if printf '%%s' "$gw_out" | grep -qi 'bytes from'; then
+							out="$gw_out"
+						fi
+					fi
 				fi
 				read u1 _ < /proc/uptime
-				printf '%%s|%%s\n%%s\n' "$u0" "$u1" "$out" > "$D/h_$ttl"
+				printf '%%s|%%s
+%%s
+' "$u0" "$u1" "$out" > "$D/h_$ttl"
 			) &
 		done
 		wait
-		]==], q_dir, q_ip, t_from, t_to, iface_arg)
+		]==],
+			q_dir, q_ip, q_wgw, force_udp and 1 or 0,
+			t_from, t_to,
+			iface_tr_arg, util.shellquote(iface_tr_arg),
+			iface_tr_arg, util.shellquote(iface_tr_arg),
+			iface_ping_arg
+		)
 		api.exec_call_as_direct(sh)
 	end
 
 	local function parse_hop_file(ttl)
 		local raw = fs.readfile(work_dir .. "/h_" .. tostring(ttl)) or ""
-		local u0_s, u1_s, body = raw:match("^([%d%.]+)|([%d%.]+)\n(.*)$")
-		if not body then body = raw end
-		local wall_ms = nil
-		if u0_s and u1_s then
-			local dt = (tonumber(u1_s) or 0) - (tonumber(u0_s) or 0)
-			if dt >= 0 and dt < 5 then
-				wall_ms = math.max(1, math.floor(dt * 1000 + 0.5))
-			end
-		end
-		local resp_ip = nil
-		local explicit_ms = tonumber(body:match("time[=<]([%d%.]+)%s*ms"))
-		for line in body:gmatch("[^\r\n]+") do
-			local f_ip = line:match("[Ff]rom%s+([%d]+%.[%d]+%.[%d]+%.[%d]+)")
-			if f_ip and api.datatypes.ip4addr(f_ip) then
-				if line:lower():find("bytes from", 1, true) or line:lower():find("exceeded", 1, true) or line:lower():find("unreachable", 1, true) then
-					resp_ip = f_ip
-					break
-				end
-			end
-		end
-		if not resp_ip then
-			return {
-				ttl = ttl,
-				ip = "*",
-				rtt_ms = nil,
-				reached = false,
-				kind = "timeout",
-				kind_label = i18n.translate("ICMP Filtered / No Reply"),
-			}
-		end
-		local final_ms = explicit_ms and math.max(1, math.floor(explicit_ms * 10 + 0.5) / 10) or wall_ms
-		local reached = (resp_ip == target_ip) and (body:lower():find("bytes from", 1, true) ~= nil)
-		local kind, klbl = classify_trace_hop_ip(resp_ip, target_ip, wan_gw)
-		if resp_ip == target_ip and not reached then
-			reached = true
-			kind = "target"
-			klbl = i18n.translate("Reached Target")
-		end
-		return {
-			ttl = ttl,
-			ip = resp_ip,
-			rtt_ms = final_ms,
-			reached = reached,
-			kind = kind,
-			kind_label = klbl,
-		}
+		return parse_single_hop_trace_output(ttl, raw, target_ip, wan_gw)
 	end
 
 	local hops = {}
 	local reached_at = nil
+	local used_udp = false
 	local b1_end = math.min(8, max_hops)
-	run_ttl_batch(1, b1_end)
+	run_ttl_batch(1, b1_end, false)
+	local b1_responders = 0
 	for ttl = 1, b1_end do
 		local h = parse_hop_file(ttl)
 		hops[#hops + 1] = h
+		if h.ip ~= "*" then b1_responders = b1_responders + 1 end
 		if h.reached then
 			reached_at = ttl
 			break
 		end
 	end
 
+	-- If local firewall / PPPoE BRAS completely drops outbound ICMP Echo probes (0 responders in hops 1..8), auto-retry via UDP traceroute
+	if b1_responders == 0 then
+		used_udp = true
+		hops = {}
+		reached_at = nil
+		run_ttl_batch(1, b1_end, true)
+		for ttl = 1, b1_end do
+			local h = parse_hop_file(ttl)
+			hops[#hops + 1] = h
+			if h.reached then
+				reached_at = ttl
+				break
+			end
+		end
+	end
+
 	if not reached_at and max_hops > 8 then
-		run_ttl_batch(9, max_hops)
+		run_ttl_batch(9, max_hops, used_udp)
 		for ttl = 9, max_hops do
 			local h = parse_hop_file(ttl)
 			hops[#hops + 1] = h
@@ -4671,9 +4871,13 @@ local function entry_route_trace()
 		reached = (reached_at ~= nil),
 		reached_hop = reached_at,
 		elapsed_ms = elapsed_ms,
+		dns_poisoned = dns_poisoned,
+		underlay_warning = underlay_warning ~= "" and underlay_warning or nil,
 		hops = hops,
 	})
 end
+
+M._test_parse_single_hop_trace_output = parse_single_hop_trace_output
 
 local function quick_enable_block_browser_doh()
 	uci_set("@global[0]", "block_browser_doh", "1")

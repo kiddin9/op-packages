@@ -9,8 +9,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=v2raya-geoip
-PKG_VERSION:=202612050636
-PKG_RELEASE:=4
+PKG_VERSION:=202612300344
+PKG_RELEASE:=5
 
 PKG_LICENSE:=CC-BY-SA-4.0
 PKG_MAINTAINER:=Amr Fateem <amr.fateem@yahoo.com>

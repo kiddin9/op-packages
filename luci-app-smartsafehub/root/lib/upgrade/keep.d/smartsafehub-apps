@@ -1,3 +1,4 @@
 /etc/smartsafehub/apps-installed/
 /etc/smartsafehub/apps-metrics-pending/
+/etc/smartsafehub/apps-removals-pending/
 /etc/smartsafehub/apps-launcher.tsv

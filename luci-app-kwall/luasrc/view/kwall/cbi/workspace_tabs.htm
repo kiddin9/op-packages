@@ -26,16 +26,31 @@ local req_tab = http.formvalue("tab") or ""
 	api.uci_foreach_c("lan_acl", function(a)
 		if a.enabled ~= "0" then dev_rule_cnt = dev_rule_cnt + 1 end
 	end)
+	local pin_list_cnt = 0
+	local ok_su_wt, su_wt = pcall(require, "luci.kwall.util_simple_shunt")
+	if ok_su_wt and su_wt and su_wt.inspect_pin_lists_editor then
+		local ed_wt = su_wt.inspect_pin_lists_editor()
+		pin_list_cnt = (ed_wt and ed_wt.total_pin) or 0
+	end
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled ~= "0" and r[".name"]:find("^spl_dev_") then dev_rule_cnt = dev_rule_cnt + 1 end
 	end)
+	local open_lists_wt = (http.formvalue("open_lists") == "1")
 	local init_sft = "rules"
 	if active == "devices" then
 		init_sft = "devices"
 	elseif active == "rule" or not has_shunt_core then
-		init_sft = (req_tab == "rule_update" and "rule_update") or (req_tab == "srs_view" and "srs_view") or "custom_list"
+		init_sft = (req_tab == "rule_update" and "rule_update") or "srs_view"
 	else
-		init_sft = (req_tab == "params" and "params") or (req_tab == "topology" and "topology") or "rules"
+		if req_tab == "params" then
+			init_sft = "params"
+		elseif req_tab == "topology" then
+			init_sft = "topology"
+		elseif req_tab == "pin_lists" or open_lists_wt then
+			init_sft = "pin_lists"
+		else
+			init_sft = "rules"
+		end
 	end
 	if true then
 -%>
@@ -49,7 +64,13 @@ local req_tab = http.formvalue("tab") or ""
 <ul class="cbi-tabmenu" id="pw_shunt_flat_tabs" style="margin-bottom:12px;">
 	<% if has_shunt_core then %>
 	<li id="pw_sft_rules" data-sft="rules" class="<%=init_sft == 'rules' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('simple_shunt')%>?tab=rules" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rules', this.href, false, event);"><%:Shunt Rules%></a>
+		<a href="<%=api.url('simple_shunt')%>?tab=rules" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rules', this.href, false, event);"><%:Simple Shunt%></a>
+	</li>
+	<li id="pw_sft_pin_lists" data-sft="pin_lists" class="<%=init_sft == 'pin_lists' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('simple_shunt')%>?tab=pin_lists" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('pin_lists', this.href, false, event);" style="display:inline-flex;align-items:center;gap:6px;">
+			<span><%:Custom Shunt Lists%></span>
+			<span id="pw_sft_pin_badge" class="pw-nm-badge" style="padding:0 6px;border-radius:999px;font-size:11px;background:rgba(37,99,235,0.14);color:inherit;<%=pin_list_cnt > 0 and '' or 'display:none;'%>"><%=pin_list_cnt%></span>
+		</a>
 	</li>
 	<li id="pw_sft_topology" data-sft="topology" class="<%=init_sft == 'topology' and 'cbi-tab' or 'cbi-tab-disabled'%>">
 		<a href="<%=api.url('simple_shunt')%>?tab=topology" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('topology', this.href, false, event);"><%:Shunt Topology%></a>
@@ -68,9 +89,6 @@ local req_tab = http.formvalue("tab") or ""
 		<a href="<%=api.url('simple_shunt')%>?tab=params" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('params', this.href, false, event);"><%:Shunt Parameters%></a>
 	</li>
 	<% end %>
-	<li id="pw_sft_custom_list" data-sft="custom_list" class="<%=init_sft == 'custom_list' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>?tab=custom_list" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('custom_list', this.href, false, event);"><%:Custom Rule Lists%></a>
-	</li>
 	<li id="pw_sft_srs_view" data-sft="srs_view" class="<%=init_sft == 'srs_view' and 'cbi-tab' or 'cbi-tab-disabled'%>">
 		<a href="<%=api.url('rule')%>?tab=srs_view" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('srs_view', this.href, false, event);"><%:Rule-Set Inspector%></a>
 	</li>
@@ -86,11 +104,11 @@ local req_tab = http.formvalue("tab") or ""
 		var VALID_KEYS = (CUR_PAGE === "devices")
 			? { devices: true }
 			: ((CUR_PAGE === "rule" || !HAS_SHUNT_CORE)
-				? { custom_list: true, srs_view: true, rule_update: true }
-				: { rules: true, topology: true, params: true });
+				? { srs_view: true, rule_update: true }
+				: { rules: true, pin_lists: true, topology: true, params: true });
 
 		function syncFlatTabHighlight(key) {
-			["rules", "topology", "devices", "params", "custom_list", "srs_view", "rule_update"].forEach(function(k) {
+			["rules", "pin_lists", "topology", "devices", "params", "srs_view", "rule_update"].forEach(function(k) {
 				var li = document.getElementById("pw_sft_" + k);
 				var nextCls = (k === key) ? "cbi-tab" : "cbi-tab-disabled";
 				if (li && li.className !== nextCls) li.className = nextCls;
@@ -165,6 +183,9 @@ local req_tab = http.formvalue("tab") or ""
 
 		window.pwOpenShuntParamsTab = function() {
 			window.pwSwitchFlatShuntTab("params", "<%=api.url('simple_shunt')%>?tab=params");
+		};
+		window.pwOpenPinListsTab = function() {
+			window.pwSwitchFlatShuntTab("pin_lists", "<%=api.url('simple_shunt')%>?tab=pin_lists");
 		};
 	})();
 </script>

@@ -1,0 +1,256 @@
+'use strict';
+
+import { connect } from 'ubus';
+import * as fs from 'fs';
+
+const BIN = '/usr/bin/rddnsd';
+const SOCK = '/var/run/rddns/control.sock';
+
+const ALLOWED_CTL_METHODS = {
+	get_health: true,
+	get_status: true,
+	get_record: true,
+	diagnose_record: true,
+	sync_record: true,
+	clear_record_error: true,
+	test_notify: true,
+	reload_config: true,
+	list_dns_providers: true,
+	list_notify_channels: true
+};
+
+function shell_quote(s) {
+	return "'" + replace('' + s, /'/g, "'\\''") + "'";
+}
+
+function call_ctl(method, params) {
+	if (!ALLOWED_CTL_METHODS[method])
+		return { ok: false, error: 'unsupported method' };
+
+	if (!fs.access(BIN, 'x'))
+		return { ok: false, error: 'rddnsd binary not found' };
+
+	let cmd = BIN + ' ctl --socket ' + shell_quote(SOCK) + ' ' + method;
+	if (params != null)
+		cmd += ' ' + shell_quote(sprintf('%J', params));
+	cmd += ' 2>&1';
+
+	let p = fs.popen(cmd, 'r');
+	if (!p)
+		return { ok: false, error: 'failed to invoke rddnsd ctl' };
+
+	let out = trim(p.read('all') || '');
+	p.close();
+
+	if (out == '')
+		return { ok: false, error: 'empty response from rddnsd' };
+
+	try {
+		return json(out);
+	} catch (e) {
+		return { ok: false, error: out };
+	}
+}
+
+function get_procd_info() {
+	let managed_running = false;
+	let managed_pid = null;
+	let u = connect();
+	if (u) {
+		let res = u.call('service', 'list', { name: 'rddns' });
+		if (res && res.rddns && res.rddns.instances) {
+			for (let name in keys(res.rddns.instances)) {
+				let inst = res.rddns.instances[name];
+				if (inst && inst.running) {
+					managed_running = true;
+					managed_pid = inst.pid;
+					break;
+				}
+			}
+		}
+		u.disconnect();
+	}
+	return { running: managed_running, pid: managed_pid };
+}
+
+function get_rogue_pid(managed_pid) {
+	let p = fs.popen('pidof ' + BIN + ' 2>/dev/null', 'r');
+	if (!p)
+		return null;
+	let out = trim(p.read('all') || '');
+	p.close();
+	if (out == '')
+		return null;
+
+	for (let pid in split(out, /\s+/)) {
+		if (pid != '' && (managed_pid == null || pid != ('' + managed_pid)))
+			return int(pid);
+	}
+	return null;
+}
+
+const methods = {
+	service_status: {
+		call: function() {
+			let proc = get_procd_info();
+			let rogue_pid = get_rogue_pid(proc.pid);
+			let state = 'stopped';
+			let pid = null;
+
+			if (proc.running) {
+				state = 'managed';
+				pid = proc.pid;
+			} else if (rogue_pid != null) {
+				state = 'unmanaged';
+				pid = rogue_pid;
+			}
+
+			let health = null;
+			if (state != 'stopped') {
+				let h = call_ctl('get_health', {});
+				if (h && h.ok && h.data)
+					health = h.data;
+			}
+
+			return {
+				state: state,
+				running: (state != 'stopped'),
+				pid: pid,
+				binary_installed: fs.access(BIN, 'x') ? true : false,
+				health: health
+			};
+		}
+	},
+
+	service_action: {
+		args: { action: '' },
+		call: function(req) {
+			let action = req.args?.action ?? '';
+			if (action != 'start' && action != 'stop' && action != 'restart' && action != 'reload')
+				return { ok: false, error: 'invalid action' };
+
+			if (action == 'restart') {
+				system('killall -9 rddnsd >/dev/null 2>&1');
+			}
+
+			let rc = system('/etc/init.d/rddns ' + action + ' >/dev/null 2>&1');
+			return { ok: (rc === 0) };
+		}
+	},
+
+	get_log: {
+		args: { lines: 200, level: '' },
+		call: function(req) {
+			let lines = int(req.args?.lines ?? 200);
+			if (lines == null || lines < 20) lines = 200;
+			if (lines > 1000) lines = 1000;
+
+			let level = lc(trim(req.args?.level ?? ''));
+			let cmd = 'logread -e rddns | tail -n ' + lines;
+			let p = fs.popen(cmd, 'r');
+			let raw = '';
+			if (p) {
+				raw = p.read('all') || '';
+				p.close();
+			}
+
+			if (level == 'error' || level == 'warn' || level == 'info' || level == 'debug') {
+				let tag = '[' + uc(level) + ']';
+				let filtered = [];
+				for (let line in split(raw, '\n')) {
+					if (index(line, tag) >= 0)
+						push(filtered, line);
+				}
+				raw = join('\n', filtered);
+			}
+
+			return { ok: true, log: raw };
+		}
+	},
+
+	get_health: {
+		call: function() {
+			return call_ctl('get_health', {});
+		}
+	},
+
+	get_status: {
+		call: function() {
+			return call_ctl('get_status', {});
+		}
+	},
+
+	get_record: {
+		args: { record: '' },
+		call: function(req) {
+			let rec = trim(req.args?.record ?? '');
+			if (rec == '')
+				return { ok: false, error: 'record is required' };
+			return call_ctl('get_record', { record: rec });
+		}
+	},
+
+	diagnose_record: {
+		args: { record: '' },
+		call: function(req) {
+			let rec = trim(req.args?.record ?? '');
+			if (rec == '')
+				return { ok: false, error: 'record is required' };
+			return call_ctl('diagnose_record', { record: rec });
+		}
+	},
+
+	sync_record: {
+		args: { record: '' },
+		call: function(req) {
+			let rec = trim(req.args?.record ?? '');
+			let params = rec != '' ? { record: rec } : {};
+			return call_ctl('sync_record', params);
+		}
+	},
+
+	clear_record_error: {
+		args: { record: '' },
+		call: function(req) {
+			let rec = trim(req.args?.record ?? '');
+			let params = rec != '' ? { record: rec } : {};
+			return call_ctl('clear_record_error', params);
+		}
+	},
+
+	test_notify: {
+		args: { dry_run: false, event: '' },
+		call: function(req) {
+			let params = {
+				dry_run: req.args?.dry_run ? true : false
+			};
+			let ev = trim(req.args?.event ?? '');
+			if (ev != '')
+				params.event = ev;
+			return call_ctl('test_notify', params);
+		}
+	},
+
+	reload_config: {
+		call: function() {
+			let rc = system('/usr/libexec/rddns-render-config >/dev/null 2>&1');
+			if (rc !== 0)
+				return { ok: false, error: 'failed to render config.json from UCI' };
+			return call_ctl('reload_config', {});
+		}
+	},
+
+	list_dns_providers: {
+		call: function() {
+			return call_ctl('list_dns_providers', {});
+		}
+	},
+
+	list_notify_channels: {
+		call: function() {
+			return call_ctl('list_notify_channels', {});
+		}
+	}
+};
+
+return { 'luci.rddns': methods };

@@ -29,6 +29,9 @@ class Recorder(BaseHTTPRequestHandler):
     def do_POST(self):
         self._handle()
 
+    def do_DELETE(self):
+        self._handle()
+
     def _handle(self):
         payload = self.rfile.read(int(self.headers.get('Content-Length', '0')))
         self.records.append((self.path, self.headers.get('Authorization', ''), payload.decode()))
@@ -67,13 +70,13 @@ def server(cert: Path, key: Path, handler: type[Recorder]):
     return httpd, worker
 
 
-def curl_request(tmp: Path, url: str, method: str = 'GET', output: Path | None = None):
+def curl_request(tmp: Path, url: str, method: str = 'GET', output: Path | None = None, auth: bool = False):
     path = output or tmp / 'received'
     body = tmp / 'payload.json'
     body.write_text('{"secret":"credential-must-not-redirect"}')
     script = '. "$1"; ssh_http_request "$2" "$3" 5 "$4" "$5" ${6:+-H} ${6:+"Authorization: Device credential-123"}'
     # Avoid variable-expansion tricks in test code: method and URL are passed as positional arguments.
-    argv = ['sh', '-c', script, 'test', str(HTTP_LIB), method, str(path), url, str(body), 'auth' if method == 'POST' else '']
+    argv = ['sh', '-c', script, 'test', str(HTTP_LIB), method, str(path), url, str(body), 'auth' if auth or method == 'POST' else '']
     result = subprocess.run(argv, capture_output=True, text=True, timeout=15, env={
         **os.environ,
         'CURL_CA_BUNDLE': str(tmp / 'ca.pem'),
@@ -89,6 +92,19 @@ def test_리다이렉트_시_자격증명_재전송_금지(tmp: Path, origin: st
     assert result.returncode != 0, result
     assert not output.exists(), 'redirect failure must remove output'
     assert not target.records, 'secret or payload reached redirected host'
+
+
+def test_인증된_GET_DELETE(tmp: Path, origin: str, source: type[Recorder], target: type[Recorder]):
+    for method in ('GET', 'DELETE'):
+        source.records.clear()
+        result, _ = curl_request(tmp, origin + '/success', method, auth=True)
+        assert result.returncode == 0, result
+        assert source.records == [('/success', 'Device credential-123', '')], 'header lost or body sent'
+        result, output = curl_request(tmp, origin + '/redirect', method, auth=True)
+        assert result.returncode != 0 and not output.exists(), f'{method} followed redirect'
+    assert not target.records, 'credential reached redirected host'
+    result, _ = curl_request(tmp, origin + '/success', 'PUT', auth=True)
+    assert result.returncode == 2, 'unsupported method accepted'
 
 
 def test_HTTP_상태_및_HTTPS_제한(tmp: Path, origin: str):
@@ -138,6 +154,7 @@ keyUsage=critical,keyCertSign,digitalSignature,keyEncipherment
             origin = f'https://127.0.0.1:{source.server_port}'
             Source.redirect_url = f'https://127.0.0.1:{target.server_port}/intercept'
             test_리다이렉트_시_자격증명_재전송_금지(tmp, origin, Target)
+            test_인증된_GET_DELETE(tmp, origin, Source, Target)
             test_HTTP_상태_및_HTTPS_제한(tmp, origin)
             assert not Target.records, 'redirect target unexpectedly contacted'
         finally:

@@ -51,7 +51,7 @@ local function update_config()
 						uci_set("@global[0]", "v2ray_dns_mode", "doh")
 					end
 					if not uci_get("@global[0]", "remote_dns_doh") then
-						uci_set("@global[0]", "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
+						uci_set("@global[0]", "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://cloudflare-dns.com/dns-query,1.1.1.1")
 					end
 				end
 			end
@@ -488,12 +488,11 @@ end
 
 local SECRET_UCI_KEYS = {
 	password = true, uuid = true, auth_str = true, hysteria2_auth_password = true,
-	hysteria_auth_password = true, hysteria_auth_string = true, snell_psk = true,
 	wireguard_secret_key = true, wireguard_preshared_key = true, warp_private_key = true,
 	warp_license = true, masque_private_key = true, masque_license = true,
-	masque_warp_private_key = true, sudoku_key = true, reality_privateKey = true,
+	masque_warp_private_key = true, reality_privateKey = true,
 	reality_publicKey = true, reality_shortId = true, hysteria2_obfs_password = true,
-	hysteria_obfs = true, ssh_priv_key = true, tuic_uuid = true, tuic_password = true,
+	ssh_priv_key = true, ssh_priv_key_pp = true, tuic_uuid = true, tuic_password = true,
 	webdav_password = true, webdav_user = true, webdav_url = true,
 	custom_headers = true, info_url = true, custom_override_json = true,
 }
@@ -704,7 +703,7 @@ local function inspect_extracted_dir(temp_dir)
 				cur_shunt[key] = lbl
 				cur_shunt_cnt = cur_shunt_cnt + 1
 			elseif b.stype == "global" then
-				cur_global.dns_mode = extract_block_opt(b, "v2ray_dns_mode") or extract_block_opt(b, "dns_mode") or ""
+				cur_global.dns_mode = extract_block_opt(b, "v2ray_dns_mode") or extract_block_opt(b, "dns_mode") or "doh"
 				cur_global.fakedns = extract_block_opt(b, "remote_fakedns") or "0"
 			elseif b.stype == "global_forwarding" then
 				cur_global.engine = extract_block_opt(b, "proxy_engine") or "standard"
@@ -721,7 +720,7 @@ local function inspect_extracted_dir(temp_dir)
 			elseif b.stype == "subscribe_list" then bk_subs[key] = lbl
 			elseif b.stype == "simple_shunt_rule" then bk_shunt[key] = lbl
 			elseif b.stype == "global" then
-				bk_global.dns_mode = extract_block_opt(b, "v2ray_dns_mode") or extract_block_opt(b, "dns_mode") or ""
+				bk_global.dns_mode = extract_block_opt(b, "v2ray_dns_mode") or extract_block_opt(b, "dns_mode") or "doh"
 				bk_global.fakedns = extract_block_opt(b, "remote_fakedns") or "0"
 			elseif b.stype == "global_forwarding" then
 				bk_global.engine = extract_block_opt(b, "proxy_engine") or "standard"
@@ -1186,6 +1185,12 @@ local function reset_config()
 		luci.sys.call('/etc/init.d/kwall stop')
 		if luci.sys.call('[ -s "/usr/share/kwall/0_default_config" ]') == 0 then
 			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall')
+			pcall(function()
+				uci:unload(c_config)
+				if api.finded_com("sing-box") then
+					require("luci.kwall.util_simple_shunt").ensure_singleton_shunt()
+				end
+			end)
 			fs.mkdirr("/etc/kwall/rules")
 			for _, f in ipairs({ "direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip" }) do
 				fs.writefile("/etc/kwall/rules/" .. f, "")
@@ -1577,7 +1582,7 @@ local function srs_inspector()
 						if st and (st.size or 0) > 0 then
 							items[#items + 1] = {
 								key = ident,
-								label = ident .. " (Cached)",
+								label = ident .. " (" .. i18n.translate("Cached") .. ")",
 								group = i18n.translate("Custom Cached .srs"),
 								cached = true,
 								size = st.size,
@@ -1590,10 +1595,10 @@ local function srs_inspector()
 		end
 		local stocks = {}
 		for _, sf in ipairs({
-			{ key = "stock:gfwlist", path = "/usr/share/kwall/rules/gfwlist", label = "GFW List (gfwlist)" },
-			{ key = "stock:chnlist", path = "/usr/share/kwall/rules/chnlist", label = "China Domains (chnlist)" },
-			{ key = "stock:chnroute", path = "/usr/share/kwall/rules/chnroute", label = "China IPv4 (chnroute)" },
-			{ key = "stock:chnroute6", path = "/usr/share/kwall/rules/chnroute6", label = "China IPv6 (chnroute6)" },
+			{ key = "stock:gfwlist", path = "/usr/share/kwall/rules/gfwlist", label = i18n.translate("GFW List (gfwlist)") },
+			{ key = "stock:chnlist", path = "/usr/share/kwall/rules/chnlist", label = i18n.translate("China Domains (chnlist)") },
+			{ key = "stock:chnroute", path = "/usr/share/kwall/rules/chnroute", label = i18n.translate("China IPv4 (chnroute)") },
+			{ key = "stock:chnroute6", path = "/usr/share/kwall/rules/chnroute6", label = i18n.translate("China IPv6 (chnroute6)") },
 		}) do
 			local st = fs.stat(sf.path)
 			if st and (st.size or 0) > 0 then

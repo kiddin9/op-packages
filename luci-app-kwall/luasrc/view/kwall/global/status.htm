@@ -20,9 +20,9 @@ local init_fo_enabled = map:get("@global[0]", "failover_enable") == "1"
 local INIT_PROTO_LABELS = {
 	vless = "VLESS", vmess = "VMess", trojan = "Trojan",
 	shadowsocks = "SS", ss = "SS", hysteria2 = "Hysteria2", hy2 = "Hysteria2",
-	hysteria = "Hysteria", tuic = "TUIC", anytls = "AnyTLS",
+	tuic = "TUIC", anytls = "AnyTLS",
 	wireguard = "WireGuard", warp = "WARP", socks = "SOCKS",
-	http = "HTTP", ssh = "SSH", mieru = "Mieru", naive = "Naive",
+	http = "HTTP", ssh = "SSH", naive = "Naive",
 	shadowtls = "ShadowTLS", masque = "MASQUE", _urltest = "URLTest",
 }
 local function init_clean_parts(sec, fallback_id)
@@ -1444,7 +1444,7 @@ end
 				<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">
 					<button type="button" id="pw_fault_switch_btn" class="btn cbi-button cbi-button-action" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwOpenLiveSwitchFromAlert()"><%:Quick Switch Node%></button>
 					<a id="pw_fault_logbook_btn" class="btn cbi-button cbi-button-neutral" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=logbook">📋 <%:Event Logbook%></a>
-					<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=diag"><%:Diagnose%></a>
+					<a id="pw_fault_diag_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=diag"><%:Diagnose%></a>
 					<button type="button" id="pw_fault_export_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwDownloadDiagFromBanner(this)"><%:Export Redacted Diagnostics%></button>
 					<button type="button" id="pw_fault_dismiss_btn" class="pw-bare-btn" style="display:none;padding:2px 6px;font-size:14px;opacity:0.68;cursor:pointer;" title="<%:Hide%>" onclick="pwDismissProbeAlert()">×</button>
 				</div>
@@ -1464,6 +1464,8 @@ end
 			var LIVE_SWITCH_DATA_URL = '<%=api.url("live_switch_data")%>';
 			var LIVE_SWITCH_OUT_URL = '<%=api.url("live_switch_outbound")%>';
 			var DISMISS_CFG_REJECTED_URL = '<%=api.url("dismiss_config_rejected")%>';
+			var LOGBOOK_ACTION_URL = '<%=api.url("logbook_action")%>';
+			var LOGBOOK_PAGE_URL = '<%=api.url("log")%>?type=logbook';
 			var QUICK_MODE_URL = '<%=api.url("quick_switch_route_mode")%>';
 			var SYNC_CLOCK_URL = '<%=api.url("sync_router_clock")%>';
 			var sparkBuf = [];
@@ -2108,7 +2110,7 @@ end
 			};
 
 			var CHAIN_INFO_URL = '<%=api.url("entry_exit_chain_info")%>';
-			var LOG_DIAG_TRACE_URL = '<%=api.url("log")%>?tab=diag&autorun=entry_trace';
+			var LOG_DIAG_TRACE_URL = '<%=api.url("log")%>?type=diag&autorun=entry_trace';
 			var _lastChainSnapshotText = "";
 
 			window.pwCopyChainText = function(val, label, btn) {
@@ -2265,10 +2267,12 @@ end
 				var aEl = document.getElementById("pw_fault_alert_advice");
 				var swBtn = document.getElementById("pw_fault_switch_btn");
 				var lbBtn = document.getElementById("pw_fault_logbook_btn");
+				var dgBtn = document.getElementById("pw_fault_diag_btn");
 				var exBtn = document.getElementById("pw_fault_export_btn");
 				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
 				if (box) box.className = "alert-message warning pw-inline-alert";
 				if (lbBtn) lbBtn.style.display = (latestLogbookIssues > 0) ? "" : "none";
+				if (dgBtn) dgBtn.style.display = "";
 				if (svcStarting || !window._pwGlobalEnabled) {
 					box.style.display = "none";
 					return;
@@ -2290,7 +2294,7 @@ end
 				}
 				if (!latestServiceRunning) {
 					if (tEl) tEl.textContent = "⚠ <%:Main Switch Enabled · Core Service Not Running%>";
-					if (aEl) aEl.textContent = "<%:Global proxy switch is ON, but Sing-Box is not running (stopped manually, rejected config, or missing valid node). Open Event Logbook or Click Save & Apply to restart.%>";
+					if (aEl) aEl.textContent = (window.pwDecodePcdata || String)("<%:Global proxy switch is ON, but Sing-Box is not running (stopped manually, rejected config, or missing valid node). Open Event Logbook or Click Save & Apply to restart.%>");
 					if (swBtn) swBtn.style.display = "";
 					if (lbBtn) lbBtn.style.display = "";
 					if (exBtn) exBtn.style.display = "";
@@ -2321,7 +2325,7 @@ end
 				if (probeStates.aliyun === "ok" && probeStates.google === "timeout" && probeStates.github === "timeout" && !isReturnHomeActive) {
 					if (probeAlertDismissedSig === curSig) { box.style.display = "none"; return; }
 					if (tEl) tEl.textContent = "<%:Domestic Direct OK · Overseas Proxy Timed Out%>";
-					if (aEl) aEl.textContent = "<%:Broadband & domestic routing are healthy, but both Google and GitHub probes timed out through the current proxy outbound. Switch active node or run 1-click self-check.%>";
+					if (aEl) aEl.textContent = (window.pwDecodePcdata || String)("<%:Broadband & domestic routing are healthy, but both Google and GitHub probes timed out through the current proxy outbound. Switch active node or run 1-click self-check.%>");
 					if (swBtn) swBtn.style.display = "";
 					if (exBtn) exBtn.style.display = "none";
 					if (dmBtn) dmBtn.style.display = "";
@@ -2330,7 +2334,7 @@ end
 				}
 				if (probeStates.aliyun === "timeout" && probeStates.google === "timeout" && probeStates.github === "timeout") {
 					if (probeAlertDismissedSig === curSig) { box.style.display = "none"; return; }
-					if (tEl) tEl.textContent = "<%:Both Domestic & Overseas Connectivity Timed Out%>";
+					if (tEl) tEl.textContent = (window.pwDecodePcdata || String)("<%:Both Domestic & Overseas Connectivity Timed Out%>");
 					if (aEl) aEl.textContent = "<%:All HTTP probes timed out. Check upstream WAN / PPPoE broadband connectivity or local DNS port conflicts first.%>";
 					if (swBtn) swBtn.style.display = "none";
 					if (exBtn) exBtn.style.display = "";
@@ -2347,9 +2351,10 @@ end
 						if (aEl) {
 							aEl.textContent = (latestTunDegraded.reason === "missing_tun")
 								? "<%:TUN mode is configured, but /dev/net/tun is missing on this system (install kmod-tun). KWall automatically fell back to Standard nftables mode so internet access continues uninterrupted.%>"
-								: "<%:TUN mode requires a Sing-Box active core (>= 1.14.0). KWall automatically fell back to Standard nftables mode for the current outbound node.%>";
+								: (window.pwDecodePcdata || String)("<%:TUN mode requires a Sing-Box active core (>= 1.14.0). KWall automatically fell back to Standard nftables mode for the current outbound node.%>");
 						}
 						if (swBtn) swBtn.style.display = "none";
+						if (dgBtn) dgBtn.style.display = "none";
 						if (exBtn) exBtn.style.display = "none";
 						if (dmBtn) {
 							dmBtn.style.display = "";
@@ -2359,30 +2364,24 @@ end
 						return;
 					}
 				}
-				if (latestUncleanRecent && !uncleanDismissed) {
-					box.className = "alert-message notice pw-inline-alert";
-					if (tEl) tEl.textContent = "⚡ <%:Recovered from Unclean Shutdown / Power Cut%>";
-					if (aEl) aEl.textContent = "<%:Previous router session ended without a clean stop; KWall automatically restored proxy service. Inspect Event Logbook for folded history.%>";
-					if (swBtn) swBtn.style.display = "none";
-					if (lbBtn) lbBtn.style.display = "";
-					if (exBtn) exBtn.style.display = "none";
-					if (dmBtn) {
-						dmBtn.style.display = "";
-						dmBtn.setAttribute("data-kind", "unclean");
-					}
-					box.style.display = "";
-					return;
-				}
 				if (dmBtn) dmBtn.removeAttribute("data-kind");
 				box.className = "alert-message warning pw-inline-alert";
 				box.style.display = "none";
 			}
 
+			window.pwAckUncleanRecovery = function() {
+				uncleanDismissed = true;
+				latestUncleanRecent = false;
+				try { if (window.sessionStorage) sessionStorage.setItem("kwl_unclean_dismissed", "1"); } catch (e) {}
+				var fd = new FormData();
+				fd.append("act", "ack_unclean");
+				fetch(LOGBOOK_ACTION_URL, { method: "POST", body: fd }).catch(function() {});
+			};
+
 			window.pwDismissProbeAlert = function() {
 				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
 				if (dmBtn && dmBtn.getAttribute("data-kind") === "unclean") {
-					uncleanDismissed = true;
-					try { if (window.sessionStorage) sessionStorage.setItem("kwl_unclean_dismissed", "1"); } catch (e) {}
+					window.pwAckUncleanRecovery();
 					syncFaultBanner();
 					return;
 				}
@@ -3031,7 +3030,7 @@ end
 				}
 				if (!fromSwrCache) {
 					pwWriteSwrItem(PW_IP_SWR_KEY, data);
-					lastRouterExit = { ip: data.ip || "", cc: (data.cc || "").toUpperCase() };
+					lastRouterExit = { ip: data.ip || "", cc: (data.cc || data.flag_code || "").toUpperCase() };
 					probeBrowserPerspective(lastRouterExit);
 				}
 			}
@@ -3355,6 +3354,15 @@ end
 				latestServiceRunning = !!(data.service_running || tcpOn || udpOn);
 				latestLogbookIssues = Number(data.logbook_issues || 0);
 				latestUncleanRecent = !!data.unclean_recent;
+				if (latestUncleanRecent && !uncleanDismissed && !starting && globalOn && latestServiceRunning) {
+					window.pwAckUncleanRecovery();
+					if (typeof window.pwToast === "function") {
+						window.pwToast("⚡ <%:Recovered from Unclean Shutdown / Power Cut%>", "info", 4500, {
+							actionText: "<%:Event Logbook%> →",
+							actionHref: LOGBOOK_PAGE_URL
+						});
+					}
+				}
 				var wasStarting = svcStarting;
 				svcStarting = starting;
 				var justFinishedStarting = false;

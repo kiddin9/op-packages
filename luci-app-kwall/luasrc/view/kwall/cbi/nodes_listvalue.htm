@@ -120,9 +120,9 @@ if not self.map._lv_meta_emitted then
 	self.map:foreach("nodes", function(nd)
 		local nid = nd[".name"]
 		local np = nd.protocol or ""
-		local has_ep = (nd.address and nd.address ~= "") or np == "warp" or np == "masque" or nd.hysteria2_realms == "1"
+		local has_ep = (nd.address and nd.address ~= "") or np == "warp" or np == "masque"
 		if nid and not np:find("^_") and has_ep then
-			local entry = { a = nd.address or "", p = tostring(nd.port or nd.hysteria2_hop or nd.hysteria_hop or "") }
+			local entry = { a = nd.address or "", p = tostring(nd.port or nd.hysteria2_hop or "") }
 			if nd.is_fav == "1" then entry.f = 1 end
 			local lc = loc_cache[nid]
 			if type(lc) == "table" and lc.cc and lc.cc ~= "" then entry.c = tostring(lc.cc):upper()

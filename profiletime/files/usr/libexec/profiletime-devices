@@ -84,7 +84,13 @@ for (let path in leaseFiles) {
 	file.close();
 }
 
-let neighbourTable = popen('ip -4 neigh show 2>/dev/null; ip -6 neigh show 2>/dev/null', 'r');
+// A stalled Netlink dump must not block DHCP or the other address family.
+// Run ip directly so system() kills the reader itself on timeout. Stream
+// both dumps through one pipe without requiring the optional timeout applet.
+let neighbourTable = popen(`ucode -e '
+	for (let family in [ "-4", "-6" ])
+		system([ "ip", family, "neigh", "show" ], 2000);
+' 2>/dev/null`, 'r');
 let line;
 while (neighbourTable && (line = neighbourTable.read('line')) !== null) {
 	let fields = split(trim(line), /[ \t]+/);

@@ -84,6 +84,16 @@ cat > "$TMP/bin/uci" <<'EOF'
 [ "$1" = -q ] && shift
 case "$1:$2" in
  get:dhcp.lan) echo dhcp;;
+ 'get:dhcp.@dnsmasq[0]') echo dnsmasq;;
+ 'get:dhcp.@dnsmasq[0].server') cat "$TEST_STATE.servers";;
+ 'get:dhcp.@dnsmasq[0].smartsafehub_apps_local') cat "$TEST_STATE.owner" 2>/dev/null;;
+ 'set:dhcp.@dnsmasq[0].smartsafehub_apps_local=1') echo 1 > "$TEST_STATE.owner";;
+ 'delete:dhcp.@dnsmasq[0].smartsafehub_apps_local') rm "$TEST_STATE.owner";;
+ 'add_list:dhcp.@dnsmasq[0].server=/apps.smartsafehub.com/') echo /apps.smartsafehub.com/ >> "$TEST_STATE.servers";;
+ 'del_list:dhcp.@dnsmasq[0].server=/apps.smartsafehub.com/')
+  awk '$0 != "/apps.smartsafehub.com/"' "$TEST_STATE.servers" > "$TEST_STATE.servers.tmp" &&
+   mv "$TEST_STATE.servers.tmp" "$TEST_STATE.servers";;
+ changes:dhcp) echo "${TEST_PENDING:-}";;
  get:dhcp.lan.interface) echo lan;;
  get:dhcp.lan.interface_name) cat "$TEST_STATE";;
  add_list:dhcp.lan.interface_name=apps.smartsafehub.com) printf ' apps.smartsafehub.com\n' >> "$TEST_STATE";;
@@ -151,11 +161,14 @@ ready_msg="$prefix local DNS ready: apps.smartsafehub.com -> $TEST_LAN_IP"
 check_msg="apps.smartsafehub.com resolves to $TEST_LAN_IP via 127.0.0.1"
 recovered_msg="$restart_msg
 $ready_msg"
+echo 9.9.9.9 > "$TEST_STATE.servers"
+export SMARTSAFEHUB_APPS_DNS_RUNTIME="$TMP/runtime"
 stage='DNS first boot'
 # First boot writes only UCI.
 expect_dns 0 '' '' --install
 [ ! -s "$TEST_RELOAD" ]
 expect_lines 1 "$TEST_COMMITS"
+grep -Fxq /apps.smartsafehub.com/ "$TEST_STATE.servers"
 stage='DNS NXDOMAIN recovery'
 # Field regression: UCI already present, runtime returns NXDOMAIN.
 expect_dns 1 '' "$prefix local DNS check failed (LAN unavailable or DNS answer missing/stale)" --check
@@ -199,11 +212,35 @@ expect_dns 0 '' '' --remove --reload
 expect_lines 5 "$TEST_RELOAD"
 [ "$(cat "$TEST_STATE")" = other.home ]
 expect_lines 2 "$TEST_COMMITS"
+[ "$(cat "$TEST_STATE.servers")" = 9.9.9.9 ]
+stage='auto recovery, cooldown and administrator-owned local zone'
+echo /apps.smartsafehub.com/ >> "$TEST_STATE.servers"
+export SMARTSAFEHUB_APPS_DNS_UPTIME_FILE="$TMP/uptime"
+# No Linux procfs dependency. A missing or malformed clock must not restart DNS.
+expect_dns 0 '' '' --recover
+echo invalid > "$SMARTSAFEHUB_APPS_DNS_UPTIME_FILE"
+expect_dns 0 '' '' --recover
+expect_lines 5 "$TEST_RELOAD"
+echo '100.00 50.00' > "$SMARTSAFEHUB_APPS_DNS_UPTIME_FILE"
+TEST_PENDING=unsaved "$DNS" --recover
+expect_lines 5 "$TEST_RELOAD"
+expect_dns 0 '' "$recovered_msg" --recover
+expect_lines 6 "$TEST_RELOAD"
+echo 203.0.113.5 > "$TEST_DNS_ANSWER"
+echo '1899.99 800.00' > "$SMARTSAFEHUB_APPS_DNS_UPTIME_FILE"
+expect_dns 0 '' '' --recover
+expect_lines 6 "$TEST_RELOAD"
+echo '1900.00 800.00' > "$SMARTSAFEHUB_APPS_DNS_UPTIME_FILE"
+expect_dns 0 '' "$recovered_msg" --recover
+expect_lines 7 "$TEST_RELOAD"
+"$DNS" --remove
+grep -Fxq /apps.smartsafehub.com/ "$TEST_STATE.servers"
+
 stage='DNS live installation'
 # Live new installation also repairs DNS.
 expect_dns 0 '' "$recovered_msg" --install --reload
 expect_dns 0 "$check_msg" '' --check
-expect_lines 6 "$TEST_RELOAD"
+expect_lines 8 "$TEST_RELOAD"
 stage='app catalog fixture'
 cat > "$TMP/runtime/apps-catalog.json" <<'JSON'
 {"schema":1,"apps":[
@@ -354,10 +391,30 @@ grep -Fq 'data-status-filter="installed"' "$TMP/page"
 grep -Fq 'data-status-filter="uninstalled"' "$TMP/page"
 ! grep -Fq 'href="http://192.168.44.1/uninstalled/' "$TMP/page" || exit 1
 ! grep -Fq '/cgi-bin/luci' "$TMP/page" || exit 1
+stage='LAN-only launcher confirmation'
+origin=https://apps.smartsafehub.com
+probe() { wanted="$1"; shift; expect_cgi "$wanted" PATH_INFO=/ready HTTP_HOST="$TEST_LAN_IP" HTTP_ORIGIN="$origin" "$@"; }
+probe 'SmartSafeHub-Launcher/1'
+grep -Fq "Access-Control-Allow-Origin: $origin" "$TMP/page"
+if grep -Eq 'arcdrop|future-game|192[.]168|Allow-Credentials' "$TMP/page"; then exit 1; fi
+probe '403 Forbidden' HTTP_ORIGIN=
+probe '403 Forbidden' HTTP_ORIGIN=http://apps.smartsafehub.com
+probe '403 Forbidden' HTTP_ORIGIN=https://other.example
+probe '403 Forbidden' HTTP_HOST=apps.smartsafehub.com
+probe '403 Forbidden' TEST_ROUTE_VIA='via 192.168.44.10'
+probe '403 Forbidden' TEST_PEER_DEV=wan
+probe '403 Forbidden' SERVER_ADDR=203.0.113.10
+probe '404 Not Found' QUERY_STRING=next
+probe '405 Method Not Allowed' REQUEST_METHOD=POST
+probe "Access-Control-Allow-Private-Network: true" REQUEST_METHOD=OPTIONS
+probe 'Access-Control-Allow-Private-Network: true' REQUEST_METHOD=OPTIONS HTTP_ACCESS_CONTROL_REQUEST_METHOD=GET HTTP_ACCESS_CONTROL_REQUEST_PRIVATE_NETWORK=true
+expect_lines 1 "$TEST_JOB_REQUESTS"
 stage='local assets and icon ACL'
 expect_cgi 'Content-Type: text/css' PATH_INFO=/style.css
 expect_cgi 'Content-Type: text/javascript' PATH_INFO=/launcher.mjs
 expect_cgi 'Content-Type: image/svg+xml' PATH_INFO=/qr.svg
+expect_cgi 'Content-Type: text/javascript' PATH_INFO=/qr.mjs
+expect_cgi '403 Forbidden' PATH_INFO=/qr.mjs HTTP_HOST=evil.example
 expect_cgi '404 Not Found' PATH_INFO=/icon/future-game
 expect_cgi '404 Not Found' PATH_INFO=/icon/arcdrop
 expect_cgi '404 Not Found' PATH_INFO=/icon/uninstalled
@@ -465,7 +522,7 @@ import json,re,sys
 with open(sys.argv[1]) as f: handler=json.load(f)
 pattern=handler['request'][0][2][3][1][1][2]
 base='/cgi-bin/smartsafehub-app-launcher'
-for suffix in ['', '/style.css','/launcher.mjs','/qr.svg']:
+for suffix in ['', '/style.css','/launcher.mjs','/qr.mjs','/qr.svg']:
     assert re.fullmatch(pattern,base+suffix), suffix
 for suffix in ['/styleXcss','/style.css?foo','/icon/future-game','/icon/../luci','/icon/'+('a'*81),'/icon/a%2fb','/unknown','/style.css/']:
     assert not re.fullmatch(pattern,base+suffix), suffix
@@ -495,7 +552,7 @@ try:
         except OSError: time.sleep(.05)
     for host in ['apps.smartsafehub.com','APPS.SmartSafeHub.COM:80','apps.smartsafehub.com.']:
         status,body=request(host,'/'); assert status==200 and b'LAUNCHER' in body,(host,status,body)
-        for asset in ['/style.css','/launcher.mjs','/qr.svg']:
+        for asset in ['/style.css','/launcher.mjs','/qr.mjs','/qr.svg']:
             status,body=request(host,'/cgi-bin/smartsafehub-app-launcher'+asset); assert status==200 and ('LAUNCHER:'+asset).encode() in body,(host,asset,status,body)
         for path in ['/cgi-bin/luci/','/cgi-bin/arcdrop','/ubus','/secret.txt','/%63gi-bin/luci/','/cgi-bin/smartsafehub-app-launcher/../luci/','/cgi-bin/smartsafehub-app-launcher/icon/future-game','/cgi-bin/smartsafehub-app-launcher/icon/../luci','/cgi-bin/smartsafehub-app-launcher/style.css?x=1','/cgi-bin/smartsafehub-app-launcher/secret.txt','/?x=1']:
             status,body=request(host,path); assert status==403 and b'PRIVATE' not in body and b'MANAGEMENT' not in body,(host,path,status,body)

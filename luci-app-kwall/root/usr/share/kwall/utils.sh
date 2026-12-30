@@ -206,7 +206,7 @@ config_n_get() {
 			http_port|mixed|enable_auth) ret="0" ;;
 			port) ret=$(get_cache_var "FAILOVER_PORT") ;;
 			node) ret=$(get_cache_var "FAILOVER_MAIN_NODE") ;;
-			log) ret=$(uci -q get "${CONFIG}.@global[0].log_node" 2>/dev/null); ret=${ret:-0} ;;
+			log) ret=$(uci -q get "${CONFIG}.@global[0].log_node" 2>/dev/null); ret=${ret:-1} ;;
 			autoswitch_strategy) ret=$(uci -q get "${CONFIG}.@global[0].failover_strategy" 2>/dev/null); ret=${ret:-optimal} ;;
 			autoswitch_opt_interval) ret=$(uci -q get "${CONFIG}.@global[0].failover_opt_interval" 2>/dev/null); ret=${ret:-600} ;;
 			autoswitch_comfort_rtt) ret=$(uci -q get "${CONFIG}.@global[0].failover_comfort_rtt" 2>/dev/null); ret=${ret:-130} ;;
@@ -773,80 +773,91 @@ get_process_start_time() {
 	sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $20}'
 }
 
+PROCD_STAGE_DIR="/var/run/${CONFIG}_procd"
+
+register_procd_cmd() {
+	local inst_id="$1"
+	local ln_name="$2"
+	local output="$3"
+	local watch_file="$4"
+	shift 4
+	mkdir -p "$PROCD_STAGE_DIR" 2>/dev/null || return 1
+	local cmd_file="${PROCD_STAGE_DIR}/${inst_id}.cmd"
+	local _a
+	{
+		printf '%s
+' "$inst_id" "$ln_name" "${output:-/dev/null}" "$watch_file"
+		for _a in "$@"; do
+			printf '%s
+' "$_a"
+		done
+	} > "${cmd_file}.tmp.$$" && mv -f "${cmd_file}.tmp.$$" "$cmd_file"
+}
+
 ln_run() {
 	local file_func=${1}
 	local ln_name=${2}
 	local output=${3}
 
-	shift 3;
+	shift 3
 	case "$ln_name" in
 		dnsmasq*) set -- -k "$@" ;;
 	esac
-	if [  "${file_func%%/*}" != "${file_func}" ]; then
+	if [ "${file_func%%/*}" != "${file_func}" ]; then
 		[ ! -L "${file_func}" ] && {
 			mkdir -p "${TMP_BIN_PATH}" >/dev/null 2>&1
-			ln -s "${file_func}" "${TMP_BIN_PATH}/${ln_name}" >/dev/null 2>&1
+			ln -sf "${file_func}" "${TMP_BIN_PATH}/${ln_name}" >/dev/null 2>&1
 			file_func="${TMP_BIN_PATH}/${ln_name}"
 		}
 		[ -x "${file_func}" ] || echolog "  - $(readlink ${file_func}) 没有执行权限，无法启动：${file_func} $*"
 	fi
-	#echo "${file_func} $*" >&2
 	[ -n "${file_func}" ] || {
 		echolog "  - 找不到 ${ln_name}，无法启动..."
 		return 1
 	}
 
-	# Lua 5.1 only sets arg for scripts. Use exec to preserve the monitored PID.
-	case "$ln_name" in
-		sing-box*)
-			local _go_memlimit=""
-			if [ -z "${GOMEMLIMIT:-}" ] && [ -r /proc/meminfo ]; then
-				local _mem_kb
-				_mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
-				if [ -n "$_mem_kb" ] && [ "$_mem_kb" -gt 0 ] && [ "$_mem_kb" -le 560000 ] 2>/dev/null; then
-					local _mem_mib=$(( (_mem_kb * 45) / 102400 ))
-					[ "$_mem_mib" -lt 96 ] && _mem_mib=96
-					[ "$_mem_mib" -gt 240 ] && _mem_mib=240
-					_go_memlimit="${_mem_mib}MiB"
-				fi
-			fi
-			local _go_tz=""
-			_go_tz="$(ensure_go_core_tz 2>/dev/null || true)"
-			set -- -c 'if [ -n "$1" ]; then GOMEMLIMIT="$1"; export GOMEMLIMIT; fi; if [ -n "$2" ]; then TZ="$2"; export TZ; fi; shift 2; exec lua - "$@" <<-"LUA"
-				local n = require "nixio"
-				local unpack = table.unpack or unpack
-				if not n.setgid(tonumber(arg[1])) then os.exit(1) end
-				n.execp(unpack(arg, 2))
-				os.exit(127)
-			LUA' sh "$_go_memlimit" "$_go_tz" "$DIRECT_GID" "$file_func" "$@"
-			file_func=sh
-			;;
-	esac
+	local inst_id="" watch_file="" _arg
+	for _arg in "$@"; do
+		case "$_arg" in
+			*/acl/default/global.json)
+				inst_id="sing-box_global"
+				watch_file="$_arg"
+				;;
+			*/acl/default/chinadns_ng.conf)
+				inst_id="chinadns_ng_global"
+				watch_file="$_arg"
+				;;
+			*/acl/default/dnsmasq.conf)
+				inst_id="dnsmasq_default"
+				watch_file="$_arg"
+				;;
+			*.json|*.conf)
+				watch_file="$_arg"
+				local _b="$(basename "$_arg")"
+				_b="${_b%.*}"
+				_b="$(printf '%s' "$_b" | tr -c 'A-Za-z0-9_-' '_')"
+				inst_id="${ln_name}_${_b}"
+				;;
+		esac
+	done
+	if [ -z "$inst_id" ]; then
+		inst_id="$(printf '%s' "$ln_name" | tr -c 'A-Za-z0-9_-' '_')"
+	fi
+
+	if [ "$NO_REC_PROCESS" != "1" ] && [ "${KWALL_PROCD_STAGE:-0}" = "1" ]; then
+		if [ -n "$output" ] && [ "$output" != "/dev/null" ]; then
+			mkdir -p "$(dirname "$output")" >/dev/null 2>&1 || true
+			: > "$output" 2>/dev/null || true
+		fi
+		register_procd_cmd "$inst_id" "$ln_name" "$output" "$watch_file" "$file_func" "$@"
+		return 0
+	fi
+
 	if [ -n "$output" ] && [ "$output" != "/dev/null" ]; then
 		mkdir -p "$(dirname "$output")" >/dev/null 2>&1 || true
 		: > "$output" 2>/dev/null || true
 	fi
-	"$file_func" "$@" </dev/null >>"$output" 2>&1 6>&- 7>&- 8>&- 9>&- &
-	local pid=$!
-	case "$ln_name" in
-		sing-box*|chinadns_ng*|dnsmasq*)
-			if [ -n "$pid" ] && [ -w "/proc/$pid/oom_score_adj" ]; then
-				printf '%s' "-500" > "/proc/$pid/oom_score_adj" 2>/dev/null || true
-			fi
-			;;
-	esac
-
-	[ "$NO_REC_PROCESS" = "1" ] && return 0
-	local process_file=$(mktemp "$TMP_SCRIPT_FUNC_PATH/XXXXXX")
-	local arg
-	{
-		printf '%s\n' "$pid" "$(get_process_start_time "$pid")"
-		printf '%s' "$(shell_quote "$file_func")"
-		for arg in "$@"; do
-			printf ' %s' "$(shell_quote "$arg")"
-		done
-		printf ' >>%s 2>&1\n' "$(shell_quote "$output")"
-	} > "$process_file"
+	DIRECT_GID="${DIRECT_GID:-9922}" /usr/share/${CONFIG}/procd_exec.sh "$inst_id" "$ln_name" "${output:-/dev/null}" "$file_func" "$@" </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 	return 0
 }
 
@@ -1159,6 +1170,107 @@ emit_builtin_ip_rules() {
 	esac
 }
 
+emit_uci_single_node_ip_rules() {
+	local target_mode="$1"
+	local _g_nid="${NODE:-$(config_n_get @global[0] node)}"
+	if [ -n "$_g_nid" ] && [ "$(config_n_get "$_g_nid" protocol)" = "_shunt" ]; then
+		return 0
+	fi
+	uci -q show "${CONFIG}" 2>/dev/null | awk -v target_mode="$target_mode" '
+		function trim(s) {
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+			return s
+		}
+		function norm_ip_key(s,   k) {
+			k = tolower(s)
+			if (k !~ /:/ && k ~ /\/32$/) sub(/\/32$/, "", k)
+			else if (k ~ /:/ && k ~ /\/128$/) sub(/\/128$/, "", k)
+			return k
+		}
+		function is_valid_ip_cidr(s) {
+			if (s ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/) return 1
+			if (s ~ /:/ && s ~ /^[0-9a-fA-F:]+(\/[0-9]+)?$/) return 1
+			return 0
+		}
+		/^[^.=]+\.[^.=]+=simple_shunt_rule$/ {
+			line = $0
+			sub(/^[^.=]+\./, "", line)
+			sub(/=simple_shunt_rule$/, "", line)
+			if (!(line in is_rule)) {
+				is_rule[line] = 1
+				order[++n] = line
+				en[line] = "1"
+				inv[line] = "0"
+				node[line] = "_default"
+			}
+			next
+		}
+		/^[^.=]+\.[^.=]+\.[^.=]+=/ {
+			eq = index($0, "=")
+			lhs = substr($0, 1, eq - 1)
+			val = substr($0, eq + 1)
+			d1 = index(lhs, ".")
+			rest = substr(lhs, d1 + 1)
+			d2 = index(rest, ".")
+			if (d2 <= 0) next
+			sec = substr(rest, 1, d2 - 1)
+			if (!(sec in is_rule)) next
+			opt = substr(rest, d2 + 1)
+			gsub(/\047/, " ", val)
+			v = trim(val)
+			if (opt == "enabled") en[sec] = v
+			else if (opt == "invert") inv[sec] = v
+			else if (opt == "node") node[sec] = v
+			else if (opt == "sources" || opt == "port" || opt == "protocol") {
+				if (v != "") constrained[sec] = 1
+			} else if (opt == "inbound") {
+				if (v != "") {
+					has_inb[sec] = 1
+					if ((" " v " ") ~ /[[:space:]]tproxy[[:space:]]/) inb_tp[sec] = 1
+				}
+			} else if (opt == "ip_cidrs") {
+				ips[sec] = ips[sec] " " val
+			}
+		}
+		END {
+			for (i = 1; i <= n; i++) {
+				s = order[i]
+				if (en[s] == "0" || inv[s] == "1" || constrained[s]) continue
+				if (has_inb[s] && !inb_tp[s]) continue
+				if (node[s] == "") continue
+				b = (node[s] == "_blackhole") ? "block_ip" : ((node[s] == "_direct") ? "direct_ip" : "proxy_ip")
+				m = split(ips[s], arr, /[,;[:space:]]+/)
+				for (j = 1; j <= m; j++) {
+					t = arr[j]
+					sub(/#.*/, "", t)
+					t = trim(t)
+					if (t == "" || tolower(t) ~ /^geoip[:\/]/) continue
+					if (!is_valid_ip_cidr(t)) continue
+					k = norm_ip_key(t)
+					if (k in claimed) continue
+					claimed[k] = b
+					rec_n++
+					rec_b[rec_n] = b
+					rec_v[rec_n] = t
+				}
+			}
+			if (target_mode == "block_ip") {
+				for (i = 1; i <= rec_n; i++) {
+					if (rec_b[i] == "block_ip") print "USR\t" rec_v[i]
+				}
+			} else {
+				for (i = 1; i <= rec_n; i++) {
+					if (rec_b[i] == "block_ip") print "BLK\t" rec_v[i]
+					else if (rec_b[i] != target_mode) print "OVR\t" rec_v[i]
+				}
+				for (i = 1; i <= rec_n; i++) {
+					if (rec_b[i] == target_mode) print "USR\t" rec_v[i]
+				}
+			}
+		}
+	'
+}
+
 filter_stock_user_ip_rules() {
 	local fname="$1" is_rh="$2"
 	local ufile="${USER_RULES_PATH}/${fname}"
@@ -1171,7 +1283,7 @@ filter_stock_user_ip_rules() {
 		ofile="${USER_RULES_PATH}/direct_ip"
 	fi
 	{
-		if [ -s "$bfile" ]; then
+		if [ "$fname" != "block_ip" ] && [ -s "$bfile" ]; then
 			sed 's/#.*//' "$bfile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "BLK\t" $0}'
 		fi
 		if [ -n "$ofile" ] && [ -s "$ofile" ]; then
@@ -1180,12 +1292,13 @@ filter_stock_user_ip_rules() {
 			fi
 		fi
 		if [ -s "$ufile" ]; then
-			if [ "$is_rh" = "1" ] && [ ! -f "$migrated_flag" ]; then
+			if [ "$fname" != "block_ip" ] && [ "$is_rh" = "1" ] && [ ! -f "$migrated_flag" ]; then
 				emit_builtin_ip_rules "$fname" | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "SKP\t" $0}'
 			fi
 			sed 's/#.*//' "$ufile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "USR\t" $0}'
 		fi
-		if [ "$is_rh" != "1" ]; then
+		emit_uci_single_node_ip_rules "$fname"
+		if [ "$fname" != "block_ip" ] && [ "$is_rh" != "1" ]; then
 			emit_builtin_ip_rules "$fname" | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "STK\t" $0}'
 		fi
 	} | awk -F '\t' -v mode="$fname" '

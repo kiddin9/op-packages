@@ -592,7 +592,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 		if (res.running) {
 			if (res.last_result === "2" || res.wan_offline) {
 				pill.classList.add("is-switched");
-				stateText.textContent = "<%:WAN Offline · Penalties & Switching Frozen%>";
+				stateText.textContent = (window.pwDecodePcdata || String)("<%:WAN Offline · Penalties & Switching Frozen%>");
 			} else if (isOptimal) {
 				pill.classList.add(res.is_switched ? "is-optimal" : "is-guarding");
 				stateText.textContent = res.is_switched

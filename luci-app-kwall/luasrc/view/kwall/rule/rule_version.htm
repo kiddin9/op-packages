@@ -58,7 +58,8 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 local sec_id = section or api.resolve_uci_section(map.uci, map.config, "@global_rules[0]", false)
 local checked_cnt = 0
 for _, item in ipairs(rule_items) do
-	item.checked = (tostring(map:get(sec_id, item.key .. "_update") or "0") == "1")
+	local def_chk = (item.key == "geosite") and "0" or "1"
+	item.checked = (tostring(map:get(sec_id, item.key .. "_update") or def_chk) == "1")
 	if item.checked then checked_cnt = checked_cnt + 1 end
 end
 

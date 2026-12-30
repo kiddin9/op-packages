@@ -271,13 +271,20 @@ function enableLoggingButton(state, callbacks) {
 	);
 }
 
+/* Recovery guidance replaces a success notice. The toolbar also checks status availability. */
+function recoveryBlocker(blockers) {
+	if (blockers.indexOf('wan_legacy_recovery') >= 0) return 'wan_legacy_recovery';
+	if (blockers.indexOf('wan_backup_review') >= 0) return 'wan_backup_review';
+	if (blockers.indexOf('wan_disable_unconfirmed') >= 0) return 'wan_disable_unconfirmed';
+	return '';
+}
+
 function blockerCode(state) {
 	const blockers = (state.loggingStatus && state.loggingStatus.blockers) || [];
 	if (blockers.indexOf('wan_status_unavailable') >= 0) return 'wan_status_unavailable';
 	if (blockers.indexOf('wan_zone_limit_exceeded') >= 0) return 'wan_zone_limit_exceeded';
-	if (blockers.indexOf('wan_legacy_recovery') >= 0) return 'wan_legacy_recovery';
-	if (blockers.indexOf('wan_backup_review') >= 0) return 'wan_backup_review';
-	if (blockers.indexOf('wan_disable_unconfirmed') >= 0) return 'wan_disable_unconfirmed';
+	const recovery = recoveryBlocker(blockers);
+	if (recovery) return recovery;
 	if (blockers.indexOf('wan_enable_size_limit') >= 0) return 'wan_enable_size_limit';
 	if (blockers.indexOf('no_wan_zone') >= 0) return 'no_wan_zone';
 	if (
@@ -720,6 +727,7 @@ function canConfirmStatus(status) {
 
 return baseclass.extend({
 	canConfirmStatus: canConfirmStatus,
+	recoveryBlocker: recoveryBlocker,
 	CONSENT_STORAGE_KEY: CONSENT_STORAGE_KEY,
 	consentDismissedPermanent: consentDismissedPermanent,
 	persistConsentDismissed: persistConsentDismissed,

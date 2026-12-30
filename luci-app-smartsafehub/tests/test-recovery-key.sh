@@ -70,7 +70,11 @@ for query in anything schema=2 schema=%31 schema=01 'schema=1&schema=1' 'schema=
     check_denied env QUERY_STRING="$query"
 done
 check_denied env PATH_INFO=/extra
-printf 'iptime,ax3000se\n' > "$TMP/board"; check_denied env
+for model in ax3000q ax3000se; do
+    printf 'iptime,%s\n' "$model" > "$TMP/board"
+    sh "$TMP/cgi" | grep -Fq "\"model\":\"iptime-$model\"" || fail "cgi_model $model"
+done
+printf 'iptime,a3004t\n' > "$TMP/board"; check_denied env
 rm "$TMP/board"; check_denied env
 printf 'iptime,ax3000sm\n' > "$TMP/board"
 check_denied env HTTP_AUTHORIZATION=secret

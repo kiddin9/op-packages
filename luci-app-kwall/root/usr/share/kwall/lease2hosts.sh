@@ -124,18 +124,9 @@ sync_overall_dnsmasq() {
 			[ -f "$conf_file" ] || continue
 			pid_file="${conf_file%.conf}.pid"
 			state_file="${conf_file%/*}/.overall_state"
-			sf=""
-			for i in "$TMP_SCRIPT_FUNC_PATH"/*; do
-				[ -f "$i" ] && grep -qF "$conf_file" "$i" 2>/dev/null && { sf="$i"; break; }
-			done
-			sf_pid=""
-			if [ -n "$sf" ]; then
-				read -r line1 < "$sf" 2>/dev/null
-				case "$line1" in [0-9]*) sf_pid="$line1" ;; esac
-			fi
 			pf_pid=""
 			[ -s "$pid_file" ] && read -r pf_pid < "$pid_file" 2>/dev/null
-			cur_pid="${sf_pid:-$pf_pid}"
+			cur_pid="$pf_pid"
 			conf_added=0
 			ensure_overall_conf_dirs "$conf_file" && conf_added=1
 			cur_sig=""
@@ -159,25 +150,13 @@ sync_overall_dnsmasq() {
 				fi
 				continue
 			fi
-			kill_verified_dnsmasq "$sf_pid" "$conf_file"
-			[ -n "$pf_pid" ] && [ "$pf_pid" != "$sf_pid" ] && kill_verified_dnsmasq "$pf_pid" "$conf_file"
+			[ -n "$pf_pid" ] && kill_verified_dnsmasq "$pf_pid" "$conf_file"
 			rm -f "$pid_file" 2>/dev/null
-			if [ -n "$sf" ]; then
-				cmd=$(sed '1,2d' "$sf" 2>/dev/null)
-				if [ -n "$cmd" ]; then
-					new_pid=$(sh -c "${cmd} </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&- 2>/dev/null)
-					if [ -n "$new_pid" ]; then
-						sleep 0.05 2>/dev/null || true
-						stime=$(get_process_start_time "$new_pid")
-						printf '%s\n%s\n%s\n' "$new_pid" "$stime" "$cmd" > "${sf}.tmp.$$" && mv -f "${sf}.tmp.$$" "$sf"
-						rm -f "${TMP_PATH}/script_rstats/$(basename "$sf").count" 2>/dev/null
-						cur_pid="$new_pid"
-					fi
-				fi
-			elif [ -n "$cur_pid" ]; then
+			if [ ! -f "/var/run/${CONFIG}_procd/dnsmasq_default.cmd" ]; then
 				dnsmasq -C "$conf_file" -x "$pid_file" 8>&- 9>&- >/dev/null 2>&1
-				[ -s "$pid_file" ] && read -r cur_pid < "$pid_file" 2>/dev/null
 			fi
+			sleep 0.1 2>/dev/null || true
+			[ -s "$pid_file" ] && read -r cur_pid < "$pid_file" 2>/dev/null
 			printf '%s|%s\n' "$cur_pid" "$cur_sig" > "${state_file}.tmp.$$" && mv -f "${state_file}.tmp.$$" "$state_file"
 		done
 	)

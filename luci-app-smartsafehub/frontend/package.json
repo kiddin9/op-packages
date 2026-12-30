@@ -1,7 +1,7 @@
 {
   "name": "luci-app-smartsafehub-frontend",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
   "engines": {
     "node": ">=24 <25"

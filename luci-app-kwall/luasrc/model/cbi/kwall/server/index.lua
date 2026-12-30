@@ -25,6 +25,7 @@ end
 
 e = t:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
 e.default = "5"
+e.placeholder = "5"
 e.datatype = "range(0,600)"
 e.rmempty = false
 
@@ -75,8 +76,6 @@ e.cfgvalue = function(t, n)
 			protocol = "SS"
 		elseif protocol == "wireguard" then
 			protocol = "WG"
-		elseif protocol == "hysteria" then
-			protocol = "HY"
 		elseif protocol == "hysteria2" then
 			protocol = "HY2"
 		elseif protocol == "anytls" then

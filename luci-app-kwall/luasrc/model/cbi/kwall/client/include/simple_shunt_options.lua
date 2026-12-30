@@ -29,12 +29,24 @@ end
 
 local o
 
--- 1. Primary Controls: Default Outbound, Fallback Nodes & Optional Preproxy
+-- 1. Primary Controls: Mode-Adaptive Custom Direct/Proxy/Block Lists + Default Outbound, Fallback Nodes & Preproxy
 local first_proxy_id = simple_util.get_first_proxy_node_id()
 local default_node_fallback = first_proxy_id or "_direct"
 local cur_global_node = m:get("@global[0]", "node") or ""
 local is_this_active_shunt = (cur_global_node == current_node_id)
-local is_global_running = (is_this_active_shunt and m:get("@global[0]", "enabled") == "1")
+local is_service_enabled = (m:get("@global[0]", "enabled") == "1")
+local is_global_running = (is_this_active_shunt and is_service_enabled)
+
+local o_cl = s:taboption("pin_lists", DummyValue, "_custom_pin_lists_panel", "")
+o_cl.template = m:template_path("/include/custom_pin_lists")
+o_cl.rawhtml = true
+o_cl.section_id = section_id
+o_cl.is_shunt_selected = is_this_active_shunt
+o_cl.is_service_enabled = is_service_enabled
+o_cl.open_lists_req = (luci.http.formvalue("open_lists") == "1")
+o_cl.init_editor = simple_util.inspect_pin_lists_editor(m.uci)
+o_cl.write = function() end
+o_cl.remove = function() end
 local fo_enabled = (m:get("@global[0]", "failover_enable") == "1")
 local fo_strategy = m:get("@global[0]", "failover_strategy") or "optimal"
 local saved_def_node = m:get(current_node_id, "default_node")
@@ -172,38 +184,6 @@ if not is_returnhome then
 	o.remove = function() end
 end
 
-if not is_returnhome then
-	o = add_option(Flag, "_spl_disable_proxy_quic", translate("Disable Proxy QUIC (UDP 443)"),
-		translate("Block UDP 443 on proxied channels so YouTube, Chrome, and overseas sites fall back to TCP/TLS seamlessly, avoiding evening ISP UDP QoS throttling while keeping domestic direct HTTP/3 untouched."))
-	o.default = "1"
-	o.forcewrite = true
-	o.rmempty = false
-	local function resolve_fwd_sec()
-		local fid = "@global_forwarding[0]"
-		m:foreach("global_forwarding", function(s0)
-			if s0[".name"] then fid = s0[".name"]; return false end
-		end)
-		return fid
-	end
-	o.cfgvalue = function(self)
-		local fid = resolve_fwd_sec()
-		local v = m:get(fid, "udp_proxy_drop_ports")
-		if v == nil then return "1" end
-		return (v ~= "disable" and v ~= "" and v ~= "0") and "1" or "0"
-	end
-	o.write = function(self, section, value)
-		local fid = resolve_fwd_sec()
-		local cur = m:get(fid, "udp_proxy_drop_ports")
-		local on = (tostring(value or "0") == "1")
-		local next_val = on and ((cur and cur ~= "disable" and cur ~= "" and cur ~= "0") and cur or "443") or "disable"
-		if cur ~= next_val then
-			self.map.changed = true
-			m:set(fid, "udp_proxy_drop_ports", next_val)
-		end
-	end
-	o.remove = function() end
-end
-
 if has_singbox then
 	add_params_divider("_div_spl_rs", translate("Rule Set Settings"), translate("Remote rule-set mirror source and auto-refresh interval"), false)
 
@@ -247,18 +227,7 @@ if has_singbox then
 	end
 end
 
-add_params_divider("_div_spl_probe", translate("FakeDNS & Engine Tuning"), translate("Virtual IP acceleration and collapsible core probe / strategy parameters"), false)
-
-o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " .. translate("Main switch"),
-	translate("Use FakeDNS work in the domain that proxy.") .. "<br>" ..
-	translate("Suitable scenarios for let the node servers get the target domain names."))
-
-if not is_returnhome then
-	o = add_option(Flag, "default_fakedns", translate("Default Outbound FakeDNS"),
-		translate("Enable FakeDNS for unmatched traffic routed through a proxy default outbound."))
-	o:depends("fakedns", "1")
-	o.remove = function() end
-end
+add_params_divider("_div_spl_probe", translate("Engine Probe & Strategy Tuning"), translate("Configure health probe intervals and automatic failback tolerance thresholds."), false)
 
 local spl_adv_fields = {
 	"health_check_interval", "failback_tolerance"
@@ -321,6 +290,7 @@ if not is_returnhome then
 	end
 end
 
+local drawer_fb_opts = {}
 for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do
 		local grp = (v.group and v.group ~= "") and v.group or translate("default")
@@ -329,6 +299,7 @@ for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" 
 		if k1 ~= "iface_list" then
 			def_fb:value(v.id, v.remark)
 			def_fb.group[#def_fb.group + 1] = grp
+			drawer_fb_opts[#drawer_fb_opts + 1] = { key = v.id, label = v.remark, group = grp }
 		end
 		def_pre:value(v.id, v.remark)
 		def_pre.group[#def_pre.group + 1] = grp
@@ -486,6 +457,12 @@ o.cfgvalue = function(self, section)
 	local summary = pcdata(simple_util.summarize_rule(r))
 	local edit_href = s2.extedit:format(section)
 	local badges = ""
+	if section == "spl_pin_block" or section == "spl_pin_direct" or section == "spl_pin_proxy" then
+		badges = badges .. string.format(
+			' <button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="font-size:11px;padding:1px 6px;cursor:pointer;" onclick="if(window.pwOpenPinListsTab)window.pwOpenPinListsTab()" title="%s">📝 %s</button>',
+			pcdata(translate("Synced with Custom Direct / Proxy / Block Lists above — click to batch edit")),
+			pcdata(translate("Synced Custom List")))
+	end
 	if tostring(r.warp_exit or "0") == "1" then
 		badges = badges .. string.format(
 			' <button type="button" class="pw-bare-btn pw-pill pw-pill-green" style="font-size:11px;padding:1px 6px;cursor:pointer;" data-rid="%s" onclick="window.pwToggleShuntRowWarp&&window.pwToggleShuntRowWarp(this.getAttribute(\'data-rid\'),this,event)" title="%s">☁ WARP</button>',
@@ -571,9 +548,6 @@ r_fb.write = function(self, section, value)
 	return DynamicList.write(self, section, clean)
 end
 
-o = s2:option(Flag, "fakedns", '<span style="color:#FF8C00">FakeDNS</span>')
-o.rmempty = true
-
 for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do
 		r_node:value(v.id, v.remark)
@@ -649,5 +623,6 @@ m:appendTemplate("/include/simple_shunt_options", {
 	block_browser_doh = (m:get("@global[0]", "block_browser_doh") == "1"),
 	is_returnhome = is_returnhome,
 	drawer_node_opts = drawer_node_opts,
+	drawer_fb_opts = drawer_fb_opts,
 	rule_shadow_meta = rule_shadow_meta,
 })

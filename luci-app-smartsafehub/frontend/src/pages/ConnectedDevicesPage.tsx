@@ -18,7 +18,8 @@ import type {
 } from '../types/devices';
 
 import type { SafeShieldStatistics } from '../types/safeshield';
-import { canEditStatisticsClients, MAX_STATISTICS_CLIENTS, statisticsClientMac,
+import { errorCode } from '../utils/errors';
+import { canEditStatisticsClients, isStatisticsCloudNotReady, MAX_STATISTICS_CLIENTS, statisticsClientMac,
   statisticsClientScopeKey, supportsStatisticsPrivacy, toggleStatisticsClient } from '../utils/statisticsPrivacy';
 
 interface DeviceStatisticsPrivacy {
@@ -270,9 +271,11 @@ export function ConnectedDevicesPage({
       await privacy.onSave(edit.base, edit.clients);
       setEdit(null);
       setFeedback('전송 대상 설정을 저장했습니다. 서버에는 동의 변경이 확인된 후 반영됩니다.');
-    } catch {
+    } catch (error) {
       setEdit(null);
-      setFeedback('설정 적용을 확인하지 못했습니다. 최신 설정을 확인하고 다시 선택해 주세요.');
+      setFeedback(isStatisticsCloudNotReady(errorCode(error))
+        ? 'SmartSafeHub 서버 연결이 준비되지 않아 저장하지 못했습니다. 공유기를 켠 직후라면 5분 정도 뒤에 다시 선택해 주세요. 계속되면 SmartSafeHub 계정 메뉴에서 연결 상태를 확인해 주세요.'
+        : '설정 적용을 확인하지 못했습니다. 최신 설정을 확인하고 다시 선택해 주세요.');
     } finally {
       savingRef.current = false;
       setSaving(false);

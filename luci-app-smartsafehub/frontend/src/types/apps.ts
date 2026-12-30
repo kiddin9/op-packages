@@ -11,6 +11,10 @@ export interface VerifiedApp {
   developerName?: string;
   developerWebsiteUrl?: string;
   iconImageUrl?: string;
+  /** Hub pricing; absent on older catalogs. */
+  pricing?: 'free' | 'paid' | '';
+  /** The account, or this router while unlinked, already has the app. Display only. */
+  purchased?: boolean;
   version: string;
   /** Approved same-origin LuCI page or first-party static app; never a remote URL. */
   webUi?: { type: 'luci' | 'static' | 'smartsafehub'; path: string } | null;

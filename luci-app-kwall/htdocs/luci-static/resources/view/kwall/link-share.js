@@ -129,7 +129,6 @@
 
 	var _PW_SHARE_BOOL_KEYS = {
 		tcp_fast_open: 1,
-		plugin_enabled: 1,
 		use_xhttp_extra: 1,
 		tls: 1,
 		reality: 1,
@@ -139,7 +138,6 @@
 		shadowtls: 1,
 		shadowtls_utls: 1,
 		naive_quic: 1,
-		snell_reuse: 1,
 		wireguard_amnezia: 1,
 		utls: 1,
 		ech: 1,
@@ -171,13 +169,6 @@
 				}
 				return ret;
 			},
-			rawTransportQuery: function (prefix) {
-				const host = this.getlist(prefix + "tcp_guise_http_host").join(",");
-				const path = this.getlist(prefix + "tcp_guise_http_path").join(",");
-				return this.query("headerType", prefix + "tcp_guise")
-					+ (host ? "&host=" + encodeURIComponent(host) : "")
-					+ (path ? "&path=" + encodeURIComponent(path) : "");
-			},
 			query: function (param, src, default_value) {
 				var obj = this.get(src);
 				if (obj) {
@@ -205,7 +196,7 @@
 	window.pwBuildShareUrlFromNode = function (nodeObj) {
 		if (!nodeObj || typeof nodeObj !== "object" || !nodeObj.type) return "";
 		var rawProto = String(nodeObj.protocol || "");
-		if (rawProto.charAt(0) === "_" || String(nodeObj.hysteria2_realms || "") === "1") return "";
+		if (rawProto.charAt(0) === "_") return "";
 		var pfx = "";
 		if (nodeObj.type === "Hysteria2") pfx = "hysteria2_";
 		else if (nodeObj.type === "sing-box") pfx = "singbox_";
@@ -246,13 +237,6 @@
 				if (typeof raw === "string" && raw.trim() !== "") return raw.split(/[\s,]+/).filter(Boolean);
 				return [];
 			},
-			rawTransportQuery: function (prefix) {
-				var host = this.getlist(prefix + "tcp_guise_http_host").join(",");
-				var path = this.getlist(prefix + "tcp_guise_http_path").join(",");
-				return this.query("headerType", prefix + "tcp_guise")
-					+ (host ? "&host=" + encodeURIComponent(host) : "")
-					+ (path ? "&path=" + encodeURIComponent(path) : "");
-			},
 			query: function (param, src, default_value) {
 				var obj = this.get(src);
 				if (!obj) return "";
@@ -276,7 +260,7 @@
 	};
 
 	function _buildUrlWithOpt(opt, silentMode) {
-		var v_type = opt.get("type") ? opt.get("type").value : "";
+		var v_type = (opt.get("type") && opt.get("type").value) ? opt.get("type").value : "sing-box";
 		var v_alias = opt.get("remarks");
 
 		var dom_prefix = null
@@ -338,100 +322,23 @@
 			var params = "";
 
 			opt.get(dom_prefix + "tcp_fast_open")?.checked && (params += "&tfo=1");
+			opt.get(dom_prefix + "uot")?.checked && (params += "&udp=1");
+			if (opt.get(dom_prefix + "use_finalmask")?.checked) {
+				params += opt.query("fm", dom_prefix + "finalmask");
+			}
 
-			var v_plugin_dom = opt.get(dom_prefix + "plugin");
-			if (opt.get(dom_prefix + "plugin_enabled")?.checked && v_plugin_dom) {
-				var v_plugin = v_plugin_dom.value;
-				if (v_plugin && v_plugin != "none") {
-					if (v_plugin == "simple-obfs" || v_plugin == "obfs-local") {
-						v_plugin = "obfs-local";
-					}
-					var v_plugin_opts = opt.get(dom_prefix + "plugin_opts").value;
-					if (v_plugin_opts && v_plugin_opts != "") {
-						v_plugin += ";" + v_plugin_opts;
-					}
-					params += "&plugin=" + encodeURIComponent(v_plugin);
-
-					if (v_plugin_dom.value == "shadow-tls" && v_plugin_opts && v_plugin_opts != "") {
-						params = "shadow-tls=" + generateShadowTLSBase64(v_plugin_opts);
-						shadow_tls = 1;
-					}
+			if (opt.get(dom_prefix + "shadowtls")?.checked) {
+				let st_plugin_str = "v3=1;";
+				let st_password = opt.get(dom_prefix + "shadowtls_password")?.value;
+				if (st_password) st_plugin_str += "passwd=" + st_password + ";";
+				let st_host = opt.get(dom_prefix + "shadowtls_serverName")?.value;
+				if (st_host) st_plugin_str += "host=" + st_host + ";";
+				if (opt.get(dom_prefix + "shadowtls_utls")?.checked) {
+					let st_fingerprint = opt.get(dom_prefix + "shadowtls_fingerprint")?.value;
+					if (st_fingerprint) st_plugin_str += "fingerprint=" + st_fingerprint;
 				}
-			} else if (v_type === "sing-box") {
-				var v_transport = opt.get(dom_prefix + "transport").value;
-				if (v_transport === "ws") {
-					params += opt.query("host", dom_prefix + "ws_host");
-					params += opt.query("path", dom_prefix + "ws_path");
-				} else if (v_transport === "http") {
-					params += opt.query("host", dom_prefix + "http_host");
-					params += opt.query("path", dom_prefix + "http_path");
-				} else if (v_transport === "raw" || v_transport === "tcp") {
-					v_transport = "tcp";
-					params += opt.rawTransportQuery(dom_prefix);
-				} else if (v_transport === "mkcp") {
-					v_transport = "kcp";
-					params += opt.query("headerType", dom_prefix + "mkcp_guise");
-					params += opt.query("seed", dom_prefix + "mkcp_seed");
-				} else if (v_transport === "quic") {
-					params += opt.query("headerType", dom_prefix + "quic_guise");
-					params += opt.query("key", dom_prefix + "quic_key");
-					params += opt.query("quicSecurity", dom_prefix + "quic_security");
-				} else if (v_transport === "grpc") {
-					params += opt.query("path", dom_prefix + "grpc_serviceName");
-					params += opt.query("serviceName", dom_prefix + "grpc_serviceName");
-					params += opt.query("mode", dom_prefix + "grpc_mode");
-				} else if (v_transport === "xhttp") {
-					params += opt.query("host", dom_prefix + "xhttp_host");
-					params += opt.query("path", dom_prefix + "xhttp_path");
-					params += opt.query("mode", dom_prefix + "xhttp_mode");
-					if (opt.get(dom_prefix + "use_xhttp_extra")?.checked) {
-						params += opt.query("extra", dom_prefix + "xhttp_extra");
-					}
-				}
-				params += "&type=" + v_transport;
-
-				if (opt.get(dom_prefix + "tls")?.checked) {
-					var v_security = "tls";
-					if (opt.get(dom_prefix + "fingerprint") && opt.get(dom_prefix + "fingerprint").value != "") {
-						let v_fp = opt.get(dom_prefix + "fingerprint").value;
-						params += "&fp=" + v_fp;
-					}
-					if (opt.get(dom_prefix + "reality") && opt.get(dom_prefix + "reality").checked) {
-						v_security = "reality";
-						params += opt.query("pbk", dom_prefix + "reality_publicKey");
-						params += opt.query("sid", dom_prefix + "reality_shortId");
-						params += opt.query("spx", dom_prefix + "reality_spiderX");
-						params += opt.query("pqv", dom_prefix + "reality_mldsa65Verify");
-					}
-					params += "&security=" + v_security;
-					params += opt.query("alpn", dom_prefix + "alpn");
-					params += opt.query("sni", dom_prefix + "tls_serverName");
-					params += opt.query("allowinsecure", dom_prefix + "tls_allowInsecure");
-					params += opt.query("pcs", dom_prefix + "tls_pinSHA256");
-					params += opt.query("vcn", dom_prefix + "tls_CertByName");
-					params += opt.query("ech", dom_prefix + "ech_config");
-				}
-
-				opt.get(dom_prefix + "uot")?.checked && (params += "&udp=1");
-				if (opt.get(dom_prefix + "use_finalmask")?.checked) {
-					params += opt.query("fm", dom_prefix + "finalmask");
-				}
-
-				if (opt.get(dom_prefix + "shadowtls")?.checked) {
-					let st_plugin_str = "";
-					let st_version = opt.get(dom_prefix + "shadowtls_version")?.value;
-					if (st_version) st_plugin_str += "v" + st_version + "=1;";
-					let st_password = opt.get(dom_prefix + "shadowtls_password")?.value;
-					if (st_password) st_plugin_str += "passwd=" + st_password +";";
-					let st_host = opt.get(dom_prefix + "shadowtls_serverName")?.value;
-					if (st_host) st_plugin_str += "host=" + st_host +";";
-					if (opt.get(dom_prefix + "shadowtls_utls")?.checked) {
-						let st_fingerprint = opt.get(dom_prefix + "shadowtls_fingerprint")?.value;
-						if (st_fingerprint) st_plugin_str += "fingerprint=" + st_fingerprint;
-					}
-					params = "shadow-tls=" + generateShadowTLSBase64(st_plugin_str);
-					shadow_tls = 1;
-				}
+				params = "shadow-tls=" + generateShadowTLSBase64(st_plugin_str);
+				shadow_tls = 1;
 			}
 
 			if (shadow_tls) {
@@ -466,19 +373,7 @@
 				info.path = opt.get(dom_prefix + "http_path")?.value ?? "";
 			} else if (v_transport === "raw" || v_transport === "tcp") {
 				v_transport = "tcp";
-				info.type = opt.get(dom_prefix + "tcp_guise").value;
-				if (info.type === "http") {
-					info.host = opt.getlist(dom_prefix + "tcp_guise_http_host").join(",");
-					info.path = opt.getlist(dom_prefix + "tcp_guise_http_path").join(",");
-				}
-			} else if (v_transport === "mkcp") {
-				v_transport = "kcp";
-				info.type = opt.get(dom_prefix + "mkcp_guise").value;
-				info.seed = opt.get(dom_prefix + "mkcp_seed").value;
-			} else if (v_transport === "quic") {
-				info.type = opt.get(dom_prefix + "quic_guise")?.value;
-				info.key = opt.get(dom_prefix + "quic_key")?.value;
-				info.security = opt.get(dom_prefix + "quic_security")?.value;
+				info.type = "none";
 			} else if (v_transport === "grpc") {
 				info.path = opt.get(dom_prefix + "grpc_serviceName")?.value || "";
 			} else if (v_transport === "xhttp") {
@@ -530,15 +425,6 @@
 				params += opt.query("path", dom_prefix + "http_path");
 			} else if (v_transport === "raw" || v_transport === "tcp") {
 				v_transport = "tcp";
-				params += opt.rawTransportQuery(dom_prefix);
-			} else if (v_transport === "mkcp") {
-				v_transport = "kcp";
-				params += opt.query("headerType", dom_prefix + "mkcp_guise");
-				params += opt.query("seed", dom_prefix + "mkcp_seed");
-			} else if (v_transport === "quic") {
-				params += opt.query("headerType", dom_prefix + "quic_guise");
-				params += opt.query("key", dom_prefix + "quic_key");
-				params += opt.query("quicSecurity", dom_prefix + "quic_security");
 			} else if (v_transport === "grpc") {
 				params += opt.query("path", dom_prefix + "grpc_serviceName");
 				params += opt.query("serviceName", dom_prefix + "grpc_serviceName");
@@ -614,15 +500,6 @@
 				params += opt.query("path", dom_prefix + "http_path");
 			} else if (v_transport === "raw" || v_transport === "tcp") {
 				v_transport = "tcp";
-				params += opt.rawTransportQuery(dom_prefix);
-			} else if (v_transport === "mkcp") {
-				v_transport = "kcp";
-				params += opt.query("headerType", dom_prefix + "mkcp_guise");
-				params += opt.query("seed", dom_prefix + "mkcp_seed");
-			} else if (v_transport === "quic") {
-				params += opt.query("headerType", dom_prefix + "quic_guise");
-				params += opt.query("key", dom_prefix + "quic_key");
-				params += opt.query("quicSecurity", dom_prefix + "quic_security");
 			} else if (v_transport === "grpc") {
 				params += opt.query("path", dom_prefix + "grpc_serviceName");
 				params += opt.query("serviceName", dom_prefix + "grpc_serviceName");
@@ -689,25 +566,17 @@
 			if (v_type === "Hysteria2") {
 				v_password = opt.get("hysteria2_auth_password");
 				var dom_obfs_type = opt.get("hysteria2_obfs_type");
-				if (dom_obfs_type && dom_obfs_type.value != "") {
+				if (dom_obfs_type && dom_obfs_type.value === "salamander") {
 					params += opt.query("obfs", "hysteria2_obfs_type");
 					params += opt.query("obfs-password", "hysteria2_obfs_password");
-					if (dom_obfs_type.value === "gecko") {
-						params += opt.query("minPacketSize", "hysteria2_obfs_MinPacketSize");
-						params += opt.query("maxPacketSize", "hysteria2_obfs_MaxPacketSize");
-					}
 				}
 				params += opt.query("mport", "hysteria2_hop");
 			} else {
 				v_password = opt.get(dom_prefix + "hysteria2_auth_password");
 				var dom_obfs_type = opt.get(dom_prefix + "hysteria2_obfs_type");
-				if (dom_obfs_type && dom_obfs_type.value != "") {
+				if (dom_obfs_type && dom_obfs_type.value === "salamander") {
 					params += opt.query("obfs", dom_prefix + "hysteria2_obfs_type");
 					params += opt.query("obfs-password", dom_prefix + "hysteria2_obfs_password");
-					if (dom_obfs_type.value === "gecko") {
-						params += opt.query("minPacketSize", dom_prefix + "hysteria2_obfs_MinPacketSize");
-						params += opt.query("maxPacketSize", dom_prefix + "hysteria2_obfs_MaxPacketSize");
-					}
 				}
 				params += opt.query("mport", dom_prefix + "hysteria2_hop");
 				if (opt.get(dom_prefix + "use_finalmask")?.checked) {
@@ -798,33 +667,6 @@
 				protocol = "naive+quic";
 				params += opt.query("congestion_control", dom_prefix + "naive_congestion_control");
 			}
-
-			params += "#" + encodeURIComponent(v_alias.value);
-			if (params[0] == "&") {
-				params = params.substring(1);
-			}
-			url += params;
-		} else if (v_type === "sing-box" && opt.get(dom_prefix + "protocol").value === "snell") {
-			protocol = "snell";
-			var v_userkey = opt.get(dom_prefix + "password");
-			var v_psk = opt.get(dom_prefix + "snell_psk");
-			var v_port = opt.get(dom_prefix + "port");
-			url = encodeURIComponent(v_psk.value) +
-				"@" + _address +
-				":" + v_port.value + "?";
-
-			var params = "psk=" + encodeURIComponent(v_psk.value);
-			if (v_userkey.value !== "") {
-				params += "&userkey=" + encodeURIComponent(v_userkey.value);
-			}
-			params += opt.query("version", dom_prefix + "snell_version");
-			if (opt.get(dom_prefix + "snell_version").value === '4') {
-				params += opt.query("obfs", dom_prefix + "snell_obfs_mode");
-				params += opt.query("obfs-host", dom_prefix + "snell_obfs_host");
-			} else {
-				params += opt.query("mode", dom_prefix + "snell_mode");
-			}
-			params += opt.query("reuse", dom_prefix + "snell_reuse");
 
 			params += "#" + encodeURIComponent(v_alias.value);
 			if (params[0] == "&") {
@@ -963,19 +805,6 @@
 			}
 			if (params) url += "?" + params.substring(1);
 			url += "#" + encodeURIComponent(v_alias.value);
-		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "mieru") {
-			protocol = "mieru";
-			var v_mu = opt.get(dom_prefix + "username")?.value || "";
-			var v_mp = opt.get(dom_prefix + "password")?.value || "";
-			var v_prt = opt.get(dom_prefix + "port")?.value || "443";
-			url = encodeURIComponent(v_mu) + ":" + encodeURIComponent(v_mp) + "@" + _address + ":" + v_prt;
-			var params = "";
-			params += opt.query("transport", dom_prefix + "mieru_transport");
-			params += opt.query("port-range", dom_prefix + "mieru_port_range");
-			params += opt.query("multiplexing", dom_prefix + "mieru_multiplexing");
-			params += opt.query("handshake-mode", dom_prefix + "mieru_handshake_mode");
-			if (params) url += "?" + params.substring(1);
-			url += "#" + encodeURIComponent(v_alias.value);
 		}
 
 		if (url) {
@@ -1042,22 +871,6 @@
 			base: "cbid." + (_lsmCfg().config || "kwall") + "." + (_lsmCfg().sid || ""),
 			get: function (opt) {
 				return getOption(_lsmCfg().config || "kwall", _lsmCfg().sid || "", opt);
-			},
-			setRawHttp: function (prefix, host, path) {
-				for (const [field, value] of [["host", host], ["path", path]]) {
-					const name = prefix + "tcp_guise_http_" + field;
-					const values = typeof value === "string" ? value.split(",") : value;
-					const entries = (Array.isArray(values) ? values : [])
-						.map(item => typeof item === "string" ? item.trim() : "").filter(Boolean);
-					for (const list of document.querySelectorAll(".cbi-dynlist")) {
-						const label = list.closest(".cbi-value")?.querySelector("label.cbi-value-title");
-						if (label?.getAttribute("for") === this.base + "." + name) {
-							L.dom.callClassMethod(list, "setValue", entries);
-							list.dispatchEvent(new Event("change", { bubbles: true }));
-							break;
-						}
-					}
-				}
 			},
 			set: function (opt, val) {
 				if (!switch_type && opt == "type" && current_type != val) {
@@ -1136,7 +949,7 @@
 
 		if (link_type === "ss") {
 			var url0 = link_split[1] || "";
-			param = "";
+			var param = "";
 
 			var ploc = url0.indexOf("#");
 			if (ploc >= 0) {
@@ -1212,10 +1025,7 @@
 			const _supportedSs = {
 				"none":1, "aes-128-gcm":1, "aes-192-gcm":1, "aes-256-gcm":1,
 				"chacha20-ietf-poly1305":1, "xchacha20-ietf-poly1305":1,
-				"2022-blake3-aes-128-gcm":1, "2022-blake3-aes-256-gcm":1, "2022-blake3-chacha20-poly1305":1,
-				"aes-128-ctr":1, "aes-192-ctr":1, "aes-256-ctr":1,
-				"aes-128-cfb":1, "aes-192-cfb":1, "aes-256-cfb":1,
-				"rc4-md5":1, "chacha20-ietf":1, "xchacha20":1
+				"2022-blake3-aes-128-gcm":1, "2022-blake3-aes-256-gcm":1, "2022-blake3-chacha20-poly1305":1
 			};
 			if (method && !_supportedSs[method]) {
 				s.innerHTML = "<font color='red'>" + (_lsmI18n("deprecated_cipher") || "Deprecated cipher:") + " " + method + "</font>";
@@ -1230,30 +1040,24 @@
 			opt.set(dom_prefix + 'ss_method', method || "");
 			opt.set(dom_prefix + 'tcp_fast_open', queryParam.tfo);
 
-			if (plugin && plugin != "none") {
-				plugin = (plugin === "simple-obfs") ? "obfs-local" : plugin;
-				opt.set(dom_prefix + 'plugin_enabled', true);
-				opt.set(dom_prefix + 'plugin', plugin || "none");
-				opt.set(dom_prefix + 'plugin_opts', pluginOpts || "");
-				//部分订阅 ShadowTLS 采用 SIP003
+			if (plugin && plugin !== "none") {
 				if (plugin === "shadow-tls") {
-					pluginOpts = pluginOpts.replace(/(^|;)password=/, '$1passwd=');
-					pluginOpts = pluginOpts.replace(/(^|;)version=([123])(?=;|$)/, '$1v$2=1');
-					if (dom_prefix === "singbox_") {
-						const opts = Object.fromEntries(pluginOpts.split(';').map(item => item.split('=', 2)));
-						const host = opts.host;
-						const password = opts.passwd;
-						const versionKey = Object.keys(opts).find(key => /^v[123]$/.test(key));
-						const version = versionKey ? versionKey.slice(1) : "1";
-						opt.set(dom_prefix + 'shadowtls', true);
-						opt.set(dom_prefix + 'shadowtls_version', version);
-						opt.set(dom_prefix + 'shadowtls_password', password || "");
-						opt.set(dom_prefix + 'shadowtls_serverName', host || "");
-						opt.set(dom_prefix + 'plugin_enabled', false);
+					pluginOpts = String(pluginOpts || "").replace(/(^|;)password=/, '$1passwd=').replace(/(^|;)version=([123])(?=;|$)/, '$1v$2=1');
+					const opts = Object.fromEntries(pluginOpts.split(';').filter(Boolean).map(item => item.split('=', 2)));
+					const versionKey = Object.keys(opts).find(key => /^v[123]$/.test(key));
+					const version = versionKey ? versionKey.slice(1) : "3";
+					if (version === "1" || version === "2") {
+						s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+						return false;
 					}
+					opt.set(dom_prefix + 'shadowtls', true);
+					opt.set(dom_prefix + 'shadowtls_version', "3");
+					opt.set(dom_prefix + 'shadowtls_password', opts.passwd || "");
+					opt.set(dom_prefix + 'shadowtls_serverName', opts.host || "");
+				} else {
+					s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+					return false;
 				}
-			} else {
-				opt.set(dom_prefix + 'plugin', "none");
 			}
 
 			if (param !== undefined) {
@@ -1261,111 +1065,29 @@
 			}
 
 			if (Object.keys(queryParam).length > 0 && !queryParam.plugin) {
-				if (queryParam.security) {
-					if (queryParam.security == "tls") {
-						opt.set(dom_prefix + 'tls', true);
-						opt.set(dom_prefix + 'reality', false);
-						opt.set(dom_prefix + 'alpn', queryParam.alpn || 'default');
-						opt.set(dom_prefix + 'tls_serverName', queryParam.sni || '');
-						opt.set(
-							dom_prefix + 'tls_allowInsecure',
-							!((queryParam.allowinsecure ?? '0') === '0' && (queryParam.allowInsecure ?? '0') === '0' && (queryParam.insecure ?? '0') === '0')
-						);
-						if (queryParam.fp && queryParam.fp.trim() != "") {
-							opt.set(dom_prefix + 'utls', true);
-							opt.set(dom_prefix + 'fingerprint', queryParam.fp);
-						}
-						opt.set(dom_prefix + 'ech', !!queryParam.ech);
-						opt.set(dom_prefix + 'ech_config', queryParam.ech || '');
-						opt.set(dom_prefix + 'tls_pinSHA256', queryParam.pcs || '');
-						opt.set(dom_prefix + 'tls_CertByName', queryParam.vcn || '');
-					}
-
-					if (queryParam.security == "reality") {
-						opt.set(dom_prefix + 'tls', true);
-						opt.set(dom_prefix + 'reality', true);
-						opt.set(dom_prefix + 'alpn', queryParam.alpn || 'default');
-						opt.set(dom_prefix + 'tls_serverName', queryParam.sni || '');
-						if (queryParam.fp && queryParam.fp.trim() != "") {
-							opt.set(dom_prefix + 'utls', true);
-							opt.set(dom_prefix + 'fingerprint', queryParam.fp);
-						}
-						opt.set(dom_prefix + 'reality_publicKey', queryParam.pbk || '');
-						opt.set(dom_prefix + 'reality_shortId', queryParam.sid || '');
-						opt.set(dom_prefix + 'reality_spiderX', queryParam.spx || '');
-						opt.set(dom_prefix + 'use_mldsa65Verify', !!queryParam.pqv);
-						opt.set(dom_prefix + 'reality_mldsa65Verify', queryParam.pqv || '');
-					}
+				if (queryParam.type && !/^(tcp|raw)?$/i.test(queryParam.type)) {
+					s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+					return false;
 				}
-
-				queryParam.type = queryParam.type?.toLowerCase();
-				if (queryParam.type === "kcp") {
-					queryParam.type = "mkcp";
+				if (String(queryParam.headerType || "").toLowerCase() === "http") {
+					s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+					return false;
 				}
-				if (queryParam.type === "h2") {
-					queryParam.type = "http";
-				}
-				if (queryParam.type === "splithttp") queryParam.type = "xhttp";
-				if (queryParam.type === "raw") queryParam.type = "tcp";
-				opt.set(dom_prefix + 'transport', queryParam.type);
-				if (queryParam.type === "raw" || queryParam.type === "tcp") {
-					opt.set(dom_prefix + 'tcp_guise', queryParam.headerType || "none");
-					if (queryParam.headerType === "http") {
-						opt.setRawHttp(dom_prefix, queryParam.host, queryParam.path);
-					}
-				} else if (queryParam.type === "ws") {
-					opt.set(dom_prefix + 'ws_host', queryParam.host || "");
-					opt.set(dom_prefix + 'ws_path', queryParam.path || "");
-				} else if (queryParam.type === "http") {
-					opt.set(dom_prefix + 'http_host', queryParam.host || "");
-					opt.set(dom_prefix + 'http_path', queryParam.path || "");
-				} else if (queryParam.type === "quic") {
-					opt.set(dom_prefix + 'quic_guise', queryParam.headerType || "none");
-					opt.set(dom_prefix + 'quic_security', queryParam.quicSecurity);
-					opt.set(dom_prefix + 'quic_key', queryParam.key);
-				} else if (queryParam.type === "mkcp") {
-					opt.set(dom_prefix + 'mkcp_guise', queryParam.headerType || "none");
-					opt.set(dom_prefix + 'mkcp_seed', queryParam.seed || "");
-				} else if (queryParam.type === "grpc") {
-					opt.set(dom_prefix + 'grpc_serviceName', (queryParam.serviceName || queryParam.path) || "");
-					opt.set(dom_prefix + 'grpc_mode', queryParam.mode || "gun");
-				} else if (queryParam.type === "xhttp") {
-					opt.set(dom_prefix + 'xhttp_host', queryParam.host || "");
-					opt.set(dom_prefix + 'xhttp_path', queryParam.path || "");
-					opt.set(dom_prefix + 'xhttp_mode', queryParam.mode || "auto");
-					opt.set(dom_prefix + 'use_xhttp_extra', !!queryParam.extra);
-					opt.set(dom_prefix + 'xhttp_extra', queryParam.extra || "");
-				}
-
-				opt.set(dom_prefix + 'uot', queryParam.udp);
+				opt.set(dom_prefix + 'uot', queryParam.udp || queryParam.uot);
 				opt.set(dom_prefix + 'use_finalmask', !!queryParam.fm);
 				opt.set(dom_prefix + 'finalmask', queryParam.fm || "");
 
 				if (queryParam["shadow-tls"]) {
-					//解析SS Shadow-TLS 专用参数
-					const parseShadowTLSParams = function(base64Str, outObj) {
-						try {
-							let obj = JSON.parse(b64decsafe(base64Str));
-							if (outObj && typeof outObj === "object") {
-								for (let k in obj) outObj[k] = obj[k];
+					try {
+						let shadowtlsOpt = JSON.parse(b64decsafe(queryParam["shadow-tls"]));
+						if (shadowtlsOpt && typeof shadowtlsOpt === "object" && Object.keys(shadowtlsOpt).length > 0) {
+							let stVer = String(shadowtlsOpt.version || "3");
+							if (stVer === "1" || stVer === "2") {
+								s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+								return false;
 							}
-							let out = [];
-							if (obj.version) out.push("v" + obj.version + "=1");
-							if (obj.password) out.push("passwd=" + obj.password);
-							for (let k in obj)
-								if (k !== "version" && k !== "password")
-									out.push(k + "=" + obj[k]);
-							return out.join(";");
-						} catch (e) {
-							return "";
-						}
-					}
-					if (dom_prefix === "singbox_") {
-						let shadowtlsOpt = {};
-						parseShadowTLSParams(queryParam["shadow-tls"], shadowtlsOpt);
-						if (Object.keys(shadowtlsOpt).length > 0) {
 							opt.set(dom_prefix + 'shadowtls', true);
-							opt.set(dom_prefix + 'shadowtls_version', shadowtlsOpt.version || "1");
+							opt.set(dom_prefix + 'shadowtls_version', "3");
 							opt.set(dom_prefix + 'shadowtls_password', shadowtlsOpt.password || "");
 							opt.set(dom_prefix + 'shadowtls_serverName', shadowtlsOpt.host || "");
 							if (shadowtlsOpt.fingerprint) {
@@ -1373,7 +1095,7 @@
 								opt.set(dom_prefix + 'shadowtls_fingerprint', shadowtlsOpt.fingerprint || "chrome");
 							}
 						}
-					}
+					} catch (e) {}
 				}
 			}
 		}
@@ -1412,33 +1134,26 @@
 			opt.set(dom_prefix + 'password', decodeURIComponent(password));
 
 			queryParam.type = queryParam.type ? queryParam.type.toLowerCase() : "tcp";
-			if (queryParam.type === "kcp") {
-				queryParam.type = "mkcp";
+			if (queryParam.type === "kcp" || queryParam.type.indexOf("mk") === 0 || queryParam.type === "quic") {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
 			}
 			if (queryParam.type === "h2") {
 				queryParam.type = "http";
 			}
 			if (queryParam.type === "splithttp") queryParam.type = "xhttp";
 			if (queryParam.type === "raw") queryParam.type = "tcp";
+			if (queryParam.type === "tcp" && String(queryParam.headerType || "").toLowerCase() === "http") {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
+			}
 			opt.set(dom_prefix + 'transport', queryParam.type);
-			if (queryParam.type === "raw" || queryParam.type === "tcp") {
-				opt.set(dom_prefix + 'tcp_guise', queryParam.headerType || "none");
-				if (queryParam.headerType === "http") {
-					opt.setRawHttp(dom_prefix, queryParam.host, queryParam.path);
-				}
-			} else if (queryParam.type === "ws") {
+			if (queryParam.type === "ws") {
 				opt.set(dom_prefix + 'ws_host', queryParam.host || "");
 				opt.set(dom_prefix + 'ws_path', queryParam.path || "");
 			} else if (queryParam.type === "http") {
 				opt.set(dom_prefix + 'http_host', queryParam.host || "");
 				opt.set(dom_prefix + 'http_path', queryParam.path || "");
-			} else if (queryParam.type === "quic") {
-				opt.set(dom_prefix + 'quic_guise', queryParam.headerType || "none");
-				opt.set(dom_prefix + 'quic_security', queryParam.quicSecurity);
-				opt.set(dom_prefix + 'quic_key', queryParam.key);
-			} else if (queryParam.type === "mkcp") {
-				opt.set(dom_prefix + 'mkcp_guise', queryParam.headerType || "none");
-				opt.set(dom_prefix + 'mkcp_seed', queryParam.seed || "");
 			} else if (queryParam.type === "grpc") {
 				opt.set(dom_prefix + 'grpc_serviceName', (queryParam.serviceName || queryParam.path) || "");
 				opt.set(dom_prefix + 'grpc_mode', queryParam.mode || "gun");
@@ -1620,33 +1335,31 @@
 					!((ssm.allowinsecure ?? '0') === '0' && (ssm.allowInsecure ?? '0') === '0' && (ssm.insecure ?? '0') === '0')
 				);
 			}
+			if (Number(ssm.aid || 0) > 0) {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
+			}
 			ssm.net = (ssm.net || "tcp").toLowerCase();
-			if (ssm.net === "kcp" || ssm.net === "mkcp")
-				ssm.net = "mkcp"
+			if (ssm.net === "kcp" || ssm.net.indexOf("mk") === 0 || ssm.net === "quic") {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
+			}
 			if (ssm.net === "splithttp") ssm.net = "xhttp";
 			if (ssm.net === "raw") ssm.net = "tcp";
+			if (ssm.net === "tcp" && String(ssm.type || "").toLowerCase() === "http") {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
+			}
 			if (ssm.net === "h2" || ssm.net === "http") {
 				ssm.net = "http";
 			}
 			opt.set(dom_prefix + 'transport', ssm.net);
-			if (ssm.net === "raw" || ssm.net === "tcp") {
-				const headerType = ssm.type || (ssm.host ? "http" : "none");
-				opt.set(dom_prefix + 'tcp_guise', headerType === "http" ? "http" : "none");
-				if (headerType === "http") {
-					opt.setRawHttp(dom_prefix, ssm.host, ssm.path);
-				}
-			} else if (ssm.net === "ws") {
+			if (ssm.net === "ws") {
 				opt.set(dom_prefix + 'ws_host', ssm.host);
 				opt.set(dom_prefix + 'ws_path', ssm.path);
 			} else if (ssm.net === "http") {
 				opt.set(dom_prefix + 'http_host', ssm.host || "");
 				opt.set(dom_prefix + 'http_path', ssm.path || "");
-			} else if (ssm.net === "quic") {
-				opt.set(dom_prefix + 'quic_security', ssm.security || ssm.securty);
-				opt.set(dom_prefix + 'quic_key', ssm.key);
-			} else if (ssm.net === "kcp" || ssm.net === "mkcp") {
-				opt.set(dom_prefix + 'mkcp_guise', ssm.type || "none");
-				opt.set(dom_prefix + 'mkcp_seed', ssm.seed || "");
 			} else if (ssm.net === "grpc") {
 				opt.set(dom_prefix + 'grpc_serviceName', ssm.path);
 			} else if (ssm.net === "xhttp") {
@@ -1753,33 +1466,26 @@
 
 			}
 
-			if (queryParam.type === "kcp") {
-				queryParam.type = "mkcp";
+			if (queryParam.type === "kcp" || queryParam.type.indexOf("mk") === 0 || queryParam.type === "quic") {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
 			}
 			if (queryParam.type === "h2") {
 				queryParam.type = "http";
 			}
 			if (queryParam.type === "splithttp") queryParam.type = "xhttp";
 			if (queryParam.type === "raw") queryParam.type = "tcp";
+			if (queryParam.type === "tcp" && String(queryParam.headerType || "").toLowerCase() === "http") {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
+			}
 			opt.set(dom_prefix + 'transport', queryParam.type);
-			if (queryParam.type === "raw" || queryParam.type === "tcp") {
-				opt.set(dom_prefix + 'tcp_guise', queryParam.headerType || "none");
-				if (queryParam.headerType === "http") {
-					opt.setRawHttp(dom_prefix, queryParam.host, queryParam.path);
-				}
-			} else if (queryParam.type === "ws") {
+			if (queryParam.type === "ws") {
 				opt.set(dom_prefix + 'ws_host', queryParam.host || "");
 				opt.set(dom_prefix + 'ws_path', queryParam.path || "");
 			} else if (queryParam.type === "h2" || queryParam.type === "http") {
 				opt.set(dom_prefix + 'http_host', queryParam.host || "");
 				opt.set(dom_prefix + 'http_path', queryParam.path || "");
-			} else if (queryParam.type === "quic") {
-				opt.set(dom_prefix + 'quic_guise', queryParam.headerType || "none");
-				opt.set(dom_prefix + 'quic_security', queryParam.quicSecurity);
-				opt.set(dom_prefix + 'quic_key', queryParam.key);
-			} else if (queryParam.type === "kcp" || queryParam.type === "mkcp") {
-				opt.set(dom_prefix + 'mkcp_guise', queryParam.headerType || "none");
-				opt.set(dom_prefix + 'mkcp_seed', queryParam.seed || "");
 			} else if (queryParam.type === "grpc") {
 				opt.set(dom_prefix + 'grpc_serviceName', (queryParam.serviceName || queryParam.path) || "");
 				opt.set(dom_prefix + 'grpc_mode', queryParam.mode || "gun");
@@ -1829,13 +1535,13 @@
 			opt.set('type', "sing-box");
 			opt.set(dom_prefix + 'protocol', "hysteria2");
 			opt.set(dom_prefix + 'hysteria2_auth_password', decodeURIComponent(password));
-			if (queryParam["obfs-password"] || queryParam["obfs_password"]) {
-				opt.set(dom_prefix + 'hysteria2_obfs_type', queryParam.obfs || "salamander");
-				opt.set(dom_prefix + 'hysteria2_obfs_password', queryParam["obfs-password"] || queryParam["obfs_password"]);
+			if (queryParam.obfs && queryParam.obfs !== "salamander") {
+				s.innerHTML = "<span class='pw-text-danger'>" + _lsmI18n("invalid_fmt") + "</span>";
+				return false;
 			}
-			if (queryParam.obfs === "gecko") {
-				opt.set(dom_prefix + 'hysteria2_obfs_MinPacketSize', queryParam.minPacketSize || "512");
-				opt.set(dom_prefix + 'hysteria2_obfs_MaxPacketSize', queryParam.maxPacketSize || "1200");
+			if (queryParam["obfs-password"] || queryParam["obfs_password"]) {
+				opt.set(dom_prefix + 'hysteria2_obfs_type', "salamander");
+				opt.set(dom_prefix + 'hysteria2_obfs_password', queryParam["obfs-password"] || queryParam["obfs_password"]);
 			}
 			opt.set(dom_prefix + 'hysteria2_hop', queryParam.mport || "");
 			opt.set(dom_prefix + 'use_finalmask', !!queryParam.fm);
@@ -2015,43 +1721,6 @@
 				opt.set('remarks', decodeURIComponent(hash.substr(1)));
 			}
 		}
-		if (link_type === "snell") {
-			if (has_singbox) {
-				dom_prefix = "singbox_";
-				opt.set('type', "sing-box");
-			}
-			opt.set(dom_prefix + 'protocol', "snell");
-			var m = parseNodeUrl(link);
-			opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
-			opt.set(dom_prefix + 'port', m.port || "443");
-			var queryParam = {};
-			if (m.search.length > 1) {
-				var query = m.search.replace('/?', '?').split('?')
-				var queryParams = query[1];
-				var queryArray = queryParams.split('&');
-				var params;
-				for (i = 0; i < queryArray.length; i++) {
-					var _eqIdx = queryArray[i].indexOf('=');
-					if (_eqIdx > 0) {
-						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx)).toLowerCase();
-						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
-						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
-						queryParam[_qk] = decodeURIComponent(_qvRaw);
-					}
-				}
-			}
-			opt.set(dom_prefix + 'password', queryParam.userkey || '');
-			opt.set(dom_prefix + 'snell_psk', queryParam.psk || m.passwd || '');
-			opt.set(dom_prefix + 'snell_version', queryParam.version || '4');
-			opt.set(dom_prefix + 'snell_reuse', queryParam.reuse === '1');
-			opt.set(dom_prefix + 'snell_obfs_mode', queryParam.obfs || 'none');
-			opt.set(dom_prefix + 'snell_obfs_host', queryParam['obfs-host'] || queryParam.obfs_host || '');
-			opt.set(dom_prefix + 'snell_mode', queryParam.mode || 'default');
-			if (m.hash) {
-				opt.set('remarks', decodeURIComponent(m.hash.substr(1)));
-			}
-		}
-
 		if (link_type === "wireguard") {
 			if (has_singbox) {
 				dom_prefix = "singbox_";
@@ -2227,7 +1896,7 @@
 			}
 		}
 
-		if ((link_type === "warp" || link_type === "mieru" || link_type === "mierus") && has_singbox) {
+		if (link_type === "warp" && has_singbox) {
 			var content = link_split[1];
 			var atIdx = content.indexOf('@');
 			var auth = atIdx >= 0 ? content.substr(0, atIdx) : '';
@@ -2244,32 +1913,19 @@
 			}
 			dom_prefix = "singbox_";
 			opt.set('type', "sing-box");
-			if (link_type === "warp") {
-				opt.set(dom_prefix + 'protocol', "warp");
-				var wHost = unbracketIP(m.hostname);
-				opt.set(dom_prefix + 'address', (wHost && wHost !== 'auto') ? wHost : '');
-				opt.set(dom_prefix + 'port', (wHost && wHost !== 'auto') ? (m.port || '2408') : '');
-				opt.set(dom_prefix + 'warp_private_key', auth ? decodeURIComponent(auth) : '');
-				opt.set(dom_prefix + 'warp_license', queryParam.license || '');
-				opt.set(dom_prefix + 'wireguard_keepAlive', queryParam.keepalive || '0');
-				var wAwg = (queryParam.awg === '1' || !!queryParam.jc || !!queryParam.i1);
-				opt.set(dom_prefix + 'warp_amnezia', wAwg);
-				if (wAwg) {
-					['jc','jmin','jmax','i1'].forEach(function(k) {
-						if (queryParam[k]) opt.set(dom_prefix + 'amnezia_' + k, queryParam[k]);
-					});
-				}
-			} else {
-				opt.set(dom_prefix + 'protocol', "mieru");
-				opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
-				opt.set(dom_prefix + 'port', m.port || '443');
-				var cIdx = auth.indexOf(':');
-				opt.set(dom_prefix + 'username', decodeURIComponent(cIdx >= 0 ? auth.substr(0, cIdx) : auth));
-				opt.set(dom_prefix + 'password', cIdx >= 0 ? decodeURIComponent(auth.substr(cIdx + 1)) : '');
-				opt.set(dom_prefix + 'mieru_transport', String(queryParam.transport || 'TCP').toUpperCase() === 'UDP' ? 'UDP' : 'TCP');
-				opt.set(dom_prefix + 'mieru_port_range', queryParam['port-range'] || queryParam.port_range || '');
-				if (queryParam.multiplexing) opt.set(dom_prefix + 'mieru_multiplexing', queryParam.multiplexing);
-				if (queryParam['handshake-mode']) opt.set(dom_prefix + 'mieru_handshake_mode', queryParam['handshake-mode']);
+			opt.set(dom_prefix + 'protocol', "warp");
+			var wHost = unbracketIP(m.hostname);
+			opt.set(dom_prefix + 'address', (wHost && wHost !== 'auto') ? wHost : '');
+			opt.set(dom_prefix + 'port', (wHost && wHost !== 'auto') ? (m.port || '2408') : '');
+			opt.set(dom_prefix + 'warp_private_key', auth ? decodeURIComponent(auth) : '');
+			opt.set(dom_prefix + 'warp_license', queryParam.license || '');
+			opt.set(dom_prefix + 'wireguard_keepAlive', queryParam.keepalive || '0');
+			var wAwg = (queryParam.awg === '1' || !!queryParam.jc || !!queryParam.i1);
+			opt.set(dom_prefix + 'warp_amnezia', wAwg);
+			if (wAwg) {
+				['jc','jmin','jmax','i1'].forEach(function(k) {
+					if (queryParam[k]) opt.set(dom_prefix + 'amnezia_' + k, queryParam[k]);
+				});
 			}
 			if (m.hash) {
 				opt.set('remarks', decodeURIComponent(m.hash.substr(1)));

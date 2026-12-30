@@ -53,6 +53,34 @@ DIRECT_GID = 9922
 
 LOCK_PREFIX = "/var/lock/" .. c_config
 LOG_FILE = "/tmp/log/" .. c_config .. ".log"
+PROC_MEMINFO_PATH = "/proc/meminfo"
+
+function is_fakedns_enabled(shunt_node, cur_uci)
+	local rf
+	if cur_uci and type(cur_uci.get) == "function" then
+		rf = cur_uci:get(c_config, "@global[0]", "remote_fakedns")
+	else
+		rf = uci_get_c("@global[0]", "remote_fakedns")
+	end
+	if rf == "1" then return true end
+	if rf == "0" then return false end
+	if type(shunt_node) == "table" and shunt_node.fakedns == "1" then
+		return true
+	end
+	return false
+end
+
+function get_mem_available_kb()
+	local raw = PROC_MEMINFO_PATH and fs.access(PROC_MEMINFO_PATH) and fs.readfile(PROC_MEMINFO_PATH) or nil
+	if not raw or raw == "" then return nil end
+	local avail = tonumber(raw:match("MemAvailable:%s*(%d+)"))
+	if avail and avail > 0 then return avail end
+	local mf = tonumber(raw:match("MemFree:%s*(%d+)"))
+	if not mf then return nil end
+	local mb = tonumber(raw:match("Buffers:%s*(%d+)")) or 0
+	local mc = tonumber(raw:match("\nCached:%s*(%d+)")) or tonumber(raw:match("^Cached:%s*(%d+)")) or 0
+	return mf + mb + mc
+end
 TMP_PATH = "/tmp/etc/" .. c_config
 CACHE_PATH = TMP_PATH .. "_tmp"
 S_TMP_PATH = "/tmp/etc/" .. s_config
@@ -495,16 +523,6 @@ function ensure_singleton_sections(types_list)
 		return true
 	end
 	return false
-end
-
-function is_main_menu_hidden()
-	local cur = require("luci.model.uci").cursor()
-	local hidden = false
-	cur:foreach(c_config, "global", function(s)
-		hidden = (s.hide_from_luci == "1")
-		return false
-	end)
-	return hidden == true
 end
 
 function is_server_menu_visible()
@@ -974,7 +992,7 @@ local GFW_COLLATERAL_DECOY_V4_RANGES = {
 	-- Dropbox & classic edge decoy blocks
 	{ 2726100992, 2726166527 }, -- 162.125.0.0/16
 	{ 3400146944, 3400147967 }, -- 202.160.128.0/22
-	{ 3106735872, 3106736127 }, -- 185.45.7.0/24
+	{ 3106735104, 3106736127 }, -- 185.45.4.0/22
 	{ 762448640, 762448895 },   -- 45.114.11.0/24
 }
 
@@ -1663,9 +1681,6 @@ end
 function is_auto_endpoint_node(e)
 	if type(e) ~= "table" then return false end
 	local p = (e.protocol or ""):lower()
-	if (e.type == "Hysteria2" or p == "hysteria2") and e.hysteria2_realms == "1" then
-		return true
-	end
 	if e.type == "sing-box" or not e.type or e.type == "" then
 		if p == "warp" and is_singbox_extended() then
 			return (get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil
@@ -1731,7 +1746,7 @@ function has_valid_node_endpoint(e)
 		return ob ~= nil
 	end
 	if is_auto_endpoint_node(e) then return true end
-	local port = e.port or e.hysteria_hop or e.hysteria2_hop or e.mieru_port_range
+	local port = e.port or e.hysteria2_hop
 	local addr = trim(e.address or "")
 	if port and tostring(port) ~= "" and addr ~= "" then
 		if is_ip(addr) or datatypes.hostname(addr) then
@@ -1749,10 +1764,6 @@ local function format_singbox_proto_label(e)
 	elseif protocol == "wireguard" then return (e.wireguard_amnezia == "1" and is_singbox_extended()) and "AWG" or "WG"
 	elseif protocol == "warp" then return "WARP"
 	elseif protocol == "masque" then return "MASQUE"
-	elseif protocol == "mieru" then return "Mieru"
-	elseif protocol == "sudoku" then return "Sudoku"
-	elseif protocol == "trusttunnel" then return "TrustTunnel"
-	elseif protocol == "hysteria" then return "HY"
 	elseif protocol == "hysteria2" then return "HY2"
 	elseif protocol == "anytls" then return "AnyTLS"
 	elseif protocol == "ssh" then return "SSH"
@@ -1762,6 +1773,12 @@ local function format_singbox_proto_label(e)
 end
 
 function get_valid_nodes()
+	if finded_com("sing-box") and not uci_get_c("simpleshunt") then
+		local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
+		if ok_su and su and su.ensure_singleton_shunt then
+			pcall(su.ensure_singleton_shunt)
+		end
+	end
 	local nodes = {}
 	local default_nodes = {}
 	local other_nodes = {}
@@ -1785,14 +1802,12 @@ function get_valid_nodes()
 					other_nodes[#other_nodes + 1] = e
 				end
 			elseif not (e.protocol and e.protocol:find("^_")) then
-				local is_realm = (e.type == "Hysteria2" or e.protocol == 'hysteria2') and (e.hysteria2_realms == "1") or nil
 				if has_valid_node_endpoint(e) then
 					local address = e.address or ""
 					if e.type == "sing-box" and e.protocol then
 						type_name = type_name .. " " .. format_singbox_proto_label(e)
 					end
 					if address ~= "" and is_ipv6(address) then address = get_ipv6_full(address) end
-					type_name = is_realm and type_name .. " Realm" or type_name
 					e["remark"] = trim("%s：[%s]" % {type_name, e.remarks})
 					e.node_type = "normal"
 					if not e.group or e.group == "" then
@@ -1864,9 +1879,6 @@ function get_node_remarks(n)
 		else
 			if n.type == "sing-box" and n.protocol then
 				type_name = type_name .. " " .. format_singbox_proto_label(n)
-			end
-			if (n.type == "Hysteria2" or n.protocol == 'hysteria2') and n.hysteria2_realms == "1" then
-				type_name = type_name .. " Realm"
 			end
 			remarks = trim("%s：[%s]" % {type_name, n.remarks})
 		end
@@ -2879,6 +2891,12 @@ function set_default_cbi()
 		local default_del = Map.del
 		function Map.__init__(self, config, ...)
 			if not config then config = c_config end
+			if config == c_config and finded_com("sing-box") and not uci_get_c("simpleshunt") then
+				local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
+				if ok_su and su and su.ensure_singleton_shunt then
+					pcall(su.ensure_singleton_shunt)
+				end
+			end
 			default_init(self, config, ...)
 			self.api = require "luci.kwall.api"
 			if is_js_luci() == true then
@@ -3548,10 +3566,51 @@ function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name
 			client_changed = true
 			mig_nodes = mig_nodes + 1
 			valid_normal_nodes[sid] = true
+		elseif s.type == "Socks" then
+			cur:set(cfg, sid, "type", "sing-box")
+			cur:set(cfg, sid, "protocol", "socks")
+			for _, fk in ipairs({ "address", "port", "username", "password" }) do
+				if (not s[fk] or s[fk] == "") and s["socks_" .. fk] and s["socks_" .. fk] ~= "" then
+					cur:set(cfg, sid, fk, s["socks_" .. fk])
+				end
+				cur:delete(cfg, sid, "socks_" .. fk)
+			end
+			client_changed = true
+			mig_nodes = mig_nodes + 1
+			valid_normal_nodes[sid] = true
 		else
 			local proto = tostring(s.protocol or "")
 			if proto:sub(1, 1) ~= "_" then
 				valid_normal_nodes[sid] = true
+			end
+		end
+		if s.mux_type == "rmux" then
+			cur:set(cfg, sid, "mux_type", "h2mux")
+			client_changed = true
+		end
+		if s.shadowtls == "1" and s.shadowtls_version ~= "3" then
+			cur:set(cfg, sid, "shadowtls_version", "3")
+			client_changed = true
+		end
+		if s.hysteria2_obfs_type == "gecko" then
+			cur:delete(cfg, sid, "hysteria2_obfs_type")
+			cur:delete(cfg, sid, "hysteria2_obfs_password")
+			client_changed = true
+		end
+		for _, obs_k in ipairs({
+			"alter_id", "global_padding", "authenticated_length",
+			"plugin_enabled", "plugin", "plugin_opts",
+			"tcp_guise", "tcp_guise_http_host", "tcp_guise_http_path",
+			"mkcp_guise", "mkcp_mtu", "mkcp_seed", "mkcp_tti",
+			"mkcp_uplinkCapacity", "mkcp_downlinkCapacity", "mkcp_congestion",
+			"mkcp_readBufferSize", "mkcp_writeBufferSize",
+			"quic_security", "quic_key", "quic_guise",
+			"hysteria2_realms", "hysteria2_realm_url", "hysteria2_realm_stun", "hysteria2_realm_upnp",
+			"hysteria2_obfs_MinPacketSize", "hysteria2_obfs_MaxPacketSize",
+		}) do
+			if s[obs_k] ~= nil then
+				cur:delete(cfg, sid, obs_k)
+				client_changed = true
 			end
 		end
 	end)
@@ -3577,11 +3636,22 @@ function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name
 		end
 	end)
 
-	-- 3a. Global legacy chinadns_ng_default_tag 'smart' -> canonical 'none' (prevents HTML <select> falling back to slot #1 'gfw')
+	-- 3a. Global legacy chinadns_ng_default_tag 'smart' -> canonical 'none' & retired custom_list toggle cleanup
 	cur:foreach(cfg, "global", function(gl)
 		local sid = gl[".name"]
-		if sid and gl.chinadns_ng_default_tag == "smart" then
+		if not sid then return end
+		if gl.chinadns_ng_default_tag == "smart" then
 			cur:set(cfg, sid, "chinadns_ng_default_tag", "none")
+			client_changed = true
+		end
+		for _, lk in ipairs({ "use_direct_list", "use_proxy_list", "use_block_list" }) do
+			if gl[lk] == "0" then
+				cur:delete(cfg, sid, lk)
+				client_changed = true
+			end
+		end
+		if cur:get(cfg, sid, "hide_from_luci") ~= nil then
+			cur:delete(cfg, sid, "hide_from_luci")
 			client_changed = true
 		end
 	end)
@@ -3591,6 +3661,45 @@ function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name
 		local sid = gf[".name"]
 		if sid and gf.tcp_redir_ports == "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418" then
 			cur:set(cfg, sid, "tcp_redir_ports", "22,25,53,80,143,443,853,873,5222,8080,8443,9418")
+			client_changed = true
+		end
+	end)
+
+	-- 3c. r75/r77 procd, scheduled auto-restart & 2-tier FakeDNS convergence cleanup
+	cur:foreach(cfg, "global_delay", function(gd)
+		local sid = gd[".name"]
+		if not sid then return end
+		for _, dk in ipairs({ "start_daemon", "start_service", "restart_week_mode", "restart_time_mode", "restart_interval_mode" }) do
+			if cur:get(cfg, sid, dk) ~= nil then
+				cur:delete(cfg, sid, dk)
+				client_changed = true
+			end
+		end
+	end)
+	local shunt_had_fakedns = false
+	cur:foreach(cfg, "nodes", function(nd)
+		local sid = nd[".name"]
+		if sid and cur:get(cfg, sid, "default_fakedns") ~= nil then
+			cur:delete(cfg, sid, "default_fakedns")
+			client_changed = true
+		end
+		if nd.protocol == "_shunt" and nd.fakedns == "1" then
+			shunt_had_fakedns = true
+		end
+	end)
+	if shunt_had_fakedns then
+		cur:foreach(cfg, "global", function(gl)
+			local gsid = gl[".name"]
+			if gsid and cur:get(cfg, gsid, "remote_fakedns") == nil then
+				cur:set(cfg, gsid, "remote_fakedns", "1")
+				client_changed = true
+			end
+		end)
+	end
+	cur:foreach(cfg, "simple_shunt_rule", function(sr)
+		local sid = sr[".name"]
+		if sid and cur:get(cfg, sid, "fakedns") ~= nil then
+			cur:delete(cfg, sid, "fakedns")
 			client_changed = true
 		end
 	end)
@@ -3658,6 +3767,97 @@ function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name
 		})
 		cur:set(cfg, g.socks_id, "node", g.ut_id)
 		client_changed = true
+	end
+
+	-- 4b. Heal orphan subscription nodes stranded under URL-host / placeholder group after profile-title auto-rename
+	local sub_remarks_map = {}
+	local placeholder_to_real_rmk = {}
+	local sub_cnt = 0
+	cur:foreach(cfg, "subscribe_list", function(sc)
+		local s_rmk = trim(tostring(sc.remark or ""))
+		if s_rmk ~= "" then
+			sub_cnt = sub_cnt + 1
+			sub_remarks_map[s_rmk:lower()] = s_rmk
+			local uhost = tostring(sc.url or ""):match("^https?://([^/%?:]+)") or ""
+			if uhost ~= "" and uhost:lower() ~= s_rmk:lower() then
+				placeholder_to_real_rmk[uhost:lower()] = s_rmk
+			end
+		end
+	end)
+	if sub_cnt > 0 then
+		if sub_cnt == 1 then
+			local only_rmk = next(sub_remarks_map) and sub_remarks_map[next(sub_remarks_map)] or nil
+			if only_rmk then
+				placeholder_to_real_rmk["remote profile"] = placeholder_to_real_rmk["remote profile"] or only_rmk
+				placeholder_to_real_rmk["订阅1"] = placeholder_to_real_rmk["订阅1"] or only_rmk
+			end
+		end
+		-- Remove any placeholder keys that actually belong to a live subscription remark
+		for ph_k, _ in pairs(placeholder_to_real_rmk) do
+			if sub_remarks_map[ph_k] then
+				placeholder_to_real_rmk[ph_k] = nil
+			end
+		end
+		if next(placeholder_to_real_rmk) then
+			local real_grp_by_rmk = {}
+			local real_grp_count = {}
+			local orphan_nodes = {}
+			cur:foreach(cfg, "nodes", function(nd)
+				local nid = nd[".name"]
+				local grp = trim(tostring(nd.group or ""))
+				local gl = grp:lower()
+				if nid and tostring(nd.add_mode or "") == "2" and grp ~= "" then
+					if sub_remarks_map[gl] then
+						real_grp_count[gl] = (real_grp_count[gl] or 0) + 1
+						if nd.remarks and nd.remarks ~= "" then
+							real_grp_by_rmk[gl .. "\0" .. tostring(nd.remarks)] = nid
+						end
+					elseif placeholder_to_real_rmk[gl] then
+						orphan_nodes[#orphan_nodes + 1] = { id = nid, sec = nd, real_rmk = placeholder_to_real_rmk[gl] }
+					end
+				end
+			end)
+			if #orphan_nodes > 0 then
+				local remap_id = {}
+				for _, item in ipairs(orphan_nodes) do
+					local target_rmk = item.real_rmk
+					local t_gl = target_rmk:lower()
+					if (real_grp_count[t_gl] or 0) == 0 then
+						-- Target subscription has 0 nodes (Screenshot 1 state): re-attach orphan node in place!
+						cur:set(cfg, item.id, "group", target_rmk)
+						client_changed = true
+					else
+						-- Target subscription already has nodes (Screenshot 2 state): carry over fav/locks, remap refs & delete ghost duplicate
+						local twin_id = item.sec.remarks and real_grp_by_rmk[t_gl .. "\0" .. tostring(item.sec.remarks)] or nil
+						if twin_id then
+							remap_id[item.id] = twin_id
+							if item.sec.is_fav == "1" then cur:set(cfg, twin_id, "is_fav", "1") end
+						end
+						if not (item.sec.user_edited and item.sec.user_edited ~= "" and not twin_id) then
+							cur:delete(cfg, item.id)
+							client_changed = true
+						else
+							cur:set(cfg, item.id, "group", target_rmk)
+							client_changed = true
+						end
+					end
+				end
+				if next(remap_id) then
+					cur:foreach(cfg, "global", function(g)
+						local gid = g[".name"]
+						if gid then
+							if g.node and remap_id[g.node] then cur:set(cfg, gid, "node", remap_id[g.node]) end
+							if g.udp_node and remap_id[g.udp_node] then cur:set(cfg, gid, "udp_node", remap_id[g.udp_node]) end
+						end
+					end)
+					cur:foreach(cfg, "simple_shunt_rule", function(sr)
+						if sr[".name"] and sr.node and remap_id[sr.node] then
+							cur:set(cfg, sr[".name"], "node", remap_id[sr.node])
+						end
+					end)
+				end
+			end
+		end
 	end
 
 	if client_changed then
@@ -4514,7 +4714,6 @@ local PROTO_CANONICAL_ALIAS = {
 	["ssr"] = "ssr",
 	["hy2"] = "hysteria2",
 	["hysteria2"] = "hysteria2",
-	["hysteria"] = "hysteria",
 	["tuic"] = "tuic",
 	["vless"] = "vless",
 	["vmess"] = "vmess",
@@ -4531,11 +4730,8 @@ local PROTO_CANONICAL_ALIAS = {
 	["http"] = "http",
 	["https"] = "http",
 	["ssh"] = "ssh",
-	["mieru"] = "mieru",
 	["masque"] = "masque",
 	["masque-client"] = "masque",
-	["sudoku"] = "sudoku",
-	["snell"] = "snell",
 	["tor"] = "tor",
 }
 
@@ -5090,14 +5286,14 @@ function is_singbox_hot_preloadable(sec)
 	if (sec.type or ""):lower() == "sing-box" then
 		local tr = (sec.transport or ""):lower()
 		local sb_ext = is_singbox_extended()
-		if (tr == "xhttp" or tr == "mkcp" or proto == "snell" or proto == "mieru" or proto == "sudoku" or proto == "trusttunnel" or (sec.mux == "1" and sec.mux_type == "rmux")) and not sb_ext then
+		if tr == "quic" or tr == "mkcp" or tr == "kcp" then
 			return false
 		end
-		if proto == "mieru" and (not sec.port or sec.port == "") and (not sec.mieru_port_range or sec.mieru_port_range == "") then
+		if tr == "xhttp" and not sb_ext then
 			return false
 		end
 		local tags = get_singbox_tags() or ""
-		if (proto == "hysteria" or proto == "hysteria2" or proto == "tuic" or tr == "quic" or (proto == "trusttunnel" and sec.trusttunnel_quic == "1")) and not tags:find("with_quic", 1, true) then
+		if (proto == "hysteria2" or proto == "tuic") and not tags:find("with_quic", 1, true) then
 			return false
 		end
 		if sec.reality == "1" and not tags:find("with_utls", 1, true) then
@@ -5106,29 +5302,9 @@ function is_singbox_hot_preloadable(sec)
 		if proto == "naive" and not tags:find("with_naive_outbound", 1, true) then
 			return false
 		end
-		if proto == "sudoku" and not tags:find("with_sudoku", 1, true) then
-			return false
-		end
-		if proto == "trusttunnel" and not tags:find("with_trusttunnel", 1, true) then
-			return false
-		end
-		if proto == "mieru" and not singbox_has_mieru(tags) then
-			return false
-		end
 		if proto == "ssh" and not singbox_has_ssh(tags) then
 			return false
 		end
-	end
-	return true
-end
-
-function singbox_has_mieru(tags)
-	if not is_singbox_extended() then
-		return false
-	end
-	tags = tags or get_singbox_tags() or ""
-	if tags:find("kwall_slim", 1, true) then
-		return tags:find("with_mieru", 1, true) ~= nil
 	end
 	return true
 end
@@ -5292,21 +5468,10 @@ function is_udp_only_node(sec)
 	if not sec then return false end
 	local ntype = (sec.type or ""):lower()
 	local proto = (sec.protocol or ""):lower()
-	local trans = (sec.transport or sec.stream_security or ""):lower()
-	local net = (sec.net or ""):lower()
-	if ntype == "hysteria2" or ntype == "hysteria" or ntype == "tuic" or ntype == "wireguard" then
+	if ntype == "hysteria2" or ntype == "tuic" or ntype == "wireguard" then
 		return true
 	end
-	if proto == "hysteria2" or proto == "hysteria" or proto == "tuic" or proto == "wireguard" or proto == "warp" or proto == "masque" or proto == "quic" then
-		return true
-	end
-	if proto == "mieru" and (sec.mieru_transport or ""):upper() == "UDP" then
-		return true
-	end
-	if proto == "trusttunnel" and sec.trusttunnel_quic == "1" then
-		return true
-	end
-	if trans == "quic" or net == "quic" or net == "kcp" or trans == "kcp" or net == "mkcp" or trans == "mkcp" then
+	if proto == "hysteria2" or proto == "tuic" or proto == "wireguard" or proto == "warp" or proto == "masque" then
 		return true
 	end
 	return false
@@ -5762,7 +5927,50 @@ function select_optimal_quickstart_node(exclude_id, prefer_groups)
 		return nil, nil, { total = 0, probed = 0, alive = 0 }
 	end
 
-	-- Fast path: single imported node needs 0ms probing
+	-- Fast path 0: Reuse fresh real HTTP URLTest measurements (e.g. just completed by run_subscription_post_workflow)
+	local dcache = (type(read_delays_cache) == "function") and read_delays_cache() or nil
+	if type(dcache) == "table" and next(dcache) then
+		local now_dc = os.time() or 0
+		local url_alive_cnt, url_probed_cnt = 0, 0
+		local url_best_hk, url_best_hk_ms = nil, 999999
+		local url_best_any, url_best_any_ms, url_best_any_sc = nil, nil, 999999
+		for _, ent in ipairs(pool) do
+			local nid = ent.node and ent.node[".name"]
+			local drec = nid and dcache[nid] or nil
+			if type(drec) == "table" and (now_dc - (tonumber(drec.ts) or 0)) <= 300 then
+				url_probed_cnt = url_probed_cnt + 1
+				local dms = (drec.code == "ok") and tonumber(drec.ms) or nil
+				if dms and dms > 0 then
+					url_alive_cnt = url_alive_cnt + 1
+					if ent.tier == 0 then
+						if dms < url_best_hk_ms or (dms == url_best_hk_ms and ent.idx < url_best_hk.idx) then
+							url_best_hk_ms = dms
+							url_best_hk = ent
+						end
+					end
+					local sc = dms + (ent.penalty or 0)
+					if sc < url_best_any_sc or (sc == url_best_any_sc and ent.idx < url_best_any.idx) then
+						url_best_any_sc = sc
+						url_best_any_ms = dms
+						url_best_any = ent
+					end
+				end
+			end
+		end
+		if url_alive_cnt > 0 and (url_best_hk or url_best_any) then
+			local pick = url_best_hk or url_best_any
+			local pick_ms = url_best_hk and url_best_hk_ms or url_best_any_ms
+			return pick.node, pick_ms, {
+				total = #pool,
+				probed = url_probed_cnt,
+				alive = url_alive_cnt,
+				rtt = pick_ms,
+				mode = "http_urltest_optimal",
+			}
+		end
+	end
+
+	-- Fast path 1: single imported node needs 0ms probing
 	if #pool == 1 then
 		return pool[1].node, nil, { total = 1, probed = 0, alive = 1, mode = "single" }
 	end
@@ -6455,40 +6663,6 @@ function vps_domain_exclude(domain)
 	return false
 end
 
-function parse_realm_uri(uri)
-	uri = trim(uri)
-	if uri == "" then return nil end
-	-- realm[+http]://token@server/realm_id?query
-	local scheme = (uri:match("^realm%+http://") and "realm+http") or (uri:match("^realm://") and "realm")
-	if not scheme then return nil end
-	uri = uri:gsub("^realm%+http://", ""):gsub("^realm://", "")
-	local token, server_url, realm_id, query = uri:match("^([^@]+)@([^/]+)/([^?]*)%??(.*)$")
-	if not token or not server_url or not realm_id then return nil end
-	realm_id = realm_id:gsub("/+$", "")
-	local address, port = server_url:match("^%[([^%]]+)%]:(%d+)$") --ipv6:port
-	if not address then
-		address, port = server_url:match("^([^:]+):(%d+)$") --ipv4[domain]:port
-	end
-	address = address or server_url:match("^%[([^%]]+)%]$") or server_url
-	port = tonumber(port) or (scheme == "realm+http" and 80 or 443)
-	local realm = {
-		scheme = scheme,
-		token = token,
-		server_url = server_url,
-		address = address,
-		port = port,
-		realm_id = realm_id
-	}
-	-- 解析 query 中的 stun=
-	local stun_servers
-	for v in (query or ""):gmatch("[Ss][Tt][Uu][Nn]=([^&]+)") do
-		stun_servers = stun_servers or {}
-		stun_servers[#stun_servers + 1] = v
-	end
-	realm.stun_servers = stun_servers
-	return realm
-end
-
 function get_network_devices()
 	local _sysnet = "/sys/class/net/"
 	-- Map UCI interface names to their device names and vice versa
@@ -6979,7 +7153,7 @@ function build_hot_reload_state(custom_uci)
 	end
 	if is_shunt and gn then
 		local tk = (tostring(gn.simple_takeover or "1") ~= "0") and "1" or "0"
-		local fd = (tostring(gn.fakedns or "0") == "1") and "1" or "0"
+		local fd = is_fakedns_enabled(gn, cur_uci) and "1" or "0"
 		local is_rh_cur = (tostring(cur_uci:get(c_config, "@global[0]", "network_mode") or "") == "returnhome")
 		local kb_mode = tostring(gn.simple_kernel_bypass or "auto")
 		local kb_bool = false
@@ -6998,7 +7172,7 @@ function build_hot_reload_state(custom_uci)
 								break
 							end
 							local has_s = (type(r.sources) == "table" and #r.sources > 0) or (type(r.sources) == "string" and r.sources:match("%S") ~= nil)
-							if has_s and not (fd == "1" and tostring(r.fakedns or "0") == "1") then
+							if has_s and fd ~= "1" then
 								kb_bool = false
 								break
 							end
@@ -7016,7 +7190,7 @@ function build_hot_reload_state(custom_uci)
 			local raw_ips = extract_raw_shunt_ip_literals(r.ip_cidrs)
 			if #raw_ips > 0 then
 				local rt = tostring(r.node or "_default")
-				local eff = (rt == "_default" or rt == "") and shunt_def or rt
+				local eff = (is_shunt and (rt == "_default" or rt == "")) and shunt_def or rt
 				local bucket = (eff == "_direct" and "D") or (eff == "_blackhole" and "B") or "P"
 				local has_src = (r.sources and ((type(r.sources) == "table" and #r.sources > 0) or tostring(r.sources) ~= "")) and "1" or "0"
 				local has_l4 = ((tostring(r.port or "") ~= "") or (tostring(r.protocol or "") ~= "") or (tostring(r.inbound or "") ~= "")) and "1" or "0"
@@ -7133,7 +7307,7 @@ local function hot_clash_req(api_port, secret, method, path, body_tbl)
 		args[#args + 1] = "-d " .. util.shellquote(jsonc.stringify(body_tbl))
 	end
 	local url = "http://127.0.0.1:" .. tostring(api_port) .. path
-	if method == "PUT" or method == "DELETE" or (method == "POST" and not body_tbl) then
+	if method == "PUT" or method == "PATCH" or method == "DELETE" or (method == "POST" and not body_tbl) then
 		local code_s = sys.exec(table.concat(args, " ") .. " -o /dev/null -w '%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
 		return nil, tonumber(code_s) or 0
 	end
@@ -7187,6 +7361,7 @@ function can_hot_reload_cursor(custom_uci)
 	local fo_active = (get_cache_var("FAILOVER_ACTIVE") == "1")
 	if cur.mode == "global" then
 		if fo_active then return false end
+		if shunt_rules_map_differ(cur.shunt_rules, snap.shunt_rules) then return false end
 		if cur.global_node ~= snap.global_node then
 			if not map_hot_desired_prefix("global", snap.global_node) or not map_hot_desired_prefix("global", cur.global_node) then
 				return false
@@ -7223,7 +7398,7 @@ local function is_failover_daemon_alive()
 	return (pid:match("^%d+$") ~= nil) and fs.access("/proc/" .. pid)
 end
 
-local function check_fast_core_reload_eligibility(snap, cur)
+local function check_fast_core_reload_eligibility(snap, cur, allow_same_hash)
 	if type(snap) ~= "table" or type(cur) ~= "table" then return false end
 	if cur.global_enabled and cur.global_enabled ~= "1" then return false end
 	if not snap.firewall_hash or snap.firewall_hash == "" then return false end
@@ -7243,7 +7418,7 @@ local function check_fast_core_reload_eligibility(snap, cur)
 		or (cur.global_node ~= snap.global_node)
 		or (cur.shunt_default ~= snap.shunt_default)
 		or shunt_rules_map_differ(cur.shunt_rules, snap.shunt_rules)
-	return has_change
+	return allow_same_hash and true or has_change
 end
 
 function can_fast_core_reload_cursor(custom_uci)
@@ -7284,7 +7459,7 @@ function prepare_fast_core_reload_files(custom_uci, opts)
 		pcall(function() cur_uci:load(c_config) end)
 	end
 	local ok, cur = pcall(build_hot_reload_state, cur_uci)
-	if not ok or not cur or not check_fast_core_reload_eligibility(snap, cur) then
+	if not ok or not cur or not check_fast_core_reload_eligibility(snap, cur, opts.force == true) then
 		return false
 	end
 
@@ -7301,7 +7476,9 @@ function prepare_fast_core_reload_files(custom_uci, opts)
 	end
 	if eff_node == "" then return false end
 
-	local log_on = (tostring(cur_uci:get(c_config, "@global[0]", "log_node") or "1") == "1")
+	local trace_st = (type(read_trace_session) == "function") and read_trace_session() or nil
+	local trace_on = (trace_st and trace_st.active == true)
+	local log_on = trace_on or (tostring(cur_uci:get(c_config, "@global[0]", "log_node") or "1") == "1")
 	args.node = eff_node
 	args.log = log_on and "1" or "0"
 	if log_on then
@@ -7349,6 +7526,7 @@ function prepare_fast_core_reload_files(custom_uci, opts)
 		cargs.default_tag = (raw_dtag == "smart" or raw_dtag == "") and "none" or raw_dtag
 		cargs.filter_https = tostring(cur_uci:get(c_config, "@global[0]", "force_https_soa") or cargs.filter_https or "0")
 
+		pcall(remove, TMP_PATH .. "/vpslist")
 		local helper_cng = "/usr/share/" .. c_config .. "/helper_chinadns_add.lua"
 		local next_cng_conf = acl_dir .. "/chinadns_ng.conf.next"
 		if fs.access(helper_cng) then
@@ -7841,7 +8019,7 @@ function audit_node_security(node)
 	local risk = nil
 	if addr ~= "" and not is_private_or_overlay_host(addr) then
 		local has_tls = (tostring(node.tls or "0") == "1") or (tostring(node.reality or "0") == "1")
-			or proto == "hysteria2" or proto == "hysteria" or proto == "tuic" or proto == "naive" or proto == "anytls" or proto == "trusttunnel"
+			or proto == "hysteria2" or proto == "tuic" or proto == "naive" or proto == "anytls"
 		if not has_tls then
 			if proto == "trojan" or proto == "http" or proto == "socks" then
 				risk = "plaintext"
@@ -7864,9 +8042,9 @@ function audit_node_security(node)
 end
 
 local SHARE_URI_SCHEMES = {
-	"vless", "vmess", "trojan", "ss", "ssr", "hy2", "hysteria2", "hysteria",
-	"tuic", "anytls", "mieru", "mierus", "warp", "wireguard", "wg", "masque",
-	"naive%+https", "naive%+quic", "socks5", "socks", "snell", "sudoku", "trusttunnel", "ssh",
+	"vless", "vmess", "trojan", "ss", "ssr", "hy2", "hysteria2",
+	"tuic", "anytls", "warp", "wireguard", "wg", "masque",
+	"naive%+https", "naive%+quic", "socks5", "socks", "ssh",
 	"clash", "sing%-box", "v2rayng", "hiddify", "sub"
 }
 
@@ -8032,7 +8210,7 @@ function run_batch_singbox_harness(node_ids, worker_fn, opts)
 		local sec = cand.sec
 		local cyc = has_node_cycle(nid)
 		if cyc then
-			results[nid] = { ok = false, code = "cycle_err", label = "Cycle Error" }
+			results[nid] = { ok = false, code = "cycle_err", label = i18n.translate("Cycle Error") }
 		else
 			local ok_ob, ob_list_or_err, main_tag, endpoints_list = pcall(function()
 				local list = {}
@@ -8099,7 +8277,7 @@ function run_batch_singbox_harness(node_ids, worker_fn, opts)
 				elseif not ob.detour and not ob.bind_interface and (ob.server or ob.type == "masque" or ob.type == "warp") then
 					ob.detour = "direct"
 				end
-				if ob.server and not datatypes.hostname(ob.server) and not ob.realm then
+				if ob.server and not datatypes.hostname(ob.server) then
 					ob.domain_resolver = nil
 				end
 				if ob.type == "wireguard" or ob.type == "warp" then
@@ -8118,7 +8296,7 @@ function run_batch_singbox_harness(node_ids, worker_fn, opts)
 					main_tag = main_tag,
 				}
 			else
-				results[nid] = { ok = false, code = "cfg_err", label = "Config Error", raw = tostring(ob_list_or_err or "") }
+				results[nid] = { ok = false, code = "cfg_err", label = i18n.translate("Config Error"), raw = tostring(ob_list_or_err or "") }
 			end
 		end
 	end
@@ -8181,12 +8359,12 @@ function run_batch_singbox_harness(node_ids, worker_fn, opts)
 		if #slice == 0 then return {} end
 		local chk_f = work_dir .. "/chk.json"
 		fs.writefile(chk_f, build_cfg_for_slice(slice) or "{}")
-		local rc = sys.call(util.shellquote(sb_bin) .. " check -c " .. util.shellquote(chk_f) .. " >/dev/null 2>&1")
+		local rc = sys.call(util.shellquote(sb_bin) .. " check --disable-color -c " .. util.shellquote(chk_f) .. " >/dev/null 2>&1")
 		if rc == 0 then
 			return slice
 		end
 		if #slice == 1 then
-			results[slice[1].id] = { ok = false, code = "cfg_err", label = "Config Error" }
+			results[slice[1].id] = { ok = false, code = "cfg_err", label = i18n.translate("Config Error") }
 			return {}
 		end
 		local mid = math.floor(#slice / 2)
@@ -8224,7 +8402,7 @@ function run_batch_singbox_harness(node_ids, worker_fn, opts)
 			local pid_f = work_dir .. "/sb.pid"
 			fs.writefile(run_f, build_cfg_for_slice(valid_sb_items) or "{}")
 			sys.call(string.format(
-				"(%s run -c %s >/dev/null 2>&1 & echo $! > %s)",
+				"(%s run --disable-color -c %s >/dev/null 2>&1 & echo $! > %s)",
 				util.shellquote(sb_bin),
 				util.shellquote(run_f),
 				util.shellquote(pid_f)
@@ -8353,8 +8531,20 @@ function run_batch_urltest(node_ids, opts)
 	if #clean_ids == 0 then return {} end
 
 	local all_results, remaining = try_batch_live_clash_delays(clean_ids)
+	local min_mem_kb = tonumber(opts.min_mem_avail_kb)
+	if #remaining > 0 and min_mem_kb and min_mem_kb > 0 then
+		local avail_kb = get_mem_available_kb()
+		if avail_kb and avail_kb < min_mem_kb then
+			opts._skipped_low_mem_kb = avail_kb
+			for _, nid in ipairs(remaining) do
+				all_results[nid] = { ok = false, code = "skip", skip_reason = "low_mem" }
+			end
+			remaining = {}
+		end
+	end
 	local probe_url = get_probe_url()
 	local chunk_size = math.min(20, math.max(4, tonumber(opts.chunk_size) or 18))
+	local r1_timeout = math.min(8, math.max(1, tonumber(opts.round1_timeout) or 3))
 	local now_ts = os.time() or 0
 
 	local function run_curl_round(items, work_dir, max_parallel, timeout_sec)
@@ -8422,7 +8612,7 @@ function run_batch_urltest(node_ids, opts)
 		for j = c_idx, c_end do slice[#slice + 1] = remaining[j] end
 		local chunk_res = run_batch_singbox_harness(slice, function(ready_items, res_tbl, work_dir)
 			-- Round 1: full chunk concurrency
-			local r1 = run_curl_round(ready_items, work_dir, math.min(#ready_items, 16), 3)
+			local r1 = run_curl_round(ready_items, work_dir, math.min(#ready_items, 16), r1_timeout)
 			local failed_items = {}
 			for _, it in ipairs(ready_items) do
 				local hit = r1[it.id]
@@ -8535,12 +8725,21 @@ function run_batch_udptest(node_ids, opts)
 end
 
 -- Post-Subscription Automated Workflow (Top 3: Auto-Test + 3-Circuit-Breaker Clean + Latency Sort)
-function run_subscription_post_workflow(sub_entries, is_cron, log_fn)
+function run_subscription_post_workflow(sub_entries, is_cron, log_fn, wf_opts)
 	if type(sub_entries) ~= "table" or #sub_entries == 0 then return { changed = false } end
+	wf_opts = type(wf_opts) == "table" and wf_opts or {}
+	local is_qs = wf_opts.quick_start and true or false
 	local logger = type(log_fn) == "function" and log_fn or log
+	if is_cron and not is_qs and uci_get_c("@global[0]", "enabled") ~= "1" then
+		logger("订阅工作流：全局代理当前处于停用状态，计划任务仅更新节点列表，跳过后台真连接测速。")
+		return { changed = false, active_changed = false, skipped_reason = "service_disabled" }
+	end
 	local cur = uci
 	local any_changed = false
 	local active_changed = false
+	local rh_mode = is_returnhome_mode()
+	local qs_max_nodes = tonumber(wf_opts.quickstart_max_nodes) or 48
+	local min_mem_kb = tonumber(wf_opts.min_mem_avail_kb) or 49152
 
 	-- Collect all protected referenced node IDs across Global, Shunt, Socks, URLTest, and Chain Proxy
 	local protected = {}
@@ -8588,22 +8787,63 @@ function run_subscription_post_workflow(sub_entries, is_cron, log_fn)
 				end
 			end)
 			if #grp_nodes > 0 and (not is_cron or #grp_nodes <= 120) then
-				local test_ids = {}
-				for _, nd in ipairs(grp_nodes) do
-					if not is_failover_info_node(nd.remarks or "") then
-						test_ids[#test_ids + 1] = nd[".name"]
+				local cand_entries = {}
+				for idx_n, nd in ipairs(grp_nodes) do
+					local nrmk = nd.remarks or ""
+					if not is_failover_info_node(nrmk) then
+						local tier = score_quickstart_affinity(nrmk, rh_mode)
+						local hmult = is_high_multiplier_node(nrmk) and 1 or 0
+						cand_entries[#cand_entries + 1] = { id = nd[".name"], tier = tier, hmult = hmult, orig = idx_n }
 					end
 				end
+				local total_cands = #cand_entries
+				local qs_capped = false
+				if is_qs and qs_max_nodes > 0 and total_cands > qs_max_nodes then
+					qs_capped = true
+					table.sort(cand_entries, function(a, b)
+						if a.hmult ~= b.hmult then return a.hmult < b.hmult end
+						if a.tier ~= b.tier then return a.tier < b.tier end
+						return a.orig < b.orig
+					end)
+				end
+				local test_ids = {}
+				local tested_set = {}
+				local limit_cnt = qs_capped and qs_max_nodes or total_cands
+				for i = 1, limit_cnt do
+					local nid = cand_entries[i].id
+					test_ids[#test_ids + 1] = nid
+					tested_set[nid] = true
+				end
 				if #test_ids > 0 then
-					logger(string.format("订阅工作流【%s】：正在批量真连接测速 %d 个节点...", rmk, #test_ids))
-					local t_res = run_batch_urltest(test_ids, { chunk_size = 18, retry_failed = true })
-					local ok_cnt, fail_cnt, best_ms = 0, 0, nil
+					if qs_capped then
+						logger(string.format("订阅工作流【%s】：快速导入共 %d 个节点，优先并发真测速前 %d 个高优先级节点以加速起网...", rmk, total_cands, #test_ids))
+					else
+						logger(string.format("订阅工作流【%s】：正在批量真连接测速 %d 个节点...", rmk, #test_ids))
+					end
+					local ut_opts = {
+						chunk_size = 18,
+						retry_failed = not qs_capped,
+						round1_timeout = qs_capped and 2 or 3,
+						min_mem_avail_kb = min_mem_kb,
+					}
+					local t_res = run_batch_urltest(test_ids, ut_opts)
+					if ut_opts._skipped_low_mem_kb then
+						logger(string.format(
+							"订阅工作流【%s】：可用内存较低（%d MB < %d MB），已跳过临时核心派生测速以防小内存设备 OOM。",
+							rmk,
+							math.floor(ut_opts._skipped_low_mem_kb / 1024 + 0.5),
+							math.floor(min_mem_kb / 1024 + 0.5)
+						))
+					end
+					local ok_cnt, fail_cnt, skip_cnt, best_ms = 0, 0, 0, nil
 					local dead_unprotected = {}
 					for _, nid in ipairs(test_ids) do
 						local r = t_res[nid]
 						if r and r.ok and r.ms then
 							ok_cnt = ok_cnt + 1
 							if not best_ms or r.ms < best_ms then best_ms = r.ms end
+						elseif r and r.code == "skip" then
+							skip_cnt = skip_cnt + 1
 						else
 							fail_cnt = fail_cnt + 1
 							if not protected[nid] then
@@ -8612,62 +8852,68 @@ function run_subscription_post_workflow(sub_entries, is_cron, log_fn)
 						end
 					end
 
-					local removed_cnt = 0
-					if wf == 2 and #dead_unprotected > 0 then
-						local fail_ratio = fail_cnt / math.max(1, #test_ids)
-						if ok_cnt == 0 or fail_ratio >= 0.70 then
-							logger(string.format("订阅工作流【%s】：触发防误删熔断（超时率 %d%% >= 70%%，疑似本地网络波动），已保留全部节点。", rmk, math.floor(fail_ratio * 100 + 0.5)))
-						else
-							for _, d_id in ipairs(dead_unprotected) do
-								cur:delete(c_config, d_id)
-								removed_cnt = removed_cnt + 1
-							end
-							any_changed = true
-						end
-					end
-
-					-- Collect remaining nodes in UCI order and sort group nodes ascending by measured latency (info/timeout sunk cleanly)
-					local all_sec_order = {}
-					local grp_positions = {}
-					local grp_remaining = {}
-					local idx_cursor = 0
-					uci_foreach_c("nodes", function(nd)
-						idx_cursor = idx_cursor + 1
-						local nid = nd[".name"]
-						all_sec_order[idx_cursor] = nid
-						if trim(tostring(nd.group or "")):lower() == rmk:lower() and not tostring(nd.protocol or ""):find("^_") then
-							grp_positions[#grp_positions + 1] = idx_cursor
-							local r = t_res[nid]
-							local sort_w
-							if is_failover_info_node(nd.remarks or "") then
-								sort_w = -1 -- Keep quota/expiry banner nodes pinned at top if user didn't filter them
-							elseif r and r.ok and r.ms then
-								sort_w = r.ms
+					local probed_cnt = ok_cnt + fail_cnt
+					if probed_cnt > 0 then
+						local removed_cnt = 0
+						if wf == 2 and not qs_capped and #dead_unprotected > 0 then
+							local fail_ratio = fail_cnt / math.max(1, probed_cnt)
+							if ok_cnt == 0 or fail_ratio >= 0.70 then
+								logger(string.format("订阅工作流【%s】：触发防误删熔断（超时率 %d%% >= 70%%，疑似本地网络波动），已保留全部节点。", rmk, math.floor(fail_ratio * 100 + 0.5)))
 							else
-								sort_w = 999999 + idx_cursor
+								for _, d_id in ipairs(dead_unprotected) do
+									cur:delete(c_config, d_id)
+									removed_cnt = removed_cnt + 1
+								end
+								any_changed = true
 							end
-							grp_remaining[#grp_remaining + 1] = { id = nid, w = sort_w, orig = idx_cursor }
 						end
-					end)
-					table.sort(grp_remaining, function(a, b)
-						if a.w ~= b.w then return a.w < b.w end
-						return a.orig < b.orig
-					end)
-					for pos_i, slot_idx in ipairs(grp_positions) do
-						if grp_remaining[pos_i] then
-							all_sec_order[slot_idx] = grp_remaining[pos_i].id
+
+						-- Collect remaining nodes in UCI order and sort group nodes ascending by measured latency
+						-- (online fastest-first -> unprobed/skipped preserved -> confirmed timeouts sunk cleanly)
+						local all_sec_order = {}
+						local grp_positions = {}
+						local grp_remaining = {}
+						local idx_cursor = 0
+						uci_foreach_c("nodes", function(nd)
+							idx_cursor = idx_cursor + 1
+							local nid = nd[".name"]
+							all_sec_order[idx_cursor] = nid
+							if trim(tostring(nd.group or "")):lower() == rmk:lower() and not tostring(nd.protocol or ""):find("^_") then
+								grp_positions[#grp_positions + 1] = idx_cursor
+								local r = t_res[nid]
+								local sort_w
+								if is_failover_info_node(nd.remarks or "") then
+									sort_w = -1 -- Keep quota/expiry banner nodes pinned at top if user didn't filter them
+								elseif r and r.ok and r.ms then
+									sort_w = r.ms
+								elseif not tested_set[nid] or (r and r.code == "skip") then
+									sort_w = 500000 + idx_cursor
+								else
+									sort_w = 999999 + idx_cursor
+								end
+								grp_remaining[#grp_remaining + 1] = { id = nid, w = sort_w, orig = idx_cursor }
+							end
+						end)
+						table.sort(grp_remaining, function(a, b)
+							if a.w ~= b.w then return a.w < b.w end
+							return a.orig < b.orig
+						end)
+						for pos_i, slot_idx in ipairs(grp_positions) do
+							if grp_remaining[pos_i] then
+								all_sec_order[slot_idx] = grp_remaining[pos_i].id
+							end
 						end
+						for new_i, sec_name in ipairs(all_sec_order) do
+							cur:reorder(c_config, sec_name, new_i - 1)
+						end
+						any_changed = true
+						logger(string.format(
+							"订阅工作流【%s】完成：可用 %d/%d%s%s，已按真实延迟升序重排。",
+							rmk, ok_cnt, probed_cnt,
+							best_ms and string.format("（最快 %dms）", best_ms) or "",
+							(removed_cnt > 0) and string.format("，已清理 %d 个失效节点", removed_cnt) or ""
+						))
 					end
-					for new_i, sec_name in ipairs(all_sec_order) do
-						cur:reorder(c_config, sec_name, new_i - 1)
-					end
-					any_changed = true
-					logger(string.format(
-						"订阅工作流【%s】完成：可用 %d/%d%s%s，已按真实延迟升序重排。",
-						rmk, ok_cnt, #test_ids,
-						best_ms and string.format("（最快 %dms）", best_ms) or "",
-						(removed_cnt > 0) and string.format("，已清理 %d 个失效节点", removed_cnt) or ""
-					))
 				end
 			end
 		end
@@ -9243,8 +9489,8 @@ function assess_chain_protocol_compat(front_sec, landing_sec)
 	local l_proto = trim(tostring(landing_sec.protocol or landing_sec.socks_protocol or landing_sec.type or "")):lower()
 	local l_trans = trim(tostring(landing_sec.transport or "")):lower()
 
-	local landing_is_udp_transport = (l_proto == "hysteria2" or l_proto == "hysteria" or l_proto == "tuic"
-		or l_proto == "wireguard" or l_proto == "warp" or l_proto == "masque" or l_trans == "quic")
+	local landing_is_udp_transport = (l_proto == "hysteria2" or l_proto == "tuic"
+		or l_proto == "wireguard" or l_proto == "warp" or l_proto == "masque")
 
 	if f_proto == "http" and landing_is_udp_transport then
 		return {
@@ -9253,7 +9499,7 @@ function assess_chain_protocol_compat(front_sec, landing_sec)
 			message = i18n.translate("Protocol Warning: Front hop uses HTTP proxy (TCP-only) and cannot carry UDP packets required by the landing QUIC/WireGuard protocol."),
 		}
 	end
-	if (l_proto == "hysteria2" or l_proto == "hysteria" or l_proto == "tuic" or l_trans == "quic") and f_proto ~= "_urltest" then
+	if (l_proto == "hysteria2" or l_proto == "tuic") and f_proto ~= "_urltest" then
 		return {
 			level = "info",
 			code = "quic_over_proxy",
@@ -9480,7 +9726,7 @@ function audit_dns_topology(custom_cfg)
 	local d_val = (d_mode == "doh" or d_mode == "http3")
 		and ((custom_cfg and custom_cfg.direct_dns_doh) or uci_get_c("@global[0]", "direct_dns_doh") or "")
 		or ((custom_cfg and custom_cfg.direct_dns) or uci_get_c("@global[0]", "direct_dns") or "")
-	local r_mode = (custom_cfg and custom_cfg.v2ray_dns_mode) or uci_get_c("@global[0]", "v2ray_dns_mode") or "tcp"
+	local r_mode = (custom_cfg and custom_cfg.v2ray_dns_mode) or uci_get_c("@global[0]", "v2ray_dns_mode") or "doh"
 	local r_val = (r_mode == "doh" or r_mode == "http3")
 		and ((custom_cfg and custom_cfg.remote_dns_doh) or uci_get_c("@global[0]", "remote_dns_doh") or "")
 		or ((custom_cfg and custom_cfg.remote_dns) or uci_get_c("@global[0]", "remote_dns") or "")
@@ -9635,7 +9881,7 @@ function get_node_unlock_sig(nsec)
 		tostring(nsec.type or ""),
 		tostring(nsec.protocol or ""),
 		tostring(nsec.address or ""),
-		tostring(nsec.port or nsec.hysteria2_hop or nsec.hysteria_hop or ""),
+		tostring(nsec.port or nsec.hysteria2_hop or ""),
 		tostring(nsec.chain_proxy or ""),
 		tostring(nsec.preproxy_node or ""),
 		tostring(nsec.to_node or ""),
@@ -9700,9 +9946,75 @@ function stop_trace_session()
 	pcall(fs.remove, TRACE_SESSION_FILE)
 	return {
 		active = false,
-		was_active = cur_st.active and true or false,
+		was_active = (cur_st.active or cur_st.expired) and true or false,
 		prev_level = cur_st.prev_level or tostring(uci_get_c("@global[0]", "loglevel") or "warn"),
 	}
+end
+
+function apply_runtime_core_loglevel(target_level, need_file_open)
+	local lv = trim(tostring(target_level or "warn")):lower()
+	local sb_lv = "warn"
+	if lv == "debug" or lv == "info" or lv == "error" then
+		sb_lv = lv
+	end
+	local clash_lv = (sb_lv == "warn") and "warning" or sb_lv
+	if tostring(uci_get_c("@global[0]", "enabled") or "0") ~= "1" then
+		return { ok = true, mode = "idle", level = sb_lv }
+	end
+
+	local gcfg_path = TMP_PATH .. "/acl/default/global.json"
+	local gcfg = nil
+	local file_already_open = false
+	if fs.access(gcfg_path) then
+		local ok_p, parsed = pcall(jsonc.parse, fs.readfile(gcfg_path) or "")
+		if ok_p and type(parsed) == "table" then
+			gcfg = parsed
+			local lsec = type(parsed.log) == "table" and parsed.log or nil
+			if lsec and lsec.disabled ~= true and type(lsec.output) == "string" and lsec.output ~= "" and lsec.output ~= "/dev/null" then
+				file_already_open = true
+			end
+		end
+	end
+
+	local user_log_off = (tostring(uci_get_c("@global[0]", "log_node") or "1") == "0")
+	local function sync_disk_json_level(new_lv)
+		if type(gcfg) == "table" and type(gcfg.log) == "table" then
+			gcfg.log.level = new_lv
+			local enc = jsonc.stringify(gcfg)
+			if enc and #enc > 2 then
+				fs.writefile(gcfg_path, enc .. "\n")
+			end
+		end
+	end
+
+	if (not need_file_open) or file_already_open then
+		local api_port = get_cache_var("CLASH_API_PORT")
+		if api_port and api_port ~= "" then
+			local secret_f = TMP_PATH .. "/clash_api.secret"
+			local secret = fs.access(secret_f) and trim(fs.readfile(secret_f) or "") or ""
+			local req_lv = (not need_file_open and user_log_off) and "silent" or clash_lv
+			local _, code = hot_clash_req(api_port, secret, "PATCH", "/configs", { ["log-level"] = req_lv })
+			if code ~= 200 and code ~= 204 then
+				if req_lv == "silent" then
+					_, code = hot_clash_req(api_port, secret, "PATCH", "/configs", { ["log-level"] = "error" })
+				elseif req_lv == "warning" then
+					_, code = hot_clash_req(api_port, secret, "PATCH", "/configs", { ["log-level"] = "warn" })
+				end
+			end
+			if code == 200 or code == 204 then
+				sync_disk_json_level((not need_file_open and user_log_off) and "error" or sb_lv)
+				return { ok = true, mode = "clash_api", level = sb_lv }
+			end
+		end
+	end
+
+	if need_file_open then
+		sys.call("(/usr/share/" .. c_config .. "/app.sh fast_core_reload 1 || /etc/init.d/" .. c_config .. " reload) </dev/null >/dev/null 2>&1 &")
+		return { ok = true, mode = "fast_core", level = sb_lv }
+	end
+
+	sync_disk_json_level(user_log_off and "error" or sb_lv)
+	return { ok = true, mode = "staged", level = sb_lv }
 end
 
 function read_speed_cache()
@@ -10079,7 +10391,7 @@ function run_underlay_direct_harness(worker_fn)
 	local cfg_f = work_dir .. "/wan.json"
 	local pid_f = work_dir .. "/wan.pid"
 	fs.writefile(cfg_f, jsonc.stringify(cfg) or "{}")
-	sys.call(string.format("(%s run -c %s >/dev/null 2>&1 & echo $! > %s)", util.shellquote(sb_bin), util.shellquote(cfg_f), util.shellquote(pid_f)))
+	sys.call(string.format("(%s run --disable-color -c %s >/dev/null 2>&1 & echo $! > %s)", util.shellquote(sb_bin), util.shellquote(cfg_f), util.shellquote(pid_f)))
 	local sb_pid = tonumber(trim(fs.readfile(pid_f) or ""))
 	for _ = 1, 20 do
 		local s = nixio.socket("inet", "stream")
@@ -11198,9 +11510,9 @@ local RESERVED_SINGBOX_TAGS = {
 
 local SERVER_REQUIRED_OUTBOUND_TYPES = {
 	["vless"] = true, ["vmess"] = true, ["trojan"] = true, ["shadowsocks"] = true,
-	["hysteria"] = true, ["hysteria2"] = true, ["tuic"] = true, ["anytls"] = true,
+	["hysteria2"] = true, ["tuic"] = true, ["anytls"] = true,
 	["socks"] = true, ["http"] = true, ["ssh"] = true, ["naive"] = true,
-	["shadowtls"] = true, ["mieru"] = true, ["trusttunnel"] = true,
+	["shadowtls"] = true,
 }
 
 function validate_custom_outbound_schema(parsed)
@@ -11216,9 +11528,6 @@ function validate_custom_outbound_schema(parsed)
 	local tag_reqs = {
 		ssh = "with_ssh",
 		naive = "with_naive_outbound",
-		mieru = "with_mieru",
-		sudoku = "with_sudoku",
-		trusttunnel = "with_trusttunnel",
 		tor = "with_tor",
 		wireguard = "with_wireguard",
 	}
@@ -11253,7 +11562,7 @@ end
 
 -- [[ r58: Meow-Inspired Zero-Side-Effect Enhancements (Display Log Masking, Zero-Wear Logbook & PCAP Summary) ]]
 
-LOGBOOK_RAM_FILE = TMP_PATH .. "/logbook.json"
+LOGBOOK_RAM_FILE = "/var/run/kwall_logbook.json"
 LOGBOOK_FLASH_FILE = "/etc/kwall/logbook.json"
 RUN_SENTINEL_FILE = "/etc/kwall/.run_sentinel"
 LOGBOOK_MAX_ENTRIES = 40
@@ -11359,7 +11668,7 @@ local function _write_json_atomic(target_path, data_tbl)
 end
 
 local function _load_logbook_unlocked()
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr("/var/run")
 	if fs.access(LOGBOOK_RAM_FILE) then
 		local ok, tbl = pcall(jsonc.parse, fs.readfile(LOGBOOK_RAM_FILE) or "")
 		if ok and type(tbl) == "table" then
@@ -11376,14 +11685,23 @@ local function _load_logbook_unlocked()
 	return {}
 end
 
-function read_logbook()
+function read_logbook(override_uptime_sec)
 	local entries = _load_logbook_unlocked()
 	local warn_cnt, err_cnt, unclean_recent = 0, 0, false
 	local now_ts = os.time() or 0
+	local up_sec = tonumber(override_uptime_sec)
+	if not up_sec and fs.access("/proc/uptime") then
+		local up_raw = fs.readfile("/proc/uptime") or ""
+		up_sec = tonumber(tostring(up_raw):match("^([%d%.]+)"))
+	end
+	local within_boot_window = (not up_sec) or (up_sec < 900)
 	for _, it in ipairs(entries) do
 		if type(it) == "table" then
 			local lv = tostring(it.level or "info")
 			local is_rec = (tonumber(it.recovered_ts) or 0) >= (tonumber(it.last_ts) or 0) and (tonumber(it.recovered_ts) or 0) > 0
+			if it.kind == "engine.unclean_exit" then
+				is_rec = true
+			end
 			if not is_rec then
 				if lv == "error" then
 					err_cnt = err_cnt + 1
@@ -11391,7 +11709,7 @@ function read_logbook()
 					warn_cnt = warn_cnt + 1
 				end
 			end
-			if it.kind == "engine.unclean_exit" and not it.ack and not is_rec and (now_ts - (tonumber(it.last_ts) or 0)) < 86400 then
+			if it.kind == "engine.unclean_exit" and not it.ack and within_boot_window and (now_ts - (tonumber(it.last_ts) or 0)) < 900 then
 				unclean_recent = true
 			end
 		end
@@ -11428,6 +11746,10 @@ function record_logbook_event(kind, level, subject, msg, persist_flash)
 				e.count = (tonumber(e.count) or 1) + 1
 				e.last_ts = now_ts
 				e.msg = clean_msg
+				if kind == "engine.unclean_exit" then
+					e.ack = nil
+					e.recovered_ts = now_ts
+				end
 				if idx > 1 then
 					table.remove(entries, idx)
 					table.insert(entries, 1, e)
@@ -11454,6 +11776,7 @@ function record_logbook_event(kind, level, subject, msg, persist_flash)
 			count = 1,
 			first_ts = now_ts,
 			last_ts = now_ts,
+			recovered_ts = (kind == "engine.unclean_exit") and now_ts or nil,
 		})
 	end
 
@@ -11518,6 +11841,28 @@ function clear_logbook()
 	pcall(fs.remove, LOGBOOK_FLASH_FILE)
 	_release_logbook_lock(lf)
 	return true
+end
+
+function ack_logbook_unclean()
+	local lf = _acquire_logbook_lock()
+	local entries = _load_logbook_unlocked()
+	local changed = false
+	local now_ts = os.time() or 0
+	for _, it in ipairs(entries) do
+		if type(it) == "table" and it.kind == "engine.unclean_exit" and not it.ack then
+			it.ack = true
+			it.recovered_ts = it.recovered_ts or now_ts
+			changed = true
+		end
+	end
+	if changed then
+		pcall(_write_json_atomic, LOGBOOK_RAM_FILE, entries)
+		if fs.access(LOGBOOK_FLASH_FILE) then
+			pcall(_write_json_atomic, LOGBOOK_FLASH_FILE, entries)
+		end
+	end
+	_release_logbook_lock(lf)
+	return changed
 end
 
 function preview_pcap_packets(max_pkts)

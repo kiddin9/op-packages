@@ -104,37 +104,6 @@ if has_quic_support then
 end
 o:depends({ protocol = "anytls" })
 
-if has_quic_support then
-	-- hysteria
-	s.fields["protocol"]:value("hysteria", "Hysteria")
-	s.fields["users"]:depends({ protocol = "hysteria" })
-
-	o = s:option(Value, "hysteria_obfs", translate("Obfs Password"))
-	o.password = true
-	o:depends({ protocol = "hysteria" })
-
-	o = s:option(Value, "hysteria_up_mbps", translate("Max upload Mbps"))
-	o.default = "100"
-	o:depends({ protocol = "hysteria" })
-
-	o = s:option(Value, "hysteria_down_mbps", translate("Max download Mbps"))
-	o.default = "100"
-	o:depends({ protocol = "hysteria" })
-
-	o = s:option(Value, "hysteria_recv_window_conn", translate("QUIC stream receive window") .. " (MB)")
-	o:depends({ protocol = "hysteria" })
-
-	o = s:option(Value, "hysteria_recv_window_client", translate("QUIC connection receive window") .. " (MB)")
-	o:depends({ protocol = "hysteria" })
-
-	o = s:option(Value, "hysteria_max_conn_client", translate("QUIC concurrent bidirectional streams"))
-	o.default = "1024"
-	o:depends({ protocol = "hysteria" })
-
-	o = s:option(Flag, "hysteria_disable_mtu_discovery", translate("Disable MTU detection"))
-	o:depends({ protocol = "hysteria" })
-end
-
 if singbox_tags:find("with_quic") then
 	-- tuic
 	s.fields["protocol"]:value("tuic", "TUIC")
@@ -175,49 +144,14 @@ if singbox_tags:find("with_quic") then
 	s.fields["protocol"]:value("hysteria2", "Hysteria2")
 	s.fields["users"]:depends({ protocol = "hysteria2" })
 
-	o = s:option(Flag, "hysteria2_realms", translate("Realms"))
-	o.default = "0"
-	o:depends({ protocol = "hysteria2"})
-
-	o = s:option(Value, "hysteria2_realm_url", translate("Realm URL"), translate("Example:") .. "realm://public@realm.hy2.io/your-realm-name")
-	o:depends({ hysteria2_realms = "1" })
-	o.validate = function(self, value)
-		value = api.trim(value)
-		local realm = api.parse_realm_uri(value)
-		if realm then return value end
-		return nil, translate("Invalid Realm URL.")
-	end
-
-	o = s:option(DynamicList, "hysteria2_realm_stun", translate("Realm STUN"))
-	o.default = { "stun.sip.us:3478", "stun.nextcloud.com:3478", "global.stun.twilio.com:3478" }
-	o:depends({ hysteria2_realms = "1" })
-
-	o = s:option(Flag, "hysteria2_realm_upnp", translate("Enable") .. " UPnP/NAT-PMP", translate("Enable UPnP/NAT-PMP port mapping on your gateway to improve hole punching success."))
-	o.default = "0"
-	o:depends({ hysteria2_realms = "1" })
-
 	o = s:option(ListValue, "hysteria2_obfs_type", translate("Obfs Type"))
 	o:value("", translate("Disable"))
 	o:value("salamander")
-	o:value("gecko")
 	o:depends({ protocol = "hysteria2" })
 
 	o = s:option(Value, "hysteria2_obfs_password", translate("Obfs Password"))
 	o.password = true
 	o:depends({ hysteria2_obfs_type = "salamander" })
-	o:depends({ hysteria2_obfs_type = "gecko" })
-
-	o = s:option(Value, "hysteria2_obfs_MinPacketSize", translate("Gecko Packet Size (min)"))
-	o.datatype = "uinteger"
-	o.placeholder = "512"
-	o.default = "512"
-	o:depends({ hysteria2_obfs_type = "gecko" })
-
-	o = s:option(Value, "hysteria2_obfs_MaxPacketSize", translate("Gecko Packet Size (max)"))
-	o.datatype = "uinteger"
-	o.placeholder = "1200"
-	o.default = "1200"
-	o:depends({ hysteria2_obfs_type = "gecko" })
 
 	o = s:option(Flag, "hysteria2_ignore_client_bandwidth", translate("Client BBR Flow Control"), translate("Commands the client to use the BBR flow control algorithm"))
 	o.default = "0"
@@ -357,10 +291,8 @@ o:value("h2,http/1.1")
 o:value("h3,h2,http/1.1")
 o:depends({ tls = true, reality = false })
 if has_quic_support then
-	o:depends({ protocol = "hysteria" })
 	o:depends({ protocol = "hysteria2" })
 end
-if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 -- [[ TLS部分 ]] --
 
@@ -369,12 +301,10 @@ o.default = "0"
 o:depends({ tls = true, reality = false })
 if has_quic_support then
 	o:depends({ protocol = "naive" })
-	o:depends({ protocol = "hysteria" })
 	o:depends({ protocol = "tuic" })
 	o:depends({ protocol = "hysteria2" })
 end
 if has_upstream_masque then o:depends({ protocol = "masque" }) end
-if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(FileUpload, "tls_certificateFile", translate("Path to the certificate file"), translate("as:") .. "/etc/ssl/fullchain.crt")
 o.default = m:get(s.section, "tls_certificateFile") or "/etc/config/ssl/" .. arg[1] .. ".crt"
@@ -382,12 +312,10 @@ if o and o:formvalue(arg[1]) then o.default = o:formvalue(arg[1]) end
 o:depends({ tls = true, reality = false, tls_use_pem = false })
 if has_quic_support then
 	o:depends({ protocol = "naive", tls_use_pem = false })
-	o:depends({ protocol = "hysteria", tls_use_pem = false })
 	o:depends({ protocol = "tuic", tls_use_pem = false })
 	o:depends({ protocol = "hysteria2", tls_use_pem = false })
 end
 if has_upstream_masque then o:depends({ protocol = "masque", tls_use_pem = false }) end
-if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel", tls_use_pem = false }) end
 o.validate = function(self, value, t)
 	if value and value ~= "" then
 		if not api.fs.access(value) then
@@ -404,12 +332,10 @@ if o and o:formvalue(arg[1]) then o.default = o:formvalue(arg[1]) end
 o:depends({ tls = true, reality = false, tls_use_pem = false })
 if has_quic_support then
 	o:depends({ protocol = "naive", tls_use_pem = false })
-	o:depends({ protocol = "hysteria", tls_use_pem = false })
 	o:depends({ protocol = "tuic", tls_use_pem = false })
 	o:depends({ protocol = "hysteria2", tls_use_pem = false })
 end
 if has_upstream_masque then o:depends({ protocol = "masque", tls_use_pem = false }) end
-if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel", tls_use_pem = false }) end
 o.validate = function(self, value, t)
 	if value and value ~= "" then
 		if not api.fs.access(value) then
@@ -457,12 +383,10 @@ o.default = "0"
 o:depends({ tls = true, flow = "", reality = false })
 if has_quic_support then
 	o:depends({ protocol = "naive" })
-	o:depends({ protocol = "hysteria" })
 	o:depends({ protocol = "tuic" })
-	o:depends({ protocol = "hysteria2", hysteria2_realms = false })
+	o:depends({ protocol = "hysteria2" })
 end
 if has_upstream_masque then o:depends({ protocol = "masque" }) end
-if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(TextValue, "ech_key", translate("ECH Key"))
 o.default = ""
@@ -477,20 +401,14 @@ o.validate = function(self, value)
 	return value:gsub("\n", "\\n")
 end
 
-local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireguard" }
-
 o = s:option(ListValue, "transport", translate("Transport"))
 o:value("tcp", "TCP")
 if is_sb_extended then
 	o:value("xhttp", "XHTTP")
-	o:value("mkcp", "mKCP")
 end
 o:value("http", "HTTP")
 o:value("ws", "WebSocket")
 o:value("httpupgrade", "HTTPUpgrade")
-if singbox_tags:find("with_quic") then
-	o:value("quic", "QUIC")
-end
 if singbox_tags:find("with_grpc") then
 	o:value("grpc", "gRPC")
 else
@@ -558,19 +476,6 @@ if is_sb_extended then
 	o:depends({ transport = "xhttp" })
 end
 
--- [[ mKCP部分 (sing-box-extended) ]]--
-o = s:option(ListValue, "mkcp_guise", translate("Camouflage Type"))
-for _, t in ipairs(header_type_list) do o:value(t) end
-o:depends({ transport = "mkcp" })
-
-o = s:option(Value, "mkcp_mtu", translate("KCP MTU"))
-o.datatype = "uinteger"
-o.default = "1350"
-o:depends({ transport = "mkcp" })
-
-o = s:option(Value, "mkcp_seed", translate("KCP Seed"))
-o:depends({ transport = "mkcp" })
-
 -- [[ Mux ]]--
 o = s:option(Flag, "mux", translate("Multiplex") .. " (Mux)")
 o.default = "0"
@@ -630,103 +535,6 @@ if singbox_tags:find("with_wireguard") then
 		for _, ak in ipairs({ "jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4" }) do
 			o = s:option(Value, "amnezia_" .. ak, "Amnezia " .. ak:upper())
 			o:depends({ protocol = "wireguard", wireguard_amnezia = true })
-		end
-	end
-end
-
--- snell
-if is_sb_extended then
-	s.fields["protocol"]:value("snell", "Snell")
-	s.fields["users"]:depends({ protocol = "snell" })
-
-	o = s:option(ListValue, "snell_version", translate("Version"))
-	o:value("5")
-	o:value("6")
-	o:depends({ protocol = "snell" })
-
-	o = s:option(Value, "snell_psk", translate("Pre shared key"))
-	o.password = true
-	o.rmempty = false
-	o:depends({ protocol = "snell" })
-
-	o = s:option(ListValue, "snell_obfs_mode", translate("Obfs"))
-	o:value("none")
-	o:value("http")
-	o:value("tls")
-	o:depends({ protocol = "snell", snell_version = "5" })
-
-	o = s:option(ListValue, "snell_mode", translate("Mode"))
-	o:value("default")
-	o:value("unshaped")
-	o:value("unsafe-raw")
-	o:depends({ protocol = "snell", snell_version = "6" })
-end
-
-if is_sb_extended then
-	if api.singbox_has_mieru(singbox_tags) then
-		s.fields["protocol"]:value("mieru", "Mieru")
-		s.fields["users"]:depends({ protocol = "mieru" })
-
-		o = s:option(ListValue, "mieru_transport", translate("Transport"))
-		o.default = "TCP"
-		o:value("TCP", "TCP")
-		o:value("UDP", "UDP")
-		o:depends({ protocol = "mieru" })
-
-		o = s:option(Value, "mieru_port_range", translate("Port hopping range"),
-			translate("Optional port range(s) such as 2000-2010,3000-3005."))
-		o:depends({ protocol = "mieru" })
-	end
-
-	if singbox_tags:find("with_sudoku") then
-		s.fields["protocol"]:value("sudoku", "Sudoku")
-		o = s:option(Value, "sudoku_key", translate("Key"))
-		o.password = true
-		o:depends({ protocol = "sudoku" })
-
-		o = s:option(ListValue, "sudoku_aead", translate("Encrypt Method"))
-		o.default = "chacha20-poly1305"
-		o:value("chacha20-poly1305")
-		o:value("aes-128-gcm")
-		o:value("none")
-		o:depends({ protocol = "sudoku" })
-
-		o = s:option(ListValue, "sudoku_table_type", translate("Table Type"))
-		o.default = "prefer_ascii"
-		o:value("prefer_ascii", "prefer_ascii")
-		o:value("prefer_entropy", "prefer_entropy")
-		o:value("up_ascii_down_entropy", "up_ascii_down_entropy")
-		o:value("up_entropy_down_ascii", "up_entropy_down_ascii")
-		o:depends({ protocol = "sudoku" })
-
-		o = s:option(Flag, "sudoku_http_mask", "HTTP Mask")
-		o.default = "1"
-		o:depends({ protocol = "sudoku" })
-
-		o = s:option(ListValue, "sudoku_http_mask_mode", translate("HTTP Mask Mode"))
-		o.default = "auto"
-		o:value("auto", "auto")
-		o:value("stream", "stream")
-		o:value("poll", "poll")
-		o:value("ws", "ws")
-		o:value("legacy", "legacy")
-		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
-
-		o = s:option(Value, "sudoku_path_root", translate("Path Prefix"))
-		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
-
-		o = s:option(Value, "sudoku_fallback", translate("Fallback Address"))
-		o.placeholder = "127.0.0.1:8080"
-		o:depends({ protocol = "sudoku" })
-	end
-
-	if singbox_tags:find("with_trusttunnel") then
-		s.fields["protocol"]:value("trusttunnel", "TrustTunnel")
-		s.fields["users"]:depends({ protocol = "trusttunnel" })
-		if singbox_tags:find("with_quic") then
-			o = s:option(Flag, "trusttunnel_quic", "HTTP/3 QUIC")
-			o.default = "0"
-			o:depends({ protocol = "trusttunnel" })
 		end
 	end
 end

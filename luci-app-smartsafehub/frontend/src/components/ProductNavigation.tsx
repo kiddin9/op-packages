@@ -39,6 +39,7 @@ interface ProductNavigationProps {
   theme: 'dark' | 'light';
   title: string;
   updateCount: number;
+  appsUpdateCount: number;
   demo?: boolean;
 }
 
@@ -121,6 +122,7 @@ function NavigationItems({
   collapsed = false,
   route,
   updateCount,
+  appsUpdateCount,
   demo = false,
 }: {
   demo?: boolean;
@@ -128,6 +130,7 @@ function NavigationItems({
   collapsed?: boolean;
   route: AppRoute;
   updateCount: number;
+  appsUpdateCount: number;
 }) {
   return (
     <div class={collapsed ? 'space-y-3' : 'space-y-5'}>
@@ -153,12 +156,16 @@ function NavigationItems({
                   aria-current={active ? 'page' : undefined}
                   aria-label={routeName === 'account' && accountRegistered === false
                     ? `${item.label} (계정 연결 필요)`
+                    : routeName === 'apps' && appsUpdateCount > 0
+                    ? `${item.label} (업데이트 ${appsUpdateCount}개)`
                     : collapsed ? item.label : undefined}
                   class={navigationClass(active, collapsed, routeName)}
                   href={item.hash}
                   key={routeName}
                   title={routeName === 'account' && accountRegistered === false
                     ? 'SmartSafeHub 계정 연결 필요'
+                    : routeName === 'apps' && appsUpdateCount > 0
+                    ? `업데이트할 수 있는 앱 ${appsUpdateCount}개`
                     : collapsed ? item.label : undefined}
                 >
                   <span
@@ -201,6 +208,11 @@ function NavigationItems({
                       title="계정 연결 필요"
                     />
                   ) : null}
+                  {routeName === 'apps' && appsUpdateCount > 0 ? (
+                    <span aria-hidden="true" class="ssh-update-nav-badge" data-collapsed={collapsed ? 'true' : 'false'}>
+                      {appsUpdateCount}
+                    </span>
+                  ) : null}
                   {routeName === 'system' && updateCount > 0 ? (
                     collapsed ? (
                       <span
@@ -238,6 +250,7 @@ export function ProductNavigation({
   theme,
   title,
   updateCount,
+  appsUpdateCount,
   demo = false,
 }: ProductNavigationProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -320,7 +333,7 @@ export function ProductNavigation({
 
         {mobileMenuOpen ? (
           <div class="ssh-mobile-menu border-t border-slate-100 py-4" id="smartsafehub-mobile-menu">
-            <NavigationItems accountRegistered={accountRegistered} demo={demo} route={route} updateCount={updateCount} />
+            <NavigationItems accountRegistered={accountRegistered} demo={demo} route={route} updateCount={updateCount} appsUpdateCount={appsUpdateCount} />
             {!demo ? <div class="mt-5 space-y-1 border-t border-slate-100 pt-4">
               <a
                 class={`${navigationClass(false)} text-rose-700 hover:bg-rose-50 hover:text-rose-800`}
@@ -389,7 +402,7 @@ export function ProductNavigation({
             class={`flex-1 overflow-y-auto py-5 ${collapsed ? 'px-2' : 'px-3'}`}
             id="smartsafehub-desktop-navigation"
           >
-            <NavigationItems accountRegistered={accountRegistered} collapsed={collapsed} demo={demo} route={route} updateCount={updateCount} />
+            <NavigationItems accountRegistered={accountRegistered} collapsed={collapsed} demo={demo} route={route} updateCount={updateCount} appsUpdateCount={appsUpdateCount} />
           </nav>
           {!demo ? <div class={`border-t border-slate-100 ${collapsed ? 'p-2' : 'p-3'}`}>
             <a

@@ -1,0 +1,45 @@
+{
+	"admin/services/rddns": {
+		"title": "RDDNS",
+		"order": 90,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-rddns" ],
+			"uci": { "rddns": true }
+		}
+	},
+	"admin/services/rddns/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "rddns/overview"
+		}
+	},
+	"admin/services/rddns/records": {
+		"title": "DNS Records",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "rddns/records"
+		}
+	},
+	"admin/services/rddns/settings": {
+		"title": "Global Settings",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "rddns/settings"
+		}
+	},
+	"admin/services/rddns/log": {
+		"title": "Logs",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "rddns/log"
+		}
+	}
+}

@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Non-destructive AX3000SM pilot; invoked only through an existing root SSH login.
-# AX3000Q shares the entry checks and has its own two commands.
+# AX3000Q and AX3000SE share the entry checks and have their own two commands.
 set -f
 umask 077
 . /usr/lib/smartsafehub/recovery-pilot.sh
@@ -32,7 +32,7 @@ fi
 
 awk '$2=="/rom" && $3=="squashfs" && $4 ~ /(^|,)ro(,|$)/ {ok=1} END {exit !ok}' /proc/mounts || fail ROM_UNSUPPORTED
 q=0
-if sshrec_model_ok iptime,ax3000q; then
+if sshrec_q_model >/dev/null; then
 	q=1
 	sshrec_q_gate /rom && [ ! -e /tmp/failsafe ] || fail ROM_UNSUPPORTED
 else

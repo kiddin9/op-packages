@@ -1,0 +1,120 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Device-authenticated Hub calls for Apps purchases and this router's restore
+# list. The Apps manager still makes every package decision; nothing here
+# approves or installs an app. Never print or log the device token.
+#
+# Exit codes: 0 done, 1 Hub unavailable, 2 usage, 3 device not registered or
+# not linked to an account, 4 purchase required, 5 app unknown to Hub.
+set -eu
+HTTP_LIB="${SMARTSAFEHUB_HTTP_LIB:-$(dirname "$0")/../lib/smartsafehub/http.sh}"
+[ -r "$HTTP_LIB" ] || exit 1
+. "$HTTP_LIB"
+COMMON_LIB="${SMARTSAFEHUB_COMMON_LIB:-$(dirname "$0")/../lib/smartsafehub/common.sh}"
+[ -r "$COMMON_LIB" ] || exit 1
+. "$COMMON_LIB"
+umask 077
+trap 'exit 1' HUP INT TERM
+RUNTIME="${SMARTSAFEHUB_APPS_RUNTIME_DIR:-/tmp/smartsafehub}"
+# Apps already purchased, one ID per line. Display only, never an approval.
+PURCHASED="$RUNTIME/apps-purchased"
+REMOVALS="${SMARTSAFEHUB_APPS_REMOVALS_DIR:-/etc/smartsafehub/apps-removals-pending}"
+CREDENTIAL="${SMARTSAFEHUB_APPS_CREDENTIAL:-/etc/smartsafehub/device-credential.json}"
+JSONFILTER="${SMARTSAFEHUB_APPS_JSONFILTER_BIN:-jsonfilter}"
+API="${SMARTSAFEHUB_APPS_HUB_URL:-https://www.smartsafehub.com/api/v1/app-store}"
+# One request at a time: a queued removal must not overtake a reinstall.
+LOCK="$RUNTIME/apps-hub.lock"
+
+json_field() { "$JSONFILTER" -i "$1" -e "$2" 2>/dev/null | head -n 1; }
+valid_id() { case "$1" in ''|*[!a-z0-9-]*|-*|*-) return 1;; esac; [ "${#1}" -le 80 ]; }
+read_token() {
+ [ -f "$CREDENTIAL" ] && [ ! -L "$CREDENTIAL" ] || return 3
+ token="$(json_field "$CREDENTIAL" '@.token')"
+ # Only lower-case hex credentials can enter HTTP headers.
+ case "$token" in ssh_dev_*) ;; *) return 3;; esac
+ [ "${#token}" -eq 72 ] || return 3
+ case "${token#ssh_dev_}" in *[!0-9a-f]*) return 3;; esac
+}
+
+# Called before a user install. Only a confirmed answer permits installation.
+purchase() {
+ read_token || return 3
+ mkdir -p "$RUNTIME" || return 1
+ ssh_lock_acquire "$LOCK" 150 0.1 || return 1
+ work="$(mktemp -d "$RUNTIME/apps-hub.XXXXXXXX")" || { ssh_lock_release "$LOCK"; return 1; }
+ trap 'rm -rf "$work"; ssh_lock_release "$LOCK"' EXIT
+ printf '{"app_id":"%s"}\n' "$1" > "$work/body" || return 1
+ if ssh_http_request POST "$work/response" 15 "$API/purchases" "$work/body" \
+   -H "Authorization: Device $token" 2>/dev/null; then
+  case "$(json_field "$work/response" '@.status')" in recorded|owned) ;; *) return 1;; esac
+  # The app is wanted again, so an unsent removal is obsolete.
+  rm -f "$REMOVALS/$1"
+  grep -Fxq "$1" "$PURCHASED" 2>/dev/null || printf '%s\n' "$1" >> "$PURCHASED" || :
+  return 0
+ fi
+ case "$SSH_HTTP_STATUS" in 401) return 3;; 403) return 4;; 404) return 5;; esac
+ return 1
+}
+
+# Print the app IDs of a Hub list: $1 endpoint, $2 timeout.
+fetch_ids() {
+ read_token || return 3
+ mkdir -p "$RUNTIME" || return 1
+ work="$(mktemp -d "$RUNTIME/apps-hub.XXXXXXXX")" || return 1
+ trap 'rm -rf "$work"' EXIT
+ if ! ssh_http_request GET "$work/response" "$2" "$API/$1" '' \
+   -H "Authorization: Device $token" 2>/dev/null; then
+  case "$SSH_HTTP_STATUS" in 401|403) return 3;; esac
+  return 1
+ fi
+ # A malformed answer is a failure, not an empty list.
+ [ -n "$(json_field "$work/response" '@.apps')" ] || return 1
+ "$JSONFILTER" -i "$work/response" -e '@.apps[*].id' 2>/dev/null | head -n 100
+}
+
+# Refresh what the Apps page shows as purchased. Keep the last answer during an
+# outage, but not after this router loses its registration.
+refresh_purchased() {
+ rc=0
+ ids="$(fetch_ids purchases 8)" || rc=$?
+ case "$rc" in 0) ;; 3) rm -f "$PURCHASED"; return 3;; *) return 1;; esac
+ [ -z "$ids" ] || ids="$ids
+"
+ printf '%s' "$ids" > "$PURCHASED.tmp" && mv -f "$PURCHASED.tmp" "$PURCHASED"
+}
+
+# Remember a removal until Hub confirms it. One empty file per app.
+forget() {
+ mkdir -p "$REMOVALS" && [ ! -L "$REMOVALS" ] || return 1
+ : > "$REMOVALS/$1"
+}
+
+flush() {
+ [ -d "$REMOVALS" ] && [ ! -L "$REMOVALS" ] || return 0
+ read_token || return 0
+ mkdir -p "$RUNTIME" || return 1
+ trap 'ssh_lock_release "$LOCK"' EXIT
+ for file in "$REMOVALS"/*; do
+  [ -f "$file" ] && [ ! -L "$file" ] || continue
+  id="${file##*/}"
+  valid_id "$id" || continue
+  # Busy means a purchase or another flush is running; retry on next sync.
+  ssh_lock_acquire "$LOCK" 40 0.05 sleep 1 || return 0
+  # The app may have been reinstalled while waiting for the lock.
+  if [ -f "$file" ]; then
+   ssh_http_request DELETE /dev/null 8 "$API/device-apps/$id" '' \
+    -H "Authorization: Device $token" 2>/dev/null || return 1
+   rm -f "$file"
+  fi
+  ssh_lock_release "$LOCK"
+ done
+}
+
+case "${1:-}" in
+ purchase|forget) [ "$#" -eq 2 ] && valid_id "$2" || exit 2; "$1" "$2";;
+ # Apps installed on this router through a purchase call.
+ list) [ "$#" -eq 1 ] || exit 2; fetch_ids device-apps 15;;
+ purchased) [ "$#" -eq 1 ] || exit 2; refresh_purchased;;
+ flush) [ "$#" -eq 1 ] || exit 2; flush;;
+ *) exit 2;;
+esac

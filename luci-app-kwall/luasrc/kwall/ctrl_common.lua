@@ -54,7 +54,7 @@ local function read_tail_text(filepath, max_bytes)
 	end
 	local txt = f:read("*a") or ""
 	f:close()
-	return txt
+	return (txt:gsub("\27%[[%d;?]*[A-Za-z]", ""))
 end
 
 local NEIGHBOR_NFT_MAP = {
@@ -204,7 +204,7 @@ local function detect_runtime_fault()
 		return {
 			code = "KW-SAFE-001",
 			title = i18n.translate("Core Crashed Repeatedly · Emergency Direct Network Restored"),
-			advice = i18n.translate("KWall automatically bypassed DNS and firewall hijacking after 10 consecutive core crashes so LAN internet stays online. Check logs and click 'Restart Service' to resume proxy."),
+			advice = i18n.translate("KWall automatically bypassed DNS and firewall hijacking after 5 consecutive core crashes so LAN internet stays online. Check logs and click 'Restart Service' to resume proxy."),
 		}
 	end
 
@@ -348,7 +348,7 @@ local function clash_api_request(method, path, body_tbl, timeout_sec)
 		args[#args + 1] = "-d " .. util.shellquote(jsonStringify(body_tbl))
 	end
 	local url = "http://127.0.0.1:" .. tostring(api_port) .. path
-	if method == "PUT" or method == "DELETE" or (method == "POST" and not body_tbl) then
+	if method == "PUT" or method == "PATCH" or method == "DELETE" or (method == "POST" and not body_tbl) then
 		local code_s = luci.sys.exec(table.concat(args, " ") .. " -o /dev/null -w '%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
 		return nil, tonumber(code_s) or 0
 	end

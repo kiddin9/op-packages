@@ -945,8 +945,7 @@ local function lan_devices_list()
 		end)
 	end
 
-	local fakedns_enabled = (uci_get("@global[0]", "remote_fakedns") == "1")
-		or ((g_node ~= "" and uci_get(g_node, "protocol") == "_shunt") and (uci_get(g_node, "fakedns") == "1"))
+	local fakedns_enabled = api.is_fakedns_enabled(g_node ~= "" and uci_get(g_node) or nil)
 	local udp_mode_global = uci_get("@global[0]", "udp_proxy_mode") or "proxy"
 	local nsec_global = (g_node ~= "") and uci_get(g_node) or nil
 	local udp_core_disabled = (udp_mode_global == "disable") or (nsec_global and tostring(nsec_global.type or ""):lower() == "naiveproxy") or false
@@ -1551,6 +1550,7 @@ local function shunt_rule_detail()
 				remarks = "",
 				node = "_default",
 				auto_keyword = "",
+				fallback_nodes = {},
 				fakedns = "0",
 				invert = "0",
 				warp_exit = "0",
@@ -1580,7 +1580,7 @@ local function shunt_rule_detail()
 		tostring(r.remarks or ""),
 		tostring(r.node or "_default"),
 		tostring(r.auto_keyword or ""),
-		tostring(r.fakedns == "1" and "1" or "0"),
+		table.concat(simple_util.to_array(r.fallback_nodes), ","),
 		tostring(r.invert == "1" and "1" or "0"),
 		tostring(r.warp_exit == "1" and "1" or "0"),
 		table.concat(simple_util.to_array(r.rule_sets), ","),
@@ -1601,6 +1601,7 @@ local function shunt_rule_detail()
 			remarks = r.remarks or rid,
 			node = r.node or "_default",
 			auto_keyword = r.auto_keyword or "",
+			fallback_nodes = simple_util.to_array(r.fallback_nodes),
 			fakedns = (r.fakedns == "1") and "1" or "0",
 			invert = (r.invert == "1") and "1" or "0",
 			warp_exit = (r.warp_exit == "1") and "1" or "0",
@@ -1699,7 +1700,7 @@ local function shunt_rule_save()
 				tostring(cur_r.remarks or ""),
 				tostring(cur_r.node or "_default"),
 				tostring(cur_r.auto_keyword or ""),
-				tostring(cur_r.fakedns == "1" and "1" or "0"),
+				table.concat(simple_util.to_array(cur_r.fallback_nodes), ","),
 				tostring(cur_r.invert == "1" and "1" or "0"),
 				tostring(cur_r.warp_exit == "1" and "1" or "0"),
 				table.concat(simple_util.to_array(cur_r.rule_sets), ","),
@@ -1786,16 +1787,38 @@ local function shunt_rule_save()
 
 	local rsu_arr = split_clean_lines(type(payload.rule_set_urls) == "table" and table.concat(payload.rule_set_urls, "\n") or payload.rule_set_urls)
 
+	local saved_node = api.trim(tostring(payload.node or "_default"))
 	uci_set(rid, "enabled", (tostring(payload.enabled) == "0") and "0" or "1")
 	uci_set(rid, "remarks", remarks)
-	uci_set(rid, "node", api.trim(tostring(payload.node or "_default")))
+	uci_set(rid, "node", saved_node)
 	local akw = api.trim(tostring(payload.auto_keyword or ""))
-	if akw ~= "" and payload.node == "_auto_keyword" then
+	if akw ~= "" and saved_node == "_auto_keyword" then
 		uci_set(rid, "auto_keyword", akw)
 	else
 		uci_del(rid, "auto_keyword")
 	end
-	if tostring(payload.fakedns) == "1" then uci_set(rid, "fakedns", "1") else uci_del(rid, "fakedns") end
+	if payload.fallback_nodes ~= nil then
+		local is_special_out = (saved_node == "" or saved_node == "_default" or saved_node == "_direct" or saved_node == "_blackhole" or saved_node == "_ai_sticky" or saved_node:find("^_auto_") ~= nil)
+		if is_special_out then
+			uci_del(rid, "fallback_nodes")
+		else
+			local fb_clean, fb_seen = {}, {}
+			local raw_fbs = type(payload.fallback_nodes) == "table" and payload.fallback_nodes or split_clean_lines(payload.fallback_nodes)
+			for _, fbid in ipairs(raw_fbs) do
+				local fbt = api.trim(tostring(fbid or ""))
+				if fbt ~= "" and fbt ~= saved_node and not fbt:find("^_") and not fb_seen[fbt] and uci_get(fbt) then
+					fb_seen[fbt] = true
+					fb_clean[#fb_clean + 1] = fbt
+				end
+			end
+			if #fb_clean > 0 then
+				uci_set(rid, "fallback_nodes", fb_clean)
+			else
+				uci_del(rid, "fallback_nodes")
+			end
+		end
+	end
+	uci_del(rid, "fakedns")
 	if tostring(payload.invert) == "1" then uci_set(rid, "invert", "1") else uci_del(rid, "invert") end
 	uci_del(rid, "muted")
 	if payload.warp_exit ~= nil then
@@ -2201,7 +2224,8 @@ local function apply_single_quick_pin_item(item, simple_util, reorder_queue)
 		pin_entry = (match_mode == "full" or PROTECTED_PUBLIC_SUFFIXES[clean_v] or not clean_v:find("%.", 1, true)) and ("full:" .. clean_v) or clean_v
 	end
 
-	if is_shunt or policy:find("^rule:") then
+	simple_util.ensure_singleton_shunt()
+	if true then
 		local field = is_ip and "ip_cidrs" or "domains"
 		local target_rid, target_rmk
 		if policy:find("^rule:") then
@@ -2676,7 +2700,7 @@ local function shunt_dryrun()
 		or (req_net == "udp" and (req_port == 3478 or req_port == 5349 or req_port == 19302) and "stun")
 		or (req_net == "tcp" and req_port == 443 and "tls")
 		or (req_net == "tcp" and req_port == 80 and "http") or ""
-	local udp_drop = tostring(uci_get("@global_singbox[0]", "udp_proxy_drop_ports") or uci_get("@global_forwarding[0]", "udp_proxy_drop_ports") or "")
+	local udp_drop = tostring(uci_get("@global_singbox[0]", "udp_proxy_drop_ports") or uci_get("@global_forwarding[0]", "udp_proxy_drop_ports") or "443")
 	local quic_drop_enabled = (udp_drop:find("443", 1, true) ~= nil) or (snode.block_quic == "1")
 
 	if matched_rule == "" and not is_rh and req_net == "udp" and (req_port == 3478 or req_port == 5349)
@@ -3308,6 +3332,23 @@ local function topology_data()
 			}
 		end
 		local lid = touch_leaf((act_global ~= "" and act_global) or "_direct")
+		local u_prx_tot = (u_cnt.proxy_host or 0) + (u_cnt.proxy_ip or 0)
+		if u_prx_tot > 0 then
+			proxy_lanes[#proxy_lanes + 1] = {
+				id = "lane_user_proxy_single",
+				rule_title = i18n.translate("User Force-Proxy Lists"),
+				rule_expr = string.format("proxy_host (%d) · proxy_ip (%d)", u_cnt.proxy_host or 0, u_cnt.proxy_ip or 0),
+				group_title = (fo_enable or fo_active) and i18n.translate("Smart Optimal") or i18n.translate("Global Outbound"),
+				group_sub = (valid_nodes_map[lid] and valid_nodes_map[lid].remark) or lid,
+				badge = (fo_enable or fo_active) and i18n.translate("Smart Optimal") or i18n.translate("Manual"),
+				badge_tone = (fo_enable or fo_active) and "amber" or "blue",
+				scope = "global",
+				rule_id = "",
+				raw_target = cfg_node,
+				can_switch = true,
+				leaf_id = lid,
+			}
+		end
 		proxy_lanes[#proxy_lanes + 1] = {
 			id = "lane_global_single",
 			rule_title = i18n.translate("Global Proxy Traffic"),
@@ -3585,5 +3626,77 @@ end
 
 M.add_overlay_direct = add_overlay_direct
 M.toggle_warp_clean_exit = toggle_warp_clean_exit
+
+function M.pin_lists_data()
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	simple_util.ensure_singleton_shunt()
+	http_write_json({
+		ok = true,
+		editor = simple_util.inspect_pin_lists_editor(uci),
+	})
+end
+
+function M.pin_lists_save()
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local raw_json = http.formvalue("data") or ""
+	local payload = (raw_json ~= "") and jsonParse(raw_json) or nil
+	if type(payload) ~= "table" then
+		http_write_json({ ok = false, message = i18n.translate("Invalid request payload.") })
+		return
+	end
+	simple_util.ensure_singleton_shunt()
+	local ok, res = simple_util.apply_pin_lists_to_uci(uci, payload)
+	if not ok then
+		http_write_json({
+			ok = false,
+			message = (res and res.message) or i18n.translate("Validation failed."),
+			invalid = res and res.invalid or {},
+		})
+		return
+	end
+	local rem_changes = persist_uci_without_procd_reload()
+	if res and res.created_rids and #res.created_rids > 0 then
+		-- Sync persisted section order via sh_uci_reorder for newly created top rules
+		local anchor = 0
+		uci_foreach("simple_shunt_rule", function(r)
+			local rid = r[".name"] or ""
+			if rid:find("^spl_dev_") or rid:find("^spl_dd_") then
+				anchor = (tonumber(r[".index"]) or anchor) + 1
+			end
+		end)
+		local present_pins = {}
+		for _, prid in ipairs({ "spl_pin_block", "spl_pin_direct", "spl_pin_proxy" }) do
+			if uci_get(prid) then present_pins[#present_pins + 1] = prid end
+		end
+		for idx = #present_pins, 1, -1 do
+			pcall(api.sh_uci_reorder, c_config, present_pins[idx], anchor, true)
+		end
+		pcall(function() uci:load(c_config) end)
+	end
+	local reloaded = false
+	local reload_mode = "saved"
+	if payload.apply then
+		reload_mode = api.classify_pending_reload_mode(uci)
+		reloaded = trigger_background_service_reload()
+	end
+	local summaries = {}
+	for _, prid in ipairs({ "spl_pin_block", "spl_pin_direct", "spl_pin_proxy" }) do
+		local sec = uci_get(prid)
+		if sec then
+			summaries[prid] = simple_util.summarize_rule(sec)
+		end
+	end
+	http_write_json({
+		ok = true,
+		editor = simple_util.inspect_pin_lists_editor(uci),
+		summaries = summaries,
+		created_rids = res and res.created_rids or {},
+		deleted_rids = res and res.deleted_rids or {},
+		cross_deduped = res and res.cross_deduped or {},
+		reloaded = reloaded,
+		reload_mode = reloaded and reload_mode or "saved",
+		uci_changes_count = rem_changes,
+	})
+end
 
 return M

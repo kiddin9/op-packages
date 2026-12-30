@@ -26,6 +26,15 @@ function safeshield_error_message(response, fallback) {
 	return type(error?.message) == 'string' && length(error.message) ? error.message : fallback;
 }
 
+// The UI tells the user what to do next, so it needs the reason and not only
+// the English message. Pass through nothing but known statistics codes.
+function safeshield_error_code(response) {
+	const code = type(response?.error) == 'object' ? response.error?.code : null;
+
+	return type(code) == 'string' && match(code, /^statistics_[a-z_]{1,48}$/) ?
+		'SAFESHIELD_' + uc(code) : 'SAFESHIELD_MUTATION_REJECTED';
+}
+
 function safeshield_call(request, method, args, callback) {
 	const rpc = defer_call('safeshield', method, args ?? {}, function(code, response) {
 		if (code != 0 || type(response) != 'object') {
@@ -39,7 +48,7 @@ function safeshield_call(request, method, args, callback) {
 		if (response?.ok == false) {
 			reply_failure(
 				request,
-				'SAFESHIELD_MUTATION_REJECTED',
+				safeshield_error_code(response),
 				safeshield_error_message(response, 'SafeShield가 설정 변경 요청을 거부했습니다.')
 			);
 			return;

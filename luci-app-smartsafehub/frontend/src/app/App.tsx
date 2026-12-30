@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { fetchActivityHistory, fetchAppsCatalog, fetchAppsStatus, fetchAppsMetrics, refreshAppsCatalog, refreshAppsStatus, refreshAppsMetrics, installVerifiedApp, repairVerifiedApp, updateVerifiedApp, removeVerifiedApp, fetchGuestWifiQr, fetchRecommendedRulesStatus, refreshRecommendedRulesStatus,
-  revokeRecommendedRule, fetchWifiQr, initializeSystemTimezone } from '../api/smartsafehub';
+  revokeRecommendedRule, fetchLanSettings, fetchWifiQr, initializeSystemTimezone } from '../api/smartsafehub';
 
 import { fetchSafeShieldStatistics, setSafeShieldStatisticsPrivacy } from '../api/safeshield';
 import { AppShell } from '../components/AppShell';
@@ -25,6 +25,7 @@ import { useLan } from '../hooks/useLan';
 import { useWan } from '../hooks/useWan';
 import { useSafeShieldActions } from '../hooks/useSafeShieldActions';
 import { useSafeShieldRules } from '../hooks/useSafeShieldRules';
+import { useAppsUpdateCount } from '../hooks/useAppsUpdateCount';
 import { useSafeShieldStatistics } from '../hooks/useSafeShieldStatistics';
 import { useSafeShieldStatus } from '../hooks/useSafeShieldStatus';
 import { useSoftwareUpdates } from '../hooks/useSoftwareUpdates';
@@ -115,6 +116,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     pollInterval: (data) => jarbisNeedsUpgrade ? null : !data?.ready || data?.refreshing ? 2_000 : data?.job.phase === 'running' || data?.job.phase === 'starting' || data?.restore?.phase === 'running' || data?.restore?.phase === 'starting' ? 3000 : 12000,
     staleTimeMs: 3000,
   });
+  const appsUpdateCount = useAppsUpdateCount(route === 'apps', apps.data, appsStatus.data);
   // Optional metrics never participate in the status/error guard for buttons.
   const appsMetrics = useAsyncResource<AppsMetrics>({
     active: route === 'apps',
@@ -242,6 +244,8 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     const key = `${appsJobId ?? ''}:${appsJobPhase}:${appsRestorePhase ?? ''}`;
     if (key === previousAppsRefreshKey.current) return;
     previousAppsRefreshKey.current = key;
+    // The router notes a new purchase locally; read it without a Hub request.
+    void apps.refresh();
     void Promise.allSettled([refreshAppsStatus(), refreshAppsMetrics()]).then(() => {
       void appsStatus.refresh();
       void appsMetrics.refresh();
@@ -282,6 +286,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     <div ref={privacyEditorRef} tabIndex={-1} class="scroll-mt-4 focus:outline-none">
       <StatisticsPrivacyCard
         data={privacyData}
+        accountRegistered={dashboardAccountRegistered}
         refresh={safeshieldStatistics.refresh}
         disabled={safeshieldActions.action !== null || safeshieldStatistics.error !== null}
         onSaved={saved => {
@@ -331,6 +336,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     case 'apps':
       content = (
         <AppsPage
+          loadLan={fetchLanSettings}
           data={apps.data?.ready === false ? null : apps.data}
           error={apps.error ?? (apps.data?.refreshFailed && !apps.data?.ready ? '앱 목록 갱신에 실패했습니다. 서버 연결을 확인해 주세요.' : null)}
           loading={apps.loading || (!!apps.data && !apps.data.ready && !apps.data.refreshFailed)}
@@ -341,6 +347,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
           metrics={appsMetrics.data}
           statusError={appsStatus.error ?? (appsStatus.data?.ready === false ? '설치 상태를 확인하고 있습니다.' : null)}
           onRefreshStatus={() => void appsStatus.refresh()}
+          accountRequired={dashboardAccountRegistered === false || deviceRecoveryRequired}
           onInstall={async (id) => {
             await installVerifiedApp(id);
             await appsStatus.refresh();
@@ -756,6 +763,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
       }
       route={route}
       updateCount={updateCount}
+      appsUpdateCount={appsUpdateCount}
     >
       {!embeddedPrivacy && (privacyEditor || privacySummary)}
       {content}

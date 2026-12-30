@@ -275,12 +275,18 @@ sshstorage_kmsg="$TMP/kmsg"
 sshrec_mount_safe() { [ "${unsafe:-0}" = 0 ]; }
 sshstorage_expand() { echo "expand q=$sshstorage_q"; }
 sshrec_q_gate() { [ "$rom" = q ]; }
+sshrec_q_model() { echo "$model"; }
 sshrec_restore_gate() { [ "$rom" = sm ]; }
 jsonfilter() { case "$4" in @.channel) echo stable ;; @.device_code) echo "$code" ;; esac; }
-rom=q; code=iptime-ax3000q
+rom=q; code=iptime-ax3000q; model=iptime,ax3000q
 [ -z "$(sshstorage_preinit)" ] || fail no_marker
 echo storage-firstboot-v1 > "$TMP/marker"
 [ "$(sshstorage_preinit)" = 'expand q=1' ] || fail q_preinit
+model=iptime,ax3000se
+[ "$(sshstorage_preinit)" = 'SmartSafeHub firstboot storage: SKIP_RECORD' ] || fail se_wrong_record
+code=iptime-ax3000se
+[ "$(sshstorage_preinit)" = 'expand q=1' ] || fail se_preinit
+code=iptime-ax3000q; model=iptime,ax3000q
 [ -z "$(FAILSAFE=true; sshstorage_preinit)" ] || fail q_failsafe
 skipped() { [ "$(sshstorage_preinit)" = "SmartSafeHub firstboot storage: $1" ]; }
 (unsafe=1; skipped SKIP_MOUNTED) || fail q_mounted

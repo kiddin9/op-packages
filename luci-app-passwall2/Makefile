@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-passwall2
 PKG_VERSION:=26.12.1
-PKG_RELEASE:=227
+PKG_RELEASE:=228
 PKG_PO_VERSION:=$(PKG_VERSION)
 
 PKG_CONFIG_DEPENDS:= \
@@ -26,7 +26,7 @@ LUCI_PKGARCH:=all
 LUCI_DEPENDS:=+coreutils +coreutils-base64 +coreutils-nohup +coreutils-timeout +curl \
 	+ip-full +libuci-lua +lua +luci-compat +luci-lib-jsonc +lyaml +resolveip +tcping \
 	+geoview +v2ray-geoip +v2ray-geosite \
-	+unzip +ucode +ucode-mod-fs \
+	+unzip +dkjson \
 	+PACKAGE_$(PKG_NAME)_Basic_Core_Xray:xray-core \
 	+PACKAGE_$(PKG_NAME)_Basic_Core_SingBox:sing-box \
 	+PACKAGE_$(PKG_NAME)_Basic_Core_All:xray-core \

@@ -180,3 +180,8 @@ dialog{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);border:1p
   .browse-tabs button[aria-pressed=true]{border-bottom-color:Highlight}
   #apply-filter{border-color:ButtonText}
 }
+
+.share-choice{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;cursor:pointer}
+.share-choice input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+#share-code{width:220px;image-rendering:pixelated}
+.qr[hidden]{display:none}

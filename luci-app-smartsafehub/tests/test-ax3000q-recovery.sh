@@ -1,7 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Run the AX3000Q parts of the shared recovery files in a mock file tree.
+# AX3000SE uses the same parts, so every check runs once for each board.
 set -eu
+BOARD="${1:-iptime,ax3000q}"
 ROOT="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP:?}"' EXIT
@@ -86,7 +88,7 @@ device() {
     # "./rom" + "./usr/..." is one path below; let it reach the ROM fixture.
     ln -s rom rom.
     VOLUME="sys/class/ubi/ubi0_$1"
-    board iptime,ax3000q
+    board "$BOARD"
     for name in "$LIB" "$CONTROL" "$HOOK" usr/sbin/dropbear usr/bin/dropbearkey; do
         put "$name" "current ${name##*/}"
         put "rom/$name" "current ${name##*/}"
@@ -240,7 +242,7 @@ denied() {
 for state in expanded compact; do
     "$state"
     key_request
-    grep -Fq "{\"schema\":1,\"model\":\"iptime-ax3000q\",\"publicKey\":\"$KEY\"}" cgi || fail "public key: $state"
+    grep -Fq "{\"schema\":1,\"model\":\"iptime-${BOARD#iptime,}\",\"publicKey\":\"$KEY\"}" cgi || fail "public key: $state"
 done
 put etc/shadow 'root::1::::::'
 denied 'no administrator password'
@@ -255,12 +257,17 @@ unset FAIL_LAN1
 
 # Every model installs these files. Another board, a missing or changed marker,
 # or a ROM that differs from the package must not react.
-other_board() { board iptime,ax3000se; }
+other_board() { board iptime,a3004t; }
+# The board name and the device tree must name the same model.
+mixed_board() {
+    put tmp/sysinfo/board_name iptime,ax3000q
+    [ "$BOARD" != iptime,ax3000q ] || put tmp/sysinfo/board_name iptime,ax3000se
+}
 sm_board() { board iptime,ax3000sm; }
 no_marker() { rm "$MARKER" "rom/$MARKER"; }
 bad_marker() { put "$MARKER" other; put "rom/$MARKER" other; }
 old_rom() { put "rom/$CONTROL" older; }
-for condition in other_board sm_board no_marker bad_marker old_rom; do
+for condition in other_board mixed_board sm_board no_marker bad_marker old_rom; do
     expanded
     "$condition"
     refused ROM_UNSUPPORTED arm
@@ -288,13 +295,23 @@ R2_HOOK=3f9db948195bcba5cfd320c9ea45f836958d677162c059190a0ffc268db05eb0
 R1_LIB=eb2f77e4ba0f77fef66b6ab52840ed491295867fd1a358135b16552d4be3e0ab
 R1_CONTROL=989af1a1596da62291454b24d93c85ab724ea09f612941a324a4ce4e86f8b9fe
 R1_HOOK=0c23ed847193a6c6912f5c300f132cc7956e8c064091e5477b5f1dbf52158a52
-expanded
-rom_set "$R2_LIB" "$R2_CONTROL" "$R2_HOOK"
-[ "$(arm)" = "RECOVERY_FAILSAFE_ARMED session=$TOKEN" ] || fail "released ROM: $(cat error)"
-scheduled arm
-expanded
-rom_set "$R2_LIB" "$R2_CONTROL" "$R1_HOOK"
-refused ROM_UNSUPPORTED arm
+R3_LIB=b2e4a0349e42336f945174e76c9d0225d2f3c45199ec604d36c72a768dbaa192
+R3_HOOK=cc3a8db6a28ed198806a9ec361096dbbbb9c856564a35e590eb4af0b51f770d1
+released() {
+    expanded
+    rom_set "$1" "$2" "$3"
+    # No AX3000SE ROM with the marker was released with these files.
+    if [ "$BOARD" = iptime,ax3000se ]; then refused ROM_UNSUPPORTED arm; return; fi
+    [ "$(arm)" = "RECOVERY_FAILSAFE_ARMED session=$TOKEN" ] || fail "released ROM: $(cat error)"
+    scheduled arm
+}
+released "$R2_LIB" "$R2_CONTROL" "$R2_HOOK"
+released "$R3_LIB" "$R2_CONTROL" "$R3_HOOK"
+for mixed in "$R2_LIB $R1_HOOK" "$R2_LIB $R3_HOOK" "$R3_LIB $R2_HOOK"; do
+    expanded
+    rom_set "${mixed% *}" "$R2_CONTROL" "${mixed#* }"
+    refused ROM_UNSUPPORTED arm
+done
 expanded
 rom_set "$R1_LIB" "$R1_CONTROL" "$R1_HOOK"
 refused ROM_UNSUPPORTED arm
@@ -310,7 +327,10 @@ sm_rom "$R1_LIB" "$R1_CONTROL" "$R1_HOOK"
 gate || fail 'AX3000SM ROM before AX3000Q support refused'
 sm_rom "$R2_LIB" "$R2_CONTROL" "$R2_HOOK"
 gate || fail 'AX3000SM ROM 1.1.0-r1 refused'
+sm_rom "$R3_LIB" "$R2_CONTROL" "$R3_HOOK"
+gate || fail 'AX3000SM ROM 1.1.1-r2 refused'
 sm_rom "$R1_LIB" "$R2_CONTROL" "$R2_HOOK"
 if gate; then fail 'mixed AX3000SM ROM accepted'; fi
 
-printf 'PASS: AX3000Q commands in the shared recovery files are marker-gated, one-time and board-specific\n'
+printf 'PASS: %s commands in the shared recovery files are marker-gated, one-time and board-specific\n' "$BOARD"
+[ "$BOARD" != iptime,ax3000q ] || sh "$ROOT/tests/${0##*/}" iptime,ax3000se

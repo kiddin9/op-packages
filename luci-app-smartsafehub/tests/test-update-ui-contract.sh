@@ -16,6 +16,8 @@ UPDATES_HOOK="$ROOT_DIR/frontend/src/hooks/useSoftwareUpdates.ts"
 ASYNC_RESOURCE="$ROOT_DIR/frontend/src/hooks/useAsyncResource.ts"
 APP_CSS="$ROOT_DIR/frontend/src/styles/app.css"
 TIME_SELECT="$ROOT_DIR/frontend/src/components/TimeSelect.tsx"
+APPS_COUNT_HOOK="$ROOT_DIR/frontend/src/hooks/useAppsUpdateCount.ts"
+APP_SHELL="$ROOT_DIR/frontend/src/components/AppShell.tsx"
 RUNTIME_APP_JS="$ROOT_DIR/root/www/luci-static/smartsafehub/app.js"
 RUNTIME_APP_CSS="$ROOT_DIR/root/www/luci-static/smartsafehub/app.css"
 UPDATE_FRESHNESS="$ROOT_DIR/frontend/src/utils/softwareUpdates.ts"
@@ -27,7 +29,7 @@ fail() {
 	exit 1
 }
 
-for file in "$UPDATES_CARD" "$FIRMWARE_CARD" "$FIRMWARE_HOOK" "$FIRMWARE_UPLOAD" "$FIRMWARE_TYPES" "$FIRMWARE_RPC" "$UPDATE_PAGE" "$SETTINGS_PAGE" "$UPDATES_HOOK" "$ASYNC_RESOURCE" "$APP_CSS" "$TIME_SELECT" "$RUNTIME_APP_JS" "$RUNTIME_APP_CSS" "$UPDATE_FRESHNESS" "$APP" "$NAVIGATION"; do
+for file in "$UPDATES_CARD" "$FIRMWARE_CARD" "$FIRMWARE_HOOK" "$FIRMWARE_UPLOAD" "$FIRMWARE_TYPES" "$FIRMWARE_RPC" "$UPDATE_PAGE" "$SETTINGS_PAGE" "$UPDATES_HOOK" "$ASYNC_RESOURCE" "$APP_CSS" "$TIME_SELECT" "$RUNTIME_APP_JS" "$RUNTIME_APP_CSS" "$UPDATE_FRESHNESS" "$APP" "$NAVIGATION" "$APPS_COUNT_HOOK" "$APP_SHELL"; do
 	[ -f "$file" ] || fail "missing required file: ${file#$ROOT_DIR/}"
 done
 
@@ -49,6 +51,24 @@ grep -Fq "{routeName === 'system' && updateCount > 0 ? (" "$NAVIGATION" || \
 	fail 'update navigation item must render a badge whenever the combined update count is non-zero'
 grep -Fq 'aria-label={`${updateCount}개의 업데이트 유형`}' "$NAVIGATION" || \
 	fail 'collapsed update notification must describe the combined update-category count accurately'
+# Installed apps with an update are counted on the Apps item, not on Updates.
+grep -Fq "useAppsUpdateCount(route === 'apps', apps.data, appsStatus.data)" "$APP" || \
+	fail 'App must keep the Apps update count available on every route'
+grep -Fq 'appsUpdateCount={appsUpdateCount}' "$APP" || \
+	fail 'App must pass the Apps update count to the shell'
+grep -Fq 'appsUpdateCount={appsUpdateCount}' "$APP_SHELL" || \
+	fail 'AppShell must forward the Apps update count to the navigation'
+[ "$(grep -Fc 'appsUpdateCount={appsUpdateCount} />' "$NAVIGATION")" -eq 2 ] || \
+	fail 'mobile and desktop menus must both receive the Apps update count'
+grep -Fq "{routeName === 'apps' && appsUpdateCount > 0 ? (" "$NAVIGATION" || \
+	fail 'Apps navigation item must render a badge only when an app update exists'
+grep -Fq '`${item.label} (업데이트 ${appsUpdateCount}개)`' "$NAVIGATION" || \
+	fail 'Apps update count must be announced to screen readers'
+grep -Fq 'const CHECK_INTERVAL_MS = 30 * 60_000;' "$APPS_COUNT_HOOK" || \
+	fail 'background Apps checks must stay infrequent on low-end routers'
+if grep -Eq 'refreshApps(Catalog|Status)|(install|update|repair|remove)VerifiedApp' "$APPS_COUNT_HOOK"; then
+	fail 'the Apps update badge must stay read-only and respect the router cache'
+fi
 grep -Fq 'class="ssh-update-nav-badge"' "$NAVIGATION" || \
 	fail 'update navigation count must use the dedicated high-contrast badge style'
 grep -Fq 'data-collapsed="true"' "$NAVIGATION" || \

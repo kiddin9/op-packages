@@ -23,6 +23,7 @@ ARCH_FILE="${SMARTSAFEHUB_APPS_ARCH_FILE:-/etc/apk/arch}"
 SHA256="${SMARTSAFEHUB_APPS_SHA256_BIN:-sha256sum}"
 DAEMON="${SMARTSAFEHUB_APPS_DAEMON_BIN:-start-stop-daemon}"
 METRICS="${SMARTSAFEHUB_APPS_METRICS_BIN:-/usr/libexec/smartsafehub-apps-metrics}"
+HUB="${SMARTSAFEHUB_APPS_HUB_BIN:-/usr/libexec/smartsafehub-apps-hub}"
 LUCI_INDEX_CACHE="${SMARTSAFEHUB_APPS_LUCI_INDEX_CACHE:-/tmp/luci-indexcache}"
 LOCK="$RUNTIME/apps-operation.lock"
 STATE="$RUNTIME/apps-operation.state"
@@ -932,13 +933,31 @@ prepare_signed_index() {
  error_detail=''
 }
 
+# Hub must confirm the purchase, free apps included, before a user installs.
+# Without a definite answer Hub may still have listed the app for restore, so
+# worker() withdraws it unless Apps ends up owning something.
+record_purchase() {
+ hub_rc=0
+ "$HUB" purchase "$app" >/dev/null 2>&1 || hub_rc=$?
+ case "$hub_rc" in
+  0) purchased=1;;
+  3) return 61;;
+  4) return 62;;
+  5) return 22;;
+  *) purchased=1; return 63;;
+ esac
+}
+
 # All packages come from one SmartSafeHub-signed immutable release.
+# source: user (new install), repair (user reinstalls an app Apps recorded) or
+# restore (automatic, for an app on this router's Hub list).
 install_app() {
  preflight_install || return $?
  manifest="$(owned_manifest "$app")"
  # A manual repair must never create a new installation without a preserved
  # Apps-owned receipt; the old receipt only authorizes *missing* APKs.
- if [ "$source" = restore ]; then
+ # An automatic restore may start without one: a reset router has none left.
+ if [ "$source" = repair ]; then
   [ -f "$manifest" ] && [ ! -L "$manifest" ] && [ -s "$manifest" ] || return 28
  fi
  # Old sysupgrade ownership proves which package *names* Apps managed,
@@ -962,7 +981,7 @@ install_app() {
    [ -n "$reviewed_pin" ] || return 28
    pin="$(printf '%s\t%s\t%s' "$name" "$version" "$hash")"
    if [ "$pin" != "$reviewed_pin" ]; then
-    [ "$source" = restore ] || return 28
+    [ "$source" != user ] || return 28
     # An old installed version must never be silently upgraded or adopted.
     installed "$name" && return 28
     owned_repin=1
@@ -995,6 +1014,8 @@ install_app() {
   fi
  done < "$pins"
  [ "$need_install" -eq 1 ] || return 28
+ # Restored apps are already on the Hub list.
+ [ "$source" = restore ] || record_purchase || return $?
  fetch_approved_archives || return $?
  # Only missing packages enter the single signed repository transaction.
  set --; base_names=''
@@ -1160,7 +1181,7 @@ worker() {
  # The browser uses it to distinguish a new failure from a dismissed one.
  operation_id="$(awk -F '\t' '$1 == "operation_id" { print $2; exit }' "$STATE" 2>/dev/null || :)"
  source="$(awk -F '\t' '$1 == "source" { print $2; exit }' "$STATE" 2>/dev/null || :)"
- case "$source" in user|restore) ;; *) source=user ;; esac
+ case "$source" in user|repair|restore) ;; *) source=user ;; esac
  trap 'rm -rf "$stage"; rmdir "$LOCK" 2>/dev/null || true' EXIT HUP INT TERM
  stage="$(mktemp -d "$RUNTIME/apps-work.XXXXXXXX")" || exit 1
  pins="$stage/pins"
@@ -1168,12 +1189,20 @@ worker() {
  # Never expose error text from a previous install as the current result.
  rm -f "$RUNTIME/apps-last-error.log"
  write_state running "$action" "$app" NONE "$operation_id" "$source"
- rc=0
+ rc=0; purchased=0; forget=0
  case "$action" in
   install) install_app || rc=$?;;
   update) update_app || rc=$?;;
   remove) remove_app || rc=$?;;
  esac
+ # Keep the Hub restore list in step: drop an app the user removed, or one
+ # whose installation left nothing owned. Never affects the operation result.
+ if [ "$action" = remove ]; then
+  [ "$rc" -ne 0 ] || forget=1
+ elif [ "$rc" -ne 0 ] && [ "$purchased" -eq 1 ] && [ ! -e "$(owned_manifest "$app")" ]; then
+  forget=1
+ fi
+ [ "$forget" -eq 0 ] || "$HUB" forget "$app" >/dev/null 2>&1 || :
  # Refresh local APK status after success or a partial failure, before
  # publishing the terminal operation state. A scan error must not change
  # the result of the package transaction.
@@ -1202,11 +1231,15 @@ worker() {
   done
   write_state failed "$action" "$app" "E$rc" "$operation_id" "$source" "$error_detail"
  fi
+ # Send now in the background; device sync retries what stays queued.
+ if [ "$forget" -eq 1 ]; then
+  "$HUB" flush </dev/null >/dev/null 2>&1 &
+ fi
 }
 
 start() {
  action="$1"; app="$2"; source="${3:-user}"
- case "$source" in user|restore) ;; *) exit 2;; esac
+ case "$source" in user|repair|restore) ;; *) exit 2;; esac
  [ "$action" = install ] || [ "$source" = user ] || exit 2
  case "$action" in install|update|remove) ;; *) exit 2;; esac
  valid_id "$app" || exit 2

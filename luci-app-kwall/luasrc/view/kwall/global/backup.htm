@@ -1,7 +1,6 @@
 <%
 local map = self.map
 local api = map.api
-local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 -%>
 
 <style>
@@ -159,24 +158,6 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 			</div>
 		</div>
 
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Main Menu Entry%></label>
-			<div class="cbi-value-field">
-				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-					<% if is_hidden then -%>
-						<span class="pw-pill pw-pill-amber"><span class="pw-pill-dot"></span><%:Hidden from Navigation%></span>
-						<input class="btn cbi-button cbi-button-apply" type="button" onclick="if(window.pwFlushLuciMenuCache)window.pwFlushLuciMenuCache(); window.location.href = pw_show_url;" value="<%:Restore to Main Menu%>" />
-					<%- else -%>
-						<span class="pw-pill pw-pill-green"><span class="pw-pill-dot"></span><%:Visible in Main Menu%></span>
-						<input class="btn cbi-button cbi-button-reset" type="button" onclick="pw_hide_menu()" value="<%:Hide from Main Menu%>" />
-					<%- end %>
-				</div>
-				<div class="cbi-value-description" style="margin-top:6px;">
-					<%:Direct recovery URL (bookmark before hiding):%>
-					<a id="_pw_show_url" href="#" style="font-family:monospace;text-decoration:underline;"></a>
-				</div>
-			</div>
-		</div>
 	</div>
 </div>
 
@@ -782,23 +763,10 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		}
 	}
 
-	var pw_show_url = '<%=api.url("show")%>';
 	document.addEventListener("DOMContentLoaded", function() {
 		pwEnsureUploadModalInBody();
-		var uEl = document.getElementById("_pw_show_url");
-		if (uEl) {
-			uEl.href = pw_show_url;
-			uEl.textContent = window.location.origin + pw_show_url;
-		}
 		pwLoadSnapshots();
 	});
-
-	function pw_hide_menu() {
-		if (confirm("<%:Hide KWall from the LuCI navigation menu? Bookmark the recovery URL first!%>")) {
-			if (window.pwFlushLuciMenuCache) window.pwFlushLuciMenuCache();
-			window.location.href = '<%=api.url("hide")%>';
-		}
-	}
 
 	//]]>
 </script>

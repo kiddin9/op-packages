@@ -22,7 +22,7 @@ done
 if grep -Eq 'ssh_http_request GET .*\.part|ssh_http_request GET .*\.apk' "$ROOT/root/usr/libexec/smartsafehub-firmware" "$ROOT/root/usr/libexec/smartsafehub-apps-manager"; then
  fail 'large file sent through curl deadline'
 fi
-for file in device activity-sync apps updater apps-metrics firmware health; do
+for file in device activity-sync apps updater apps-metrics apps-hub firmware health; do
  path="$ROOT/root/usr/libexec/smartsafehub-$file"
  grep -Fq 'ssh_http_request ' "$path" || fail "missing shared secure request: $file"
 done

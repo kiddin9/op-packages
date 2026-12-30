@@ -334,6 +334,17 @@ chmod +x "$TMP/bin/metrics-hook"
 export APPS_TEST_METRICS_LOG="$TMP/install-events"
 export SMARTSAFEHUB_APPS_METRICS_BIN="$TMP/bin/metrics-hook"
 : > "$APPS_TEST_METRICS_LOG"
+# Hub answers every purchase unless a test selects another exit code.
+cat > "$TMP/bin/hub" <<'HUB'
+#!/bin/sh
+[ "$1" != flush ] || exit 0
+printf '%s\n' "$*" >> "$APPS_TEST_HUB_LOG"
+[ "$1" != purchase ] || exit "${APPS_TEST_HUB_RC:-0}"
+HUB
+chmod +x "$TMP/bin/hub"
+export APPS_TEST_HUB_LOG="$TMP/hub-calls"
+export SMARTSAFEHUB_APPS_HUB_BIN="$TMP/bin/hub"
+: > "$APPS_TEST_HUB_LOG"
 export SMARTSAFEHUB_APPS_MANAGER_BIN="$MANAGER"
 export SMARTSAFEHUB_APPS_HELPER_BIN="$TMP/bin/fetch-catalog"
 export SMARTSAFEHUB_APPS_RUNTIME_DIR="$TMP/runtime"
@@ -385,8 +396,24 @@ rm -f "$TMP/bin/awk"
 grep -Fqx "$(printf 'code\tE26')" "$TMP/runtime/apps-operation.state" || fail 'failed memory read was accepted'
 [ ! -s "$APPS_TEST_INSTALLED" ] || fail 'memory read failure installed APKs'
 [ ! -e "$TMP/owned/network-usage-monitor" ] || fail 'memory read failure created ownership'
+[ ! -s "$APPS_TEST_HUB_LOG" ] || fail 'an installation that cannot start was recorded as a purchase'
+# Free or paid, nothing is downloaded or installed without a Hub confirmation.
+# Only an unclear answer (E63) may have reached Hub and must be withdrawn.
+for case in 3:E61 4:E62 5:E22 1:E63; do
+ : > "$APPS_TEST_HUB_LOG"; : > "$APPS_TEST_URL_LOG"
+ APPS_TEST_OPERATION_START_LOG="$TMP/refused-ids" APPS_TEST_HUB_RC="${case%%:*}" "$MANAGER" start install network-usage-monitor || fail 'refused purchase did not queue'
+ grep -Fqx "$(printf 'code\t%s' "${case#*:}")" "$TMP/runtime/apps-operation.state" || fail "purchase result ${case} not reported"
+ ! grep -Fq '.apk' "$APPS_TEST_URL_LOG" || fail 'APK downloaded before the purchase was confirmed'
+ [ ! -s "$APPS_TEST_INSTALLED" ] && [ ! -e "$TMP/owned/network-usage-monitor" ] || fail 'refused purchase installed the app'
+ printf 'purchase network-usage-monitor\n' > "$TMP/hub-expected"
+ [ "$case" != 1:E63 ] || printf 'forget network-usage-monitor\n' >> "$TMP/hub-expected"
+ cmp -s "$TMP/hub-expected" "$APPS_TEST_HUB_LOG" || fail "wrong Hub calls after ${case}"
+done
+[ ! -s "$APPS_TEST_METRICS_LOG" ] || fail 'refused purchase was reported as installed'
+: > "$APPS_TEST_HUB_LOG"
 "$MANAGER" start install network-usage-monitor || fail 'install did not queue'
 grep -Fqx "$(printf 'phase\tsuccess')" "$TMP/runtime/apps-operation.state" || fail 'three APK installation failed'
+[ "$(cat "$APPS_TEST_HUB_LOG")" = 'purchase network-usage-monitor' ] || fail 'installation did not make exactly one purchase call'
 second_operation_id="$(awk -F '\t' '$1 == "operation_id" { print $2; exit }' "$TMP/runtime/apps-operation.state")"
 [ -n "$second_operation_id" ] && [ "$first_operation_id" != "$second_operation_id" ] || fail 'new operation reused old identity'
 [ "$(sed -n '3p' "$APPS_TEST_OPERATION_START_LOG")" = "$second_operation_id" ] || fail 'operation identity changed during success'
@@ -494,6 +521,7 @@ rm -f "$APPS_TEST_INDEX_READY"
 grep -Fqx "$(printf 'code\tE34')" "$TMP/runtime/apps-operation.state" || fail 'failed repository update was accepted'
 grep -Fq 'repository index update rejected' "$TMP/runtime/apps-last-error.log" || fail 'repository update error was not preserved'
 [ ! -s "$APPS_TEST_INSTALLED" ] || fail 'failed repository update installed packages'
+[ "$(tail -n 2 "$APPS_TEST_HUB_LOG")" = "$(printf 'purchase network-usage-monitor\nforget network-usage-monitor')" ] || fail 'failed install stayed on the Hub restore list'
 unset APPS_TEST_REPO_UPDATE_FAIL
 cp "$TMP/catalog-good.json" "$TMP/catalog.json"
 printf 'tampered APK\n' > "$TMP/repo/luci-lib-chartjs-26.288.56989~75a306d.apk"
@@ -551,6 +579,7 @@ p=sys.argv[1]; data=json.load(open(p)); data['apps'][0]['packages'].pop(); open(
 PY_RETRO_GOOD
 "$MANAGER" start remove retro-arcade || fail 'Retro Arcade removal did not queue'
 [ ! -s "$APPS_TEST_INSTALLED" ] || fail 'Retro Arcade was not uninstalled'
+[ "$(tail -n 1 "$APPS_TEST_HUB_LOG")" = 'forget retro-arcade' ] || fail 'removal was not queued for Hub'
 printf 'PASS: Retro Arcade single APK, static entry point readiness and safe removal\n'
 
 # Restore the mock file deliberately corrupted by the earlier hash test.
@@ -598,12 +627,32 @@ printf 'PASS: multi-app lookup, E22 regression and manual package protection\n'
 
 # Firmware sysupgrade drops optional APKs but keeps Apps ownership. A newer
 # firmware may approve a different APK version/hash for the same owned name.
-# Only the privileged restore path may reconcile missing owned packages.
+# Only the repair and restore paths may reconcile missing owned packages.
 : > "$APPS_TEST_INSTALLED"
 : > "$APPS_TEST_VERSION_DB"
 rm -f "$TMP/owned/retro-arcade" "$TMP/owned/network-usage-monitor"
-"$MANAGER" start install retro-arcade restore || fail 'repair without ownership did not queue'
-grep -Fqx "$(printf 'code\tE28')" "$TMP/runtime/apps-operation.state" || fail 'restore without ownership was not blocked'
+"$MANAGER" start install retro-arcade repair || fail 'repair without ownership did not queue'
+grep -Fqx "$(printf 'code\tE28')" "$TMP/runtime/apps-operation.state" || fail 'repair without ownership was not blocked'
+# A reset router has no ownership left. The automatic restore installs the app
+# from the Hub list as new, without another purchase or install receipt, but
+# still never adopts a package that is already present.
+: > "$APPS_TEST_HUB_LOG"
+RESTORE_RECEIPTS="$(wc -l < "$APPS_TEST_METRICS_LOG" | tr -d ' ')"
+printf 'smartsafehub-app-retro-arcade\n' > "$APPS_TEST_INSTALLED"
+"$MANAGER" start install retro-arcade restore || fail 'restore over a manual package did not queue'
+grep -Fqx "$(printf 'code\tE29')" "$TMP/runtime/apps-operation.state" || fail 'restore adopted a manually installed package'
+[ ! -e "$TMP/owned/retro-arcade" ] || fail 'restore recorded ownership of a manual package'
+: > "$APPS_TEST_INSTALLED"
+APPS_TEST_MISSING_DEP=1 "$MANAGER" start install retro-arcade restore || fail 'failing fresh restore did not queue'
+grep -Fqx "$(printf 'code\tE34')" "$TMP/runtime/apps-operation.state" || fail 'fresh restore bypassed solver guard'
+[ ! -s "$APPS_TEST_HUB_LOG" ] || fail 'failed automatic restore removed the app from the Hub list'
+"$MANAGER" start install retro-arcade restore || fail 'fresh restore did not queue'
+grep -Fqx "$(printf 'phase\tsuccess')" "$TMP/runtime/apps-operation.state" || fail 'app on the Hub list was not restored on a reset router'
+grep -Fqx "$(printf 'smartsafehub-app-retro-arcade\t1.0.0-r1\t%s' "$RETROSHA")" "$TMP/owned/retro-arcade" || fail 'fresh restore did not record ownership'
+[ ! -s "$APPS_TEST_HUB_LOG" ] || fail 'automatic restore made a purchase call'
+[ "$(wc -l < "$APPS_TEST_METRICS_LOG" | tr -d ' ')" -eq "$RESTORE_RECEIPTS" ] || fail 'fresh restore counted as user install'
+: > "$APPS_TEST_INSTALLED"; : > "$APPS_TEST_VERSION_DB"
+rm -f "$TMP/owned/retro-arcade"
 printf 'new signed Retro payload\n' > "$TMP/repo/smartsafehub-app-retro-arcade-1.1.0-r1.apk"
 RESTORE_NEW_SHA="$(sha256sum "$TMP/repo/smartsafehub-app-retro-arcade-1.1.0-r1.apk" | cut -d ' ' -f 1)"
 cat > "$TMP/catalog.json" <<EOF_RESTORE_NEW
@@ -647,6 +696,18 @@ printf '%s' "$RESTORE_OLD_MANIFEST" > "$TMP/owned/retro-arcade"
 "$MANAGER" start install retro-arcade restore || fail 'truncated ownership check did not queue'
 grep -Fqx "$(printf 'code\tE28')" "$TMP/runtime/apps-operation.state" || fail 'truncated ownership authorized restore'
 printf '%s\n' "$RESTORE_OLD_MANIFEST" > "$TMP/owned/retro-arcade"
+# A user reinstalling an app from before this release needs a purchase too,
+# even when the approved version changed. A refusal keeps the old record.
+: > "$APPS_TEST_HUB_LOG"
+APPS_TEST_HUB_RC=1 "$MANAGER" start install retro-arcade repair || fail 'offline repair did not queue'
+grep -Fqx "$(printf 'code\tE63')" "$TMP/runtime/apps-operation.state" || fail 'repair ignored the purchase result'
+[ "$(cat "$TMP/owned/retro-arcade")" = "$RESTORE_OLD_MANIFEST" ] || fail 'refused repair changed ownership'
+"$MANAGER" start install retro-arcade repair || fail 'repair did not queue'
+grep -Fqx "$(printf 'phase\tsuccess')" "$TMP/runtime/apps-operation.state" || fail 'older app could not be reinstalled'
+[ "$(cat "$APPS_TEST_HUB_LOG")" = "$(printf 'purchase retro-arcade\npurchase retro-arcade')" ] || fail 'repair must purchase and keep an owned app listed'
+grep -Fqx "$(printf 'smartsafehub-app-retro-arcade\t1.1.0-r1\t%s' "$RESTORE_NEW_SHA")" "$TMP/owned/retro-arcade" || fail 'repair did not re-pin ownership'
+printf '%s\n' "$RESTORE_OLD_MANIFEST" > "$TMP/owned/retro-arcade"
+: > "$APPS_TEST_VERSION_DB"; : > "$APPS_TEST_HUB_LOG"
 # A preinstalled system conntrack package must remain independent of Apps.
 printf 'conntrack\n' > "$APPS_TEST_INSTALLED"
 "$MANAGER" start install retro-arcade restore || fail 'approved new firmware restore not queued'
@@ -661,6 +722,7 @@ grep -Fqx "$(printf 'code\tE28')" "$TMP/runtime/apps-operation.state" || fail 'a
 printf 'conntrack\t1.0-r1\t%s\n' "$RETROSHA" > "$TMP/owned/retro-arcade"
 "$MANAGER" start remove retro-arcade || fail 'protected package remove did not queue'
 grep -Fqx "$(printf 'code\tE42')" "$TMP/runtime/apps-operation.state" || fail 'conntrack was not protected during removal'
+[ ! -s "$APPS_TEST_HUB_LOG" ] || fail 'automatic restore or a failed removal reached Hub'
 grep -Fqx conntrack "$APPS_TEST_INSTALLED" || fail 'protected conntrack was removed'
 rm -f "$TMP/owned/retro-arcade"
 # Multi-package restore must preserve existing ownership even when package
@@ -1328,6 +1390,7 @@ unset APPS_TEST_INSTALL_FAIL
 [ ! -e "$TMP/owned/arcdrop" ] || fail 'dependency intent prematurely adopted app'
 "$MANAGER" start update arcdrop || fail 'ArcDrop adoption retry not queued'
 grep -Fqx "$(printf 'phase\tsuccess')" "$TMP/runtime/apps-operation.state" || fail 'ArcDrop adoption failed'
+! grep -q '^purchase arcdrop$' "$APPS_TEST_HUB_LOG" || fail 'an update made a purchase call'
 printf 'smartsafehub-app-arcdrop\t1.0.0-r1\t%s\nnew-signed-helper\t1.0-r1\t%s\n' "$ARCSHA" "$HELPERSHA" > "$TMP/expected-adoption"
 cmp -s "$TMP/expected-adoption" "$TMP/owned/arcdrop" || fail 'adoption receipt incorrectly claims existing dependency'
 grep -Fqx "$(printf 'arcdrop\t1\t1\t1\t1\t0\t1.0.0-r1')" "$TMP/runtime/apps-status.tsv" || fail 'adoption status not refreshed'

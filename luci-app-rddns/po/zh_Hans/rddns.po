@@ -1,0 +1,601 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Advanced"
+msgstr "高级选项"
+
+msgid "Aliyun DNS"
+msgstr "阿里云 DNS"
+
+msgid "All Levels"
+msgstr "全部级别"
+
+msgid "All checks passed."
+msgstr "全部检查均已通过。"
+
+msgid "Allow self-signed HTTPS certificates for notification endpoints only. DNS provider APIs always enforce strict TLS verification."
+msgstr "仅允许通知端点使用自签证书，DNS 服务商接口始终强制严格校验证书。"
+
+msgid "Apply SO_BINDTODEVICE or SO_MARK to IP probe requests only so transparent proxies do not mask the real WAN IP. Does not affect DNS provider or notification traffic."
+msgstr "仅对公网地址探测请求应用出口网卡绑定或防火墙标记，防止透明代理遮蔽真实出口地址，不影响 DNS 服务商与通知流量。"
+
+msgid "Available Variables"
+msgstr "可用占位符变量"
+
+msgid "Basic"
+msgstr "基础配置"
+
+msgid "Body Template"
+msgstr "正文模板"
+
+msgid "Bot Token"
+msgstr "机器人令牌"
+
+msgid "Bypass Proxy for IP Probing"
+msgstr "IP 探测绕过代理"
+
+msgid "Channel Type"
+msgstr "通知渠道"
+
+msgid "Chat ID"
+msgstr "会话编号"
+
+msgid "Check Interval"
+msgstr "兜底巡检间隔"
+
+msgid "Clear Error"
+msgstr "清除错误"
+
+msgid "Clear error failed: %s"
+msgstr "清除错误状态失败：%s"
+
+msgid "Cleared error state for %d record(s)."
+msgstr "已清除 %d 条记录的错误状态。"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Cloudflare API Token with Zone DNS Edit permission."
+msgstr "具备域名解析编辑权限的 Cloudflare API 令牌。"
+
+msgid "Cloudflare Proxied"
+msgstr "启用 Cloudflare 代理"
+
+msgid "Command"
+msgstr "外部命令"
+
+msgid "Configure daemon runtime options, IP probing sources, DNS resolvers, and state transition notifications."
+msgstr "配置守护进程运行参数、地址探测源、上游解析服务器与状态跃迁通知。"
+
+msgid "Configured"
+msgstr "已配置"
+
+msgid "Consecutive failure count"
+msgstr "连续失败次数"
+
+msgid "Credential"
+msgstr "关联凭据"
+
+msgid "Credential Status"
+msgstr "凭据状态"
+
+msgid "Credentials"
+msgstr "鉴权凭据"
+
+msgid "Current Status"
+msgstr "当前状态"
+
+msgid "Current detected public IP address"
+msgstr "当前检测到的新公网地址"
+
+msgid "Current record state (ok, backoff, halted)"
+msgstr "当前记录状态，如 ok、backoff、halted"
+
+msgid "Custom HTTP Headers"
+msgstr "自定义请求头"
+
+msgid "Custom Webhook"
+msgstr "自定义 Webhook"
+
+msgid "DNS"
+msgstr "解析"
+
+msgid "DNS Records"
+msgstr "DNS 记录"
+
+msgid "DNS Timeout"
+msgstr "DNS 超时"
+
+msgid "DNS provider identifier (cloudflare, aliyun, tencent)"
+msgstr "服务商标识，如 cloudflare、aliyun、tencent"
+
+msgid "DNS record type (A or AAAA)"
+msgstr "记录类型，A 或 AAAA"
+
+msgid "Debounce Delay"
+msgstr "事件防抖延时"
+
+msgid "Default (HTML)"
+msgstr "默认 HTML"
+
+msgid "Degraded"
+msgstr "异常"
+
+msgid "Detail"
+msgstr "详情"
+
+msgid "Detect Local IP"
+msgstr "提取本机 IP"
+
+msgid "Diagnose"
+msgstr "诊断"
+
+msgid "Diagnostics failed."
+msgstr "诊断失败。"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Display timezone for notifications. Leave blank to inherit system timezone (e.g. Asia/Shanghai, +08:00, UTC)."
+msgstr "通知时间显示时区，留空自动继承系统时区，支持 Asia/Shanghai、+08:00、UTC 等格式。"
+
+msgid "Domain"
+msgstr "域名"
+
+msgid "Dry-Run Diagnostics"
+msgstr "只读诊断测试"
+
+msgid "Dry-Run Preview"
+msgstr "模板预览"
+
+msgid "Duration"
+msgstr "耗时"
+
+msgid "Edit Credential"
+msgstr "编辑凭据"
+
+msgid "Edit Record"
+msgstr "编辑记录"
+
+msgid "Enable Notifications"
+msgstr "启用状态通知"
+
+msgid "Enable Service"
+msgstr "启用服务"
+
+msgid "Enable notifications in the Notifications tab first to customize templates."
+msgstr "请先在通知设置页签中启用状态通知，再自定义通知模板。"
+
+msgid "Enable orange-cloud proxy. When enabled, DNS IP comparison is skipped to avoid redundant updates."
+msgstr "开启后自动跳过解析地址与本机地址比对，避免代理边缘地址触发重复更新。"
+
+msgid "Enabled"
+msgstr "启用"
+
+msgid "Exclude temporary privacy IPv6 addresses when selecting from interface addresses."
+msgstr "从网卡提取 IPv6 地址时排除临时隐私地址。"
+
+msgid "Executing notification test against active daemon configuration..."
+msgstr "正在使用当前生效配置执行通知测试..."
+
+msgid "External Command"
+msgstr "外部命令"
+
+msgid "External URL"
+msgstr "内置公网IP探测接口"
+
+msgid "Extra CA Certificate File"
+msgstr "附加根证书文件"
+
+msgid "Fail"
+msgstr "失败"
+
+msgid "Failed to restart service."
+msgstr "重启服务失败。"
+
+msgid "Fall back to configured IP probe URLs when interface or command detection fails or yields only private addresses."
+msgstr "当网卡或命令提取失败或仅获取到内网地址时，自动回退至全局探测地址。"
+
+msgid "Fallback polling interval in seconds."
+msgstr "事件触发之外的兜底巡检周期，单位秒。"
+
+msgid "Fallback to External URL"
+msgstr "失败回退至内置公网IP探测接口"
+
+msgid "Fault"
+msgstr "故障中"
+
+msgid "Force IPv4 for IPv4 Probe URLs"
+msgstr "IPv4 探测强制使用 IPv4"
+
+msgid "Force IPv6 for IPv6 Probe URLs"
+msgstr "IPv6 探测强制使用 IPv6"
+
+msgid "Format: Header-Name: Value. Authorization, Token, and Secret header values are automatically redacted in logs."
+msgstr "格式为 Header-Name: Value，含鉴权密钥的请求头在日志中会自动脱敏。"
+
+msgid "Formatted time in configured timezone"
+msgstr "按配置时区格式化的本地时间"
+
+msgid "Full domain name"
+msgstr "完整域名"
+
+msgid "General"
+msgstr "常规设置"
+
+msgid "Global Settings"
+msgstr "全局设置"
+
+msgid "HTTP Method"
+msgstr "请求方法"
+
+msgid "HTTP Status"
+msgstr "状态码与耗时"
+
+msgid "HTTP Timeout"
+msgstr "HTTP 超时"
+
+msgid "IP Command"
+msgstr "取地址命令"
+
+msgid "IP Probing & DNS"
+msgstr "探测与解析"
+
+msgid "IP Source"
+msgstr "地址来源"
+
+msgid "IPv4 Probe URLs"
+msgstr "IPv4 探测地址"
+
+msgid "IPv6 Match Rule"
+msgstr "IPv6 筛选规则"
+
+msgid "IPv6 Probe URLs"
+msgstr "IPv6 探测地址"
+
+msgid "Incomplete"
+msgstr "未完整"
+
+msgid "Interface"
+msgstr "逻辑接口"
+
+msgid "Kernel Device Override"
+msgstr "内核网卡名覆盖"
+
+msgid "Latest redacted error message"
+msgstr "最近错误信息，已自动脱敏"
+
+msgid "Level"
+msgstr "日志级别"
+
+msgid "Live Delivery"
+msgstr "实际发送"
+
+msgid "Loading logs..."
+msgstr "正在加载日志..."
+
+msgid "Local"
+msgstr "本机"
+
+msgid "Local IP / DNS IP"
+msgstr "本机地址与解析地址"
+
+msgid "Log Level"
+msgstr "日志级别"
+
+msgid "Logs"
+msgstr "运行日志"
+
+msgid "Manage provider credentials and dynamic DNS records. Records can reference a saved credential or specify credentials inline."
+msgstr "管理服务商凭据与动态域名记录，记录可直接引用已保存凭据或手动填写。"
+
+msgid "Manual Entry"
+msgstr "手动填写"
+
+msgid "Max Backoff"
+msgstr "最大退避时长"
+
+msgid "Maximum exponential backoff delay in seconds for transient failures (minimum 30)."
+msgstr "临时故障指数退避的上限时长，单位秒，最小 30。"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Must be a non-negative decimal integer or 0x hex value."
+msgstr "必须为非负十进制整数或 0x 开头的十六进制数值。"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Network Interface"
+msgstr "网络接口"
+
+msgid "Next retry"
+msgstr "下次重试"
+
+msgid "No DNS records configured yet."
+msgstr "暂未配置任何域名记录。"
+
+msgid "No log entries found."
+msgstr "暂无相关日志。"
+
+msgid "Normal"
+msgstr "正常"
+
+msgid "Notification Template Preview"
+msgstr "通知模板预览"
+
+msgid "Notification Templates"
+msgstr "通知模板"
+
+msgid "Notification Test"
+msgstr "通知测试"
+
+msgid "Notification Timeout"
+msgstr "通知超时"
+
+msgid "Notification test failed."
+msgstr "通知测试失败。"
+
+msgid "Notifications"
+msgstr "通知设置"
+
+msgid "One or more checks failed."
+msgstr "存在未通过的检查项。"
+
+msgid "Optional Cloudflare Zone ID. Leave blank to auto-detect from account zones."
+msgstr "可选填 Cloudflare 区域编号，留空则自动查询匹配。"
+
+msgid "Optional IPv6 selector: @1 (1-based index), prefix:240e:, suffix::100, wildcard 240e:*:100, or substring."
+msgstr "可选填筛选条件，支持序号 @1、前缀 prefix:240e:、后缀 suffix::100、通配符 240e:*:100 或子串匹配。"
+
+msgid "Optional Linux device name (e.g. pppoe-wan) for SO_BINDTODEVICE. Overrides the logical interface above."
+msgstr "可选填 Linux 物理或三层设备名，例如 pppoe-wan，填写后优先于上方逻辑接口。"
+
+msgid "Optional Linux network device name (such as pppoe-wan or eth0.2). Overrides logical interface resolution."
+msgstr "可选填 Linux 物理或三层设备名，例如 pppoe-wan 或 eth0.2，填写后优先于逻辑接口解析。"
+
+msgid "Optional PEM CA file appended to built-in root certificates for DNS provider HTTPS requests."
+msgstr "可选填 PEM 格式根证书路径，将追加到内置根证书中用于服务商 HTTPS 校验。"
+
+msgid "Optional PEM CA file for self-signed notification endpoints. Does not affect DNS provider TLS checks."
+msgstr "可选填用于通知端点的自签 CA 证书，不影响 DNS 服务商的证书校验。"
+
+msgid "Optional UDP DNS servers (IP or IP:port). Leave blank to use /etc/resolv.conf with public DNS fallback."
+msgstr "可选填上游 UDP DNS 地址，支持 IP 或 IP:端口，留空时读取系统配置并自动附加公共回退。"
+
+msgid "Optional firewall mark (SO_MARK) in decimal or 0x hex (e.g. 255 or 0xff) to bypass transparent proxy rules. Use 0 to disable."
+msgstr "可选填绕过透明代理规则的 SO_MARK 标记，支持十进制或 0x 十六进制，例如 255 或 0xff，填 0 表示禁用。"
+
+msgid "Optional logical interface whose kernel L3 device will be bound via SO_BINDTODEVICE for IP probing."
+msgstr "可选填逻辑接口，将自动解析内核三层设备并通过 SO_BINDTODEVICE 绑定用于公网探测。"
+
+msgid "Optional root domain override (for example example.com.cn). Leave blank for automatic suffix matching."
+msgstr "可选填主域名，例如 example.com.cn，留空则自动按账号域名列表后缀匹配。"
+
+msgid "Optional shared credentials for multiple DNS records."
+msgstr "可选配置，用于多条记录共享同一服务商账号密钥。"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Overview of the rddns service state and live DNS record status."
+msgstr "查看 rddns 服务运行状态与各条域名记录的实时同步情况。"
+
+msgid "Parse Mode"
+msgstr "解析模式"
+
+msgid "Pass"
+msgstr "通过"
+
+msgid "Prefer Stable IPv6 Address"
+msgstr "优先稳定 IPv6 地址"
+
+msgid "Preview Template"
+msgstr "预览模板"
+
+msgid "Previous IP address before update"
+msgstr "更新前的原公网地址"
+
+msgid "Probe Device Override"
+msgstr "探测网卡名覆盖"
+
+msgid "Probe Outbound Interface"
+msgstr "探测出口逻辑接口"
+
+msgid "Probe Socket Mark"
+msgstr "探测防火墙标记"
+
+msgid "Provider"
+msgstr "服务商"
+
+msgid "Provider Authentication"
+msgstr "服务商鉴权查询"
+
+msgid "Provider Credentials"
+msgstr "服务商凭据"
+
+msgid "Queued %d record(s) for sync."
+msgstr "已将 %d 条记录加入同步队列。"
+
+msgid "Quiet period in seconds after network interface events before running checks."
+msgstr "网卡变更事件后的静默等待时间，单位秒。"
+
+msgid "RDDNS"
+msgstr "动态域名"
+
+msgid "Recent system log entries filtered for rddns."
+msgstr "查看系统日志中与 rddns 相关的最新记录。"
+
+msgid "Record Status"
+msgstr "记录实时状态"
+
+msgid "Record Summary"
+msgstr "记录统计"
+
+msgid "Record Type"
+msgstr "记录类型"
+
+msgid "Record configuration ID"
+msgstr "记录配置标识"
+
+msgid "Rendered Payload"
+msgstr "渲染结果"
+
+msgid "Request"
+msgstr "请求目标"
+
+msgid "Request failed: %s"
+msgstr "请求失败：%s"
+
+msgid "Required for Custom Webhook and Bark. Optional for Telegram when using a custom API proxy."
+msgstr "自定义 Webhook 与 Bark 必填；Telegram 可留空使用官方地址，或填写反代地址。"
+
+msgid "Resolve DNS Record"
+msgstr "解析当前 DNS"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Restarting service, please wait..."
+msgstr "正在重启服务，请稍候..."
+
+msgid "Result"
+msgstr "结果"
+
+msgid "Retrying"
+msgstr "重试中"
+
+msgid "Root Zone Override"
+msgstr "主域名覆盖"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Running (Unmanaged)"
+msgstr "非受控运行"
+
+msgid "Running IP detection, DNS lookup, and provider authentication..."
+msgstr "正在执行本机 IP 提取、DNS 解析与服务商鉴权查询..."
+
+msgid "Save and apply changes before previewing. Uses the active daemon configuration."
+msgstr "预览前请先保存并应用配置，将基于守护进程当前生效配置渲染。"
+
+msgid "Save and apply changes before testing. Uses the active daemon configuration."
+msgstr "测试前请先保存并应用配置，将基于守护进程当前生效配置执行。"
+
+msgid "Select a saved provider credential, or choose Manual Entry to enter credentials directly on this record."
+msgstr "选择已保存的服务商凭据，或保持手动填写直接在本条记录中配置。"
+
+msgid "Send Test Notification"
+msgstr "发送测试通知"
+
+msgid "Send notifications on IP updates, repeated retries, faults, and recovery."
+msgstr "仅在地址更新成功、连续重试异常、发生故障或恢复正常时发送通知。"
+
+msgid "Service Status"
+msgstr "服务状态"
+
+msgid "Service restarted successfully."
+msgstr "服务已成功重启。"
+
+msgid "Shell command executed via /bin/sh -c whose first stdout line outputs a public IP address."
+msgstr "通过 /bin/sh -c 执行的命令，取标准输出首行作为公网地址。"
+
+msgid "Skip Webhook TLS Verification"
+msgstr "跳过通知 TLS 证书校验"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Step"
+msgstr "步骤"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Sync"
+msgstr "同步"
+
+msgid "Sync All"
+msgstr "全部同步"
+
+msgid "Sync failed: %s"
+msgstr "触发同步失败：%s"
+
+msgid "Syncing"
+msgstr "同步中"
+
+msgid "Template Preview"
+msgstr "模板预览"
+
+msgid "Tencent DNSPod"
+msgstr "腾讯云 DNSPod"
+
+msgid "The rddnsd binary (/usr/bin/rddnsd) is not installed. Please install the rddns package first."
+msgstr "未检测到 /usr/bin/rddnsd 可执行文件，请先安装 rddns 主程序包。"
+
+msgid "Timeout in seconds for each UDP DNS lookup."
+msgstr "单次 UDP 域名解析超时时间，单位秒。"
+
+msgid "Timeout in seconds for each notification request."
+msgstr "单次通知发送超时时间，单位秒。"
+
+msgid "Timeout in seconds for provider API calls, IP probe URLs, and external commands."
+msgstr "服务商接口、公网探测及外部命令的单次超时时间，单位秒。"
+
+msgid "Timezone"
+msgstr "显示时区"
+
+msgid "Title Template"
+msgstr "标题模板"
+
+msgid "Total"
+msgstr "总数"
+
+msgid "Trigger event name (ip_updated, backoff_reached, halted, recovered)"
+msgstr "触发事件标识，如 ip_updated、backoff_reached、halted、recovered"
+
+msgid "URL"
+msgstr "探测地址"
+
+msgid "UTC time in ISO-8601 format"
+msgstr "UTC 标准时间"
+
+msgid "Unable to query daemon status."
+msgstr "无法获取守护进程运行状态。"
+
+msgid "Unified body template for all notification events. Use {{state}} or {{event}} to display status details. Leave blank to use built-in message body."
+msgstr "所有通知事件共用的正文模板，可使用 {{state}} 或 {{event}} 标注状态信息，留空则使用内置默认正文。"
+
+msgid "Unified title template for all notification events. Leave blank to use built-in summary title."
+msgstr "所有通知事件共用的标题模板，留空则使用内置默认标题。"
+
+msgid "Unix timestamp in seconds"
+msgstr "Unix 秒级时间戳"
+
+msgid "Unknown error"
+msgstr "未知错误"
+
+msgid "Unspecified"
+msgstr "未指定"
+
+msgid "Upstream DNS Servers"
+msgstr "上游 DNS 服务器"
+
+msgid "Version"
+msgstr "版本"
+
+msgid "Webhook CA Certificate File"
+msgstr "通知自签 CA 文件"
+
+msgid "Webhook URL"
+msgstr "通知地址"
+
+msgid "due now"
+msgstr "即将重试"

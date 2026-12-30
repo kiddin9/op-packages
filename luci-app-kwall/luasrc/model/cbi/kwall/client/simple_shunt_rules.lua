@@ -431,9 +431,6 @@ for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" 
 	end
 end
 
-o = s:option(Flag, "fakedns", "FakeDNS",
-	translate("Enable FakeDNS for domains matched by this rule (requires FakeDNS Main switch on the Shunt node)."))
-
 -- 6. Optional LAN Source Devices / Addresses (Single-instance per-device routing)
 local lan_devs = api.get_lan_devices()
 local src_opt = s:option(DynamicList, "sources", translate("Source Devices / Addresses"),

@@ -70,3 +70,77 @@ export function statisticsUploadTiming(data: PrivacyState & Pick<SafeShieldStati
   if (first > 0 || next > 0) return '클라우드 통계 전송 대기 중입니다. 연결 상태에 따라 늦어질 수 있습니다.';
   return '클라우드 통계는 약 30분마다 동기화됩니다.';
 }
+
+export interface StatisticsAccountState {
+  /** null means the router has not confirmed the registration yet. */
+  accountRegistered: boolean | null;
+  lastErrorCode: string | null;
+}
+
+export interface StatisticsSaveFailure {
+  title: string;
+  message: string;
+  link: { href: string; label: string } | null;
+}
+
+const ACCOUNT_HREF = '#account';
+
+/** True only when the router knows that no account is connected. */
+export function statisticsCloudNeedsAccount(accountRegistered: boolean | null | undefined): boolean {
+  return accountRegistered === false;
+}
+
+export function isStatisticsCloudNotReady(code: string | null): boolean {
+  return code === 'SAFESHIELD_STATISTICS_CLOUD_NOT_READY';
+}
+
+/** Explain why a save failed and what the user can do. Unknown reasons keep the generic text. */
+export function statisticsSaveFailure(code: string | null, account: StatisticsAccountState | null = null): StatisticsSaveFailure {
+  if (isStatisticsCloudNotReady(code)) {
+    if (account?.lastErrorCode === 'DEVICE_AUTH_RECOVERY_REQUIRED') return {
+      title: 'SmartSafeHub 계정을 다시 연결해 주세요.',
+      message: '계정 연결이 끊어져 클라우드 통계를 켤 수 없습니다. 계정을 다시 연결한 뒤 저장해 주세요.',
+      link: { href: ACCOUNT_HREF, label: '계정 다시 연결하기' },
+    };
+    if (statisticsCloudNeedsAccount(account?.accountRegistered)) return {
+      title: '먼저 SmartSafeHub 계정을 연결해 주세요.',
+      message: '클라우드 통계는 공유기를 계정에 연결해야 켤 수 있습니다. 연결한 뒤 다시 저장해 주세요. 네트워크 보호 통계만 켜면 지금 바로 저장할 수 있습니다.',
+      link: { href: ACCOUNT_HREF, label: '계정 연결하기' },
+    };
+    if (account?.accountRegistered === true) return {
+      title: 'SmartSafeHub 서버 연결을 준비하고 있습니다.',
+      message: '계정은 연결되어 있습니다. 공유기를 켰거나 계정을 연결한 직후에는 5분 정도 걸릴 수 있으니 잠시 후 다시 저장해 주세요. 계속되면 인터넷 연결과 계정 상태를 확인해 주세요.',
+      link: { href: ACCOUNT_HREF, label: '계정 상태 확인하기' },
+    };
+    return {
+      title: 'SmartSafeHub 서버와 아직 연결되지 않았습니다.',
+      message: '클라우드 통계를 켜려면 계정 연결이 필요합니다. SmartSafeHub 계정 메뉴에서 연결 상태를 확인하고, 이미 연결했다면 5분 정도 뒤에 다시 저장해 주세요.',
+      link: { href: ACCOUNT_HREF, label: '계정 연결 확인하기' },
+    };
+  }
+  if (code === 'SAFESHIELD_STATISTICS_CLOCK_INVALID') return {
+    title: '공유기 시간이 아직 맞지 않습니다.',
+    message: '통계를 켜려면 정확한 시간이 필요합니다. 인터넷 연결과 시간 설정을 확인한 뒤 다시 저장해 주세요.',
+    link: { href: '#settings/time', label: '시간 설정 확인하기' },
+  };
+  if (code === 'SAFESHIELD_STATISTICS_RECONCILE_FAILED') return {
+    title: '통계 기능을 적용하지 못했습니다.',
+    message: 'SafeShield가 다른 작업을 처리하는 중일 수 있습니다. 1분 정도 뒤에 다시 저장해 주세요.',
+    link: null,
+  };
+  if (code === 'RPC_TIMEOUT' || code === 'NETWORK_ERROR') return {
+    title: '공유기 응답을 받지 못했습니다.',
+    message: '설정이 이미 저장되었을 수 있습니다. 현재 설정을 확인하고, 바뀌지 않았다면 다시 저장해 주세요.',
+    link: null,
+  };
+  if (code === 'RPC_PERMISSION_DENIED') return {
+    title: '다시 로그인해 주세요.',
+    message: '현재 로그인에는 이 설정을 바꿀 권한이 없습니다. 로그아웃한 뒤 다시 로그인해 주세요.',
+    link: null,
+  };
+  return {
+    title: '설정 적용을 확인하지 못했습니다.',
+    message: '현재 설정을 확인하고 다시 시도해 주세요.',
+    link: null,
+  };
+}

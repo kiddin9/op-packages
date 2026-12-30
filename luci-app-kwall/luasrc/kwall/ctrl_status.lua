@@ -22,18 +22,6 @@ local http_write_json, http_write_json_ok, http_write_json_error, get_node_short
 
 local M = {}
 
-local function show_menu()
-	api.sh_uci_del(c_config, "@global[0]", "hide_from_luci", true)
-	api.flush_luci_menu_cache()
-	http.redirect(api.url())
-end
-
-local function hide_menu()
-	api.sh_uci_set(c_config, "@global[0]", "hide_from_luci", "1", true)
-	api.flush_luci_menu_cache()
-	http.redirect(luci.dispatcher.build_url("admin", "status", "overview"))
-end
-
 local function flush_menu_cache()
 	api.flush_luci_menu_cache()
 	http_write_json({
@@ -435,7 +423,7 @@ end
 
 local function log_center_data()
 	local ltype = http.formvalue("type") or "main"
-	local node_on = (uci_get("@global[0]", "log_node") == "1")
+	local node_on = (uci_get("@global[0]", "log_node") ~= "0")
 	local dns_on = (uci_get("@global[0]", "log_chinadns_ng") == "1")
 	local loglevel = uci_get("@global[0]", "loglevel") or "warn"
 	local target = "/tmp/log/kwall.log"
@@ -474,6 +462,9 @@ local function log_center_data()
 		enabled = true
 		node_on = true
 		loglevel = "debug"
+	end
+	if content ~= "" then
+		content = content:gsub("\27%[[%d;?]*[A-Za-z]", "")
 	end
 	local raw_req = (http.formvalue("raw") == "1")
 	if not raw_req and content ~= "" and type(api.mask_log_credentials) == "function" then
@@ -698,9 +689,11 @@ local function log_center_toggle()
 	local ltype = http.formvalue("type") or ""
 	local enable = (http.formvalue("enable") == "1") and "1" or "0"
 	local loglevel = http.formvalue("loglevel") or ""
+	local prev_node_log = tostring(uci_get("@global[0]", "log_node") or "1")
+	local valid_lv = (loglevel == "debug" or loglevel == "info" or loglevel == "warn" or loglevel == "error")
 	if ltype == "node" then
 		uci_set("@global[0]", "log_node", enable)
-		if loglevel == "debug" or loglevel == "info" or loglevel == "warn" or loglevel == "error" then
+		if valid_lv then
 			uci_set("@global[0]", "loglevel", loglevel)
 		end
 	elseif ltype == "dns" then
@@ -709,9 +702,17 @@ local function log_center_toggle()
 		http_write_json_error()
 		return
 	end
-	uci_save(true)
+	persist_uci_without_procd_reload()
 	if uci_get("@global[0]", "enabled") == "1" then
-		luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+		if ltype == "node" and prev_node_log == "1" and enable == "1" and valid_lv and api.apply_runtime_core_loglevel then
+			local lres = api.apply_runtime_core_loglevel(loglevel, false)
+			if lres and lres.mode == "clash_api" then
+				pcall(api.save_hot_reload_snapshot, "hot_switch")
+				http_write_json({ ok = true, apply_mode = "clash_api" })
+				return
+			end
+		end
+		trigger_background_service_reload()
 	end
 	http_write_json_ok()
 end
@@ -878,6 +879,7 @@ local function get_ip_geo_info()
 	return {
 		flag = flag,
 		flag_code = cc or "",
+		cc = cc or "",
 		has_flag = has_flag,
 		country = (cc and get_country_name(cc)) or api_country or (cc or "Unknown"),
 		ip = ip_val,
@@ -1207,9 +1209,9 @@ local function index_status()
 	local PROTO_CLEAN_LABELS = {
 		vless = "VLESS", vmess = "VMess", trojan = "Trojan",
 		shadowsocks = "SS", ss = "SS", hysteria2 = "Hysteria2", hy2 = "Hysteria2",
-		hysteria = "Hysteria", tuic = "TUIC", anytls = "AnyTLS",
+		tuic = "TUIC", anytls = "AnyTLS",
 		wireguard = "WireGuard", warp = "WARP", socks = "SOCKS",
-		http = "HTTP", ssh = "SSH", mieru = "Mieru", naive = "Naive",
+		http = "HTTP", ssh = "SSH", naive = "Naive",
 		shadowtls = "ShadowTLS", masque = "MASQUE", _urltest = "URLTest",
 	}
 	local function get_clean_node_parts(nid)
@@ -1643,7 +1645,7 @@ local function ping_node()
 	if type(nsec) == "table" and nsec[".type"] == "nodes" then
 		if address == "" then address = api.trim(nsec.address or "") end
 		if port == "" then
-			local raw_p = nsec.port or nsec.hysteria2_hop or nsec.hysteria_hop or nsec.mieru_port_range or ""
+			local raw_p = nsec.port or nsec.hysteria2_hop or ""
 			port = tostring(raw_p):match("^(%d+)") or ""
 		end
 	end
@@ -1673,9 +1675,8 @@ local function ping_node()
 	local trans = nsec and tostring(nsec.transport or ""):lower() or ""
 	local tls_on = nsec and (nsec.tls == "1" or proto == "trojan" or proto == "anytls" or proto == "https" or proto == "naive") or false
 	local is_reality = nsec and (nsec.reality == "1") or false
-	local is_udp_only = (proto == "hysteria2" or ntype == "hysteria2" or proto == "hysteria"
-		or proto == "tuic" or proto == "wireguard" or proto == "warp" or proto == "masque"
-		or trans == "quic" or trans == "mkcp" or trans == "kcp")
+	local is_udp_only = (proto == "hysteria2" or ntype == "hysteria2"
+		or proto == "tuic" or proto == "wireguard" or proto == "warp" or proto == "masque")
 
 	-- Tier 1: If node is actively loaded in running Sing-Box core, reuse Clash API /delay for 100% native protocol probe
 	if id ~= "" and nsec then
@@ -1794,8 +1795,6 @@ local function ping_node()
 			l7_host = api.trim(nsec.xhttp_host or "")
 		elseif trans == "http" then
 			l7_host = first_nonempty_item(nsec.http_host)
-		elseif trans == "tcp" and nsec.tcp_guise == "http" then
-			l7_host = first_nonempty_item(nsec.tcp_guise_http_host)
 		end
 	end
 	local probe_host = (sni ~= "" and sni) or (l7_host ~= "" and l7_host) or address
@@ -1984,8 +1983,6 @@ local function urltest_node()
 	http_write_json(e)
 end
 
-M.show_menu = show_menu
-M.hide_menu = hide_menu
 M.flush_menu_cache = flush_menu_cache
 M.get_now_use_node = get_now_use_node
 M.failover_status = failover_status
@@ -2053,21 +2050,18 @@ local function trace_session_action()
 	elseif act == "start" then
 		local dur = tonumber(http.formvalue("duration")) or 600
 		local st = api.start_trace_session(dur)
-		api.log("排障录制会话：已开启 10 分钟限时 Debug 详细日志录制（仅驻留 /tmp 内存，到期或导出诊断包后自动恢复 Warn）。")
-		if uci_get("@global[0]", "enabled") == "1" then
-			luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
-		end
-		http_write_json({ ok = true, trace_session = st })
+		local lres = api.apply_runtime_core_loglevel and api.apply_runtime_core_loglevel("debug", true) or { mode = "idle" }
+		api.log("排障录制会话：已开启 10 分钟限时 Debug 详细日志录制（Clash API 免重启热调级，仅驻留 /tmp 内存，到期自动恢复默认级别零断流）。")
+		http_write_json({ ok = true, trace_session = st, apply_mode = lres.mode })
 		return
 	elseif act == "stop" then
 		local st = api.stop_trace_session()
+		local lres = { mode = "idle" }
 		if st.was_active then
-			api.log("排障录制会话：已手动结束限时 Debug 录制，自动恢复默认日志级别 (" .. tostring(st.prev_level or "warn") .. ")。")
-			if uci_get("@global[0]", "enabled") == "1" then
-				luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
-			end
+			lres = api.apply_runtime_core_loglevel and api.apply_runtime_core_loglevel(st.prev_level or "warn", false) or { mode = "idle" }
+			api.log("排障录制会话：已手动结束限时 Debug 录制，免重启恢复默认日志级别 (" .. tostring(st.prev_level or "warn") .. ")。")
 		end
-		http_write_json({ ok = true, trace_session = { active = false } })
+		http_write_json({ ok = true, trace_session = { active = false }, apply_mode = lres.mode })
 		return
 	end
 	http_write_json_error()
@@ -2642,7 +2636,13 @@ M.sync_router_clock = sync_router_clock
 M.compound_node_check = compound_node_check
 local function logbook_action()
 	local act = api.trim(http.formvalue("act") or "list")
-	if act == "clear" then
+	if act == "ack_unclean" then
+		if type(api.ack_logbook_unclean) == "function" then
+			api.ack_logbook_unclean()
+		end
+		http_write_json({ ok = true, unclean_recent = false })
+		return
+	elseif act == "clear" then
 		if type(api.clear_logbook) == "function" then
 			api.clear_logbook()
 		end
@@ -2911,8 +2911,8 @@ local function entry_exit_chain_info()
 
 	local clash_proxies = nil
 	if default_acl_on then
-		local ok_cp, cp_res = clash_api_request("GET", "/proxies")
-		if ok_cp and type(cp_res) == "table" and type(cp_res.proxies) == "table" then
+		local cp_res = clash_api_request("GET", "/proxies")
+		if type(cp_res) == "table" and type(cp_res.proxies) == "table" then
 			clash_proxies = cp_res.proxies
 		end
 	end

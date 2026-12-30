@@ -12,6 +12,7 @@ sshrec_helper=/usr/lib/smartsafehub/recovery-pilot.sh
 sshrec_control=/usr/libexec/smartsafehub-recovery
 sshrec_hook=/lib/preinit/35_smartsafehub_recovery
 # AX3000Q uses a one-time token for stock failsafe instead of the pilot server.
+# AX3000SE has the same board and volumes, so it shares this path and marker.
 sshrec_q_marker=/usr/share/smartsafehub/ax3000q-recovery-v1
 sshrec_q_path=/.smartsafehub-failsafe.request
 sshrec_q_session="$sshrec_runtime/failsafe-session"
@@ -95,12 +96,30 @@ sshrec_known_rom() {
 		recovery-pilot.sh:d45276beb04f2c0aac0dfd1eb8f9d4b4fb1daaaf9ba8acbf097f22bce3c2847d) echo 2 ;;
 		smartsafehub-recovery:afc5070b4373edd7a450d0fce89aa9c6b58cf5d5b401ff7d6b4be956af5b34e6) echo 2 ;;
 		35_smartsafehub_recovery:3f9db948195bcba5cfd320c9ea45f836958d677162c059190a0ffc268db05eb0) echo 2 ;;
+		# 1.1.0-r2 to 1.1.1-r2: before AX3000SE support. The control file did not
+		# change, so this complete set reads 323.
+		recovery-pilot.sh:b2e4a0349e42336f945174e76c9d0225d2f3c45199ec604d36c72a768dbaa192) echo 3 ;;
+		35_smartsafehub_recovery:cc3a8db6a28ed198806a9ec361096dbbbb9c856564a35e590eb4af0b51f770d1) echo 3 ;;
 		*) return 1 ;;
 	esac
 }
 
 sshrec_gate() { sshrec_rom_gate "$1" iptime,ax3000sm "$sshrec_marker" pilot-v1; }
-sshrec_q_gate() { sshrec_rom_gate "$1" iptime,ax3000q "$sshrec_q_marker" ax3000q-recovery-v1; }
+# Prints the board that uses the AX3000Q path, or fails on any other board.
+sshrec_q_model() {
+	local model
+	for model in iptime,ax3000q iptime,ax3000se; do
+		sshrec_model_ok "$model" || continue
+		printf '%s\n' "$model"
+		return 0
+	done
+	return 1
+}
+sshrec_q_gate() {
+	local model
+	model="$(sshrec_q_model)" || return 1
+	sshrec_rom_gate "$1" "$model" "$sshrec_q_marker" ax3000q-recovery-v1
+}
 
 sshrec_rom_gate() {
 	local prefix="$1" marker="$3" file tool mismatch=0 known=''
@@ -115,7 +134,12 @@ sshrec_rom_gate() {
 		for file in "$sshrec_helper" "$sshrec_control" "$sshrec_hook"; do
 			known="$known$(sshrec_known_rom "$prefix$file")" || return 1
 		done
-		case "$2:$known" in iptime,ax3000sm:111|iptime,ax3000sm:222|iptime,ax3000q:222) ;; *) return 1 ;; esac
+		# No AX3000SE ROM with the marker was released before this set.
+		case "$2:$known" in
+			iptime,ax3000sm:111|iptime,ax3000sm:222|iptime,ax3000sm:323) ;;
+			iptime,ax3000q:222|iptime,ax3000q:323) ;;
+			*) return 1 ;;
+		esac
 	fi
 	for tool in /usr/sbin/dropbear /usr/bin/dropbearkey; do
 		[ -x "$prefix$tool" ] || return 1

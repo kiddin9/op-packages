@@ -39,12 +39,20 @@ printf '%s:%s\n' "$1" "${2:-}" >> "$RPC_TEST_COUNT"
 sleep 0.3
 [ ! -e "$RPC_TEST_FAIL" ]
 SH
+# Purchases only label cards: this helper always fails.
+cat > "$TMP/hub" <<'SH'
+#!/bin/sh
+printf 'hub-%s\n' "$*" >> "$RPC_TEST_COUNT"
+exit 1
+SH
+chmod +x "$TMP/hub"
 chmod +x "$TMP/daemon" "$TMP/catalog" "$TMP/manager" "$TMP/device"
 export SMARTSAFEHUB_RPC_JOBS_RUNTIME="$TMP/run"
 export SMARTSAFEHUB_RPC_JOBS_SELF="$HELPER"
 export SMARTSAFEHUB_RPC_JOBS_DAEMON="$TMP/daemon"
 export SMARTSAFEHUB_RPC_JOBS_CATALOG="$TMP/catalog"
 export SMARTSAFEHUB_RPC_JOBS_MANAGER="$TMP/manager"
+export SMARTSAFEHUB_RPC_JOBS_HUB="$TMP/hub"
 export SMARTSAFEHUB_RPC_JOBS_DEVICE="$TMP/device"
 export RPC_TEST_COUNT="$TMP/count"
 export RPC_TEST_FAIL="$TMP/fail"
@@ -86,6 +94,7 @@ wait_phase catalog running
 "$HELPER" ensure catalog
 wait_phase catalog success
 [ "$(grep -c '^fetch$' "$TMP/count")" -eq 1 ] || fail 'duplicate catalog fetch'
+[ "$(head -n 2 "$TMP/count")" = "$(printf 'hub-purchased\nfetch')" ] || fail 'purchases must be refreshed before the catalog'
 "$HELPER" ensure catalog
 [ "$(grep -c '^fetch$' "$TMP/count")" -eq 1 ] || fail 'cached catalog fetched again'
 # Explicit actions bypass snapshot TTL and stay detached.

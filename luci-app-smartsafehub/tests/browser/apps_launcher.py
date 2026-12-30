@@ -145,7 +145,8 @@ cat "$ROWS"''',
     html = html.replace('<link rel="stylesheet" href="/cgi-bin/smartsafehub-app-launcher/style.css">',
                         '<style>' + (ASSETS / 'style.css').read_text() + '</style>')
     html = html.replace('<script type="module" src="/cgi-bin/smartsafehub-app-launcher/launcher.mjs"></script>',
-                        '<script type="module">' + (ASSETS / 'launcher.mjs').read_text() + '</script>')
+                        '<script type="module">' + (ASSETS / 'launcher.mjs').read_text().replace(
+                            "import('./qr.mjs')", "Promise.resolve({encodeQr})") + '\n' + (ASSETS / 'qr.mjs').read_text() + '</script>')
     return html
 
 
@@ -297,6 +298,14 @@ def main():
                         assert page.locator('#language-flag').text_content() == '🇰🇷'
                         page.locator('#share').click()
                         assert page.locator('#share-dialog').is_visible()
+                        page.locator('#share-code').wait_for(state='visible', timeout=3000)
+                        direct_url = page.locator('#share-url').input_value()
+                        assert direct_url.endswith('/cgi-bin/smartsafehub-app-launcher')
+                        assert page.locator('#share-code').get_attribute('aria-label') == direct_url
+                        page.locator('#share-direct').uncheck()
+                        assert page.locator('#share-url').input_value() == 'http://apps.smartsafehub.com/'
+                        assert page.locator('#share-domain').is_visible()
+                        page.locator('#share-direct').check()
                         page.locator('#close-share').click()
                     if width in (393, 1440) and lang == 'ko' and theme == 'dark':
                         verify_icon_pixels(page)
@@ -373,6 +382,14 @@ def main():
                         assert page.locator('.app-card:visible').count() == 7
                         page.locator('#share').click()
                         assert page.locator('#share-dialog').is_visible()
+                        page.locator('#share-code').wait_for(state='visible', timeout=3000)
+                        direct_url = page.locator('#share-url').input_value()
+                        assert direct_url.endswith('/cgi-bin/smartsafehub-app-launcher')
+                        assert page.locator('#share-code').get_attribute('aria-label') == direct_url
+                        page.locator('#share-direct').uncheck()
+                        assert page.locator('#share-url').input_value() == 'http://apps.smartsafehub.com/'
+                        assert page.locator('#share-domain').is_visible()
+                        page.locator('#share-direct').check()
                         page.locator('#close-share').click()
                     count += 1
                     print(f"PASS: {width}px {lang} {theme}", flush=True)

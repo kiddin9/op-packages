@@ -382,7 +382,7 @@ function m.on_before_save(self)
 		end
 		local r_doh = trim_doh(self:get(gsec, "remote_dns_doh") or "")
 		if r_doh == "" or is_domestic_doh(r_doh) or (v2p == "http3" and is_doh3_unsupported(r_doh)) then
-			self:set(gsec, "remote_dns_doh", "https://1.1.1.1/dns-query")
+			self:set(gsec, "remote_dns_doh", "https://cloudflare-dns.com/dns-query,1.1.1.1")
 		end
 		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^,:#]+)")
 		if d_dns and (OVERSEAS_REMOTE_DNS[d_dns] or is_overseas_endpoint(d_dns)) then
@@ -409,7 +409,7 @@ function m.on_before_save(self)
 		end
 		local r_doh = trim_doh(self:get(gsec, "remote_dns_doh") or "")
 		if r_doh == "" or is_domestic_doh(r_doh) or (v2p == "http3" and is_doh3_unsupported(r_doh)) then
-			self:set(gsec, "remote_dns_doh", "https://1.1.1.1/dns-query")
+			self:set(gsec, "remote_dns_doh", "https://cloudflare-dns.com/dns-query,1.1.1.1")
 		end
 		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^,:#]+)")
 		if d_dns and (OVERSEAS_REMOTE_DNS[d_dns] or is_overseas_endpoint(d_dns)) then
@@ -539,7 +539,6 @@ end
 
 -- Hidden dependency trackers (must precede dependent options)
 local saved_dns_mode = m:get(s.section, "dns_mode") or ""
-local saved_dns_auto = m:get(s.section, "dns_mode_auto")
 local is_manual_l4_dns = (saved_dns_mode == "tcp" or saved_dns_mode == "udp")
 
 if has_singbox then
@@ -752,7 +751,7 @@ end
 
 o = s:option(ListValue, "_returnhome_preset", translate("Proxy Routing Preset"),
 	translate("Mainland China domains and IPs tunnel through your return node with domestic DNS, while overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt.")
-	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt"), translate("Open Simple Shunt")))
+	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt") .. "?tab=pin_lists", translate("Custom Shunt Lists")))
 o.default = (has_chnlist or has_chnroute) and "returnhome_chn" or "returnhome_global"
 if has_chnlist or has_chnroute then
 	o:value("returnhome_chn", translate("Mainland China Only (Recommended)"))
@@ -788,8 +787,8 @@ end
 o.remove = function() end
 
 o = s:option(ListValue, "_proxy_preset", translate("Proxy Routing Preset"),
-	translate("Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all presets.")
-	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("rule"), translate("Rule Manage")))
+	translate("Custom domains and IPs in Shunt Rules remain active as your Direct / Proxy / Block lists across all presets.")
+	.. string.format(' <a href="%s?tab=pin_lists" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt"), translate("Custom Shunt Lists")))
 o.default = (has_chnlist or has_chnroute) and "chnroute" or "global"
 if has_chnlist or has_chnroute then
 	o:value("chnroute", translate("Bypass Mainland China (Recommended)"))
@@ -836,208 +835,7 @@ o.remove = function() end
 o = s:option(DummyValue, "_underlay_bar", "")
 o.template = m:template_path("/global/underlay_bar")
 
----- Group 2: Forwarding Ports (Localhost / Client scope & port exemptions live in Advanced Settings -> Forwarding Settings)
-local COMMON_TCP_PORTS = "22,25,53,80,143,443,853,873,5222,8080,8443,9418"
-
-local function get_fwd_sec_id()
-	local sid = nil
-	m:foreach("global_forwarding", function(gf)
-		sid = gf[".name"]
-		return false
-	end)
-	if sid and m:get(sid) then
-		return sid
-	end
-	if m:get("@global_forwarding[0]") then
-		return "@global_forwarding[0]"
-	end
-	return nil
-end
-
-local function ensure_fwd_sec_id()
-	local sid = get_fwd_sec_id()
-	if not sid and m.uci and m.uci.add then
-		sid = m.uci:add(m.config, "global_forwarding")
-	end
-	return sid or "@global_forwarding[0]"
-end
-
-local redir_port_validate = function(self, value, t)
-	value = api.normalize_net_token(value or "", "ports")
-	if value == "" then
-		return self.default
-	end
-	if value == "disable" then
-		return "disable"
-	end
-	for part in value:gmatch("[^,]+") do
-		local p1, p2 = part:match("^(%d+):(%d+)$")
-		if p1 and p2 then
-			local n1, n2 = tonumber(p1), tonumber(p2)
-			if not (n1 and n2 and n1 >= 1 and n2 <= 65535 and n1 <= n2) then
-				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
-			end
-		elseif part:match("^%d+$") then
-			local n = tonumber(part)
-			if not (n and n >= 1 and n <= 65535) then
-				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
-			end
-		else
-			return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
-		end
-	end
-	return value
-end
-
-local lan_mode_cur = m:get("@global[0]", "lan_access_mode") or "default"
-local active_lan_acl_cnt = 0
-m:foreach("lan_acl", function(r)
-	if r.enabled ~= "0" then active_lan_acl_cnt = active_lan_acl_cnt + 1 end
-end)
-
-local fwd_adv_url = api.url("other") .. "?tab=forwarding"
-local dev_acl_url = api.url("devices")
-local fwd_status_parts = {
-	string.format('<span style="opacity:0.68;">%s</span>', translate("TCP and UDP destination ports intercepted by transparent proxy"))
-}
-if not api.get_transparent_proxy_support() then
-	fwd_status_parts[#fwd_status_parts + 1] = string.format(
-		'<span class="pw-text-danger" style="font-weight:600;">⚠ %s</span>',
-		translate("Missing TProxy Components"))
-else
-	local lo_on = (m:get("@global[0]", "localhost_proxy") ~= "0")
-	local cl_on = (m:get("@global[0]", "client_proxy") ~= "0")
-	if not lo_on and not cl_on then
-		fwd_status_parts[#fwd_status_parts + 1] = string.format(
-			'<a href="%s" style="color:#d97706;font-weight:600;text-decoration:underline;">%s</a>',
-			fwd_adv_url, translate("Transparent Proxy Off"))
-	elseif not cl_on then
-		fwd_status_parts[#fwd_status_parts + 1] = string.format(
-			'<a href="%s" style="color:#d97706;font-weight:600;text-decoration:underline;">%s</a>',
-			fwd_adv_url, translate("Client Proxy Off"))
-	elseif not lo_on then
-		fwd_status_parts[#fwd_status_parts + 1] = string.format(
-			'<a href="%s" style="color:#2563eb;font-weight:600;text-decoration:underline;">%s</a>',
-			fwd_adv_url, translate("Localhost Proxy Off"))
-	end
-end
-if lan_mode_cur == "whitelist" then
-	fwd_status_parts[#fwd_status_parts + 1] = string.format(
-		'<a href="%s" style="color:#16a34a;font-weight:600;text-decoration:underline;">🛡 %s (%d)</a>',
-		dev_acl_url, translate("Whitelist Proxy Mode"), active_lan_acl_cnt)
-elseif active_lan_acl_cnt > 0 then
-	fwd_status_parts[#fwd_status_parts + 1] = string.format(
-		'<a href="%s" style="color:#16a34a;font-weight:600;text-decoration:underline;">⚡ %s (%d)</a>',
-		dev_acl_url, translate("Kernel Device Rules"), active_lan_acl_cnt)
-end
-fwd_status_parts[#fwd_status_parts + 1] = string.format(
-	'<a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-	fwd_adv_url, translate("Forwarding Settings"))
-
-add_divider("_div_forwarding", translate("Forwarding Ports"),
-	table.concat(fwd_status_parts, '<span style="opacity:0.68;"> · </span>'), false, true)
-
-o = s:option(Value, "_basic_tcp_redir_ports", translate("TCP Redir Ports"))
-o.forcewrite = true
-o.rmempty = false
-o:value(COMMON_TCP_PORTS, translate("Common Use"))
-o:value("1:65535", translate("All"))
-o:value("80,443", translate("Only Web"))
-o:value("disable", translate("Do Not Forward (Disable)"))
-o.default = COMMON_TCP_PORTS
-o.validate = redir_port_validate
-o.cfgvalue = function(self)
-	local fsec = get_fwd_sec_id()
-	local v = fsec and m:get(fsec, "tcp_redir_ports") or nil
-	return (v and v ~= "") and v or self.default
-end
-o.write = function(self, section, value)
-	local fsec = ensure_fwd_sec_id()
-	if m:get(fsec, "tcp_redir_ports") ~= value then
-		self.map.changed = true
-	end
-	m:set(fsec, "tcp_redir_ports", value)
-end
-o.remove = function() end
-
-o = s:option(Value, "_basic_udp_redir_ports", translate("UDP Redir Ports"),
-	(translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."):gsub("<br>", " ")))
-o.forcewrite = true
-o.rmempty = false
-o:value("1:65535", translate("All"))
-o:value("disable", translate("Do Not Forward (Disable)"))
-o:value("53", "DNS (53)")
-o.default = "1:65535"
-o.validate = redir_port_validate
-o.cfgvalue = function(self)
-	local fsec = get_fwd_sec_id()
-	local v = fsec and m:get(fsec, "udp_redir_ports") or nil
-	return (v and v ~= "") and v or self.default
-end
-o.write = function(self, section, value)
-	local fsec = ensure_fwd_sec_id()
-	if m:get(fsec, "udp_redir_ports") ~= value then
-		self.map.changed = true
-	end
-	m:set(fsec, "udp_redir_ports", value)
-end
-o.remove = function() end
-
-o = s:option(Flag, "_basic_disable_proxy_quic", translate("Disable Proxy QUIC (UDP 443)"),
-	translate("Block UDP 443 on proxied traffic so YouTube, Chrome, and overseas sites fall back to TCP/TLS seamlessly, avoiding evening ISP UDP QoS throttling while keeping domestic direct HTTP/3 untouched."))
-o.default = "1"
-o.forcewrite = true
-o.rmempty = false
-o.cfgvalue = function(self)
-	local fsec = get_fwd_sec_id()
-	local v = fsec and m:get(fsec, "udp_proxy_drop_ports") or nil
-	if v == nil then return "1" end
-	return (v ~= "disable" and v ~= "" and v ~= "0") and "1" or "0"
-end
-o.write = function(self, section, value)
-	local fsec = ensure_fwd_sec_id()
-	local cur = m:get(fsec, "udp_proxy_drop_ports")
-	local on = (tostring(value or "0") == "1")
-	local next_val
-	if on then
-		if cur and cur ~= "disable" and cur ~= "" and cur ~= "0" then
-			next_val = cur
-		else
-			next_val = "443"
-		end
-	else
-		next_val = "disable"
-	end
-	if cur ~= next_val then
-		self.map.changed = true
-		m:set(fsec, "udp_proxy_drop_ports", next_val)
-	end
-end
-o.remove = function() end
-
----- Group 3: Primary DNS Resolution (DNS backend auto-follows active node; manual override in Advanced Settings)
-local dns_adv_url = api.url("other") .. "?tab=adv"
-local dns_engine_desc
-if is_manual_l4_dns then
-	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span class="pw-text-warn" style="font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Remote anti-pollution DNS and domestic Direct DNS"),
-		translate("Filter Mode Locked"),
-		translatef("Requery DNS By %s", saved_dns_mode:upper()),
-		dns_adv_url, translate("Advanced DNS"))
-elseif saved_dns_auto == "0" and saved_dns_mode == "sing-box" then
-	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span class="pw-text-accent" style="font-weight:600;">%s: Sing-Box</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Remote anti-pollution DNS and domestic Direct DNS"),
-		translate("Filter Mode Locked"),
-		dns_adv_url, translate("Advanced DNS"))
-else
-	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Remote anti-pollution DNS and domestic Direct DNS (engine auto-matches active node)"),
-		dns_adv_url, translate("Advanced DNS"))
-end
-add_divider("_div_dns", translate("DNS Resolution"), dns_engine_desc, false, true)
+---- Group 2: Primary DNS Resolution (anchored directly beneath _underlay_bar without redundant sub-heading)
 
 local allow_sb_ext_proto = has_singbox and true or false
 
@@ -1445,15 +1243,7 @@ o.forcewrite = true
 		o.remove = function() end
 	end
 
-	if not is_manual_l4_dns then
-		local fakedns_desc = translate("Use FakeDNS work in the domain that proxy.")
-			.. "<br /><span style='opacity:0.76;'>"
-			.. translate("Effective only under single-process native Sing-Box takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active.")
-			.. "</span>"
-		o = s:option(Flag, "remote_fakedns", "FakeDNS", fakedns_desc)
-		o.default = "0"
-		o:depends({ _node_sel_shunt = "" })
-	end
+
 end
 
 -- Direct DNS (Outbound -> Domestic China Direct DNS; Return-to-China -> Local Overseas Direct DNS)
@@ -1667,6 +1457,5 @@ m:appendTemplate("/global/basic_footer", {
 	simple_map_json = api.jsonc.stringify(simple_node_map) or "{}"
 })
 
-m:appendTemplate("/include/port_scene_chips")
 
 return api.return_map(m)

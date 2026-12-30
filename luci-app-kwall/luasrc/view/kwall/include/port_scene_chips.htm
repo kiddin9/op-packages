@@ -86,7 +86,7 @@ local ps_i18n = {
 
 	var TARGET_SPECS = [
 		{
-			suffix: "_basic_tcp_redir_ports",
+			suffix: "tcp_redir_ports",
 			baseOnAll: COMMON_TCP,
 			scenes: [
 				{ label: "📱 " + T.fcm, ports: "5228:5230" },
@@ -96,7 +96,7 @@ local ps_i18n = {
 			]
 		},
 		{
-			suffix: "_basic_udp_redir_ports",
+			suffix: "udp_redir_ports",
 			baseOnAll: "53,443,8443",
 			scenes: [
 				{ label: "🎯 " + T.stun_rtc, ports: "3478,5349,19302" },

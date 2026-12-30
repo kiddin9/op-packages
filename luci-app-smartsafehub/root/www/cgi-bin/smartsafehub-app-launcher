@@ -8,13 +8,13 @@ reject() {
  printf 'Status: %s\r\nContent-Type: text/plain; charset=UTF-8\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"
  exit 0
 }
-case "${REQUEST_METHOD:-}" in GET|HEAD) ;; *) reject '405 Method Not Allowed' 'Method not allowed';; esac
+case "${REQUEST_METHOD:-}:${PATH_INFO:-}" in GET:*|HEAD:*|OPTIONS:/ready) ;; *) reject '405 Method Not Allowed' 'Method not allowed';; esac
 # A CGI environment variable is not a client-supplied HTTP header. Check the
 # kernel route to the actual peer, not X-Forwarded-For or a claimed Host.
 [ -z "${QUERY_STRING:-}" ] || reject '404 Not Found' 'Not found'
 asset="${PATH_INFO:-}"
 case "$asset" in
- ''|/style.css|/launcher.mjs|/qr.svg) ;;
+ ''|/ready|/style.css|/launcher.mjs|/qr.mjs|/qr.svg) ;;
  *) reject '404 Not Found' 'Not found';;
 esac
 case "${REMOTE_ADDR:-}" in ''|*[!0-9a-fA-F:.]*) reject '403 Forbidden' 'LAN only';; esac
@@ -46,6 +46,22 @@ printf '%s\n' "$route" | awk -v peer="$REMOTE_ADDR" -v dev="$lan_device" '
  }
  END { if (!ok) exit 1 }
 ' || reject '403 Forbidden' 'LAN only'
+# Only the LAN IP may answer this check. Do not expose the launcher, RPC,
+# private addresses, account or device state via cross-origin requests.
+if [ "$asset" = /ready ]; then
+ case "$host" in "$lan_ip"|"$lan_ip:80") ;; *) reject '403 Forbidden' 'IP only';; esac
+ [ "${HTTP_ORIGIN:-}" = https://apps.smartsafehub.com ] || reject '403 Forbidden' 'Invalid origin'
+ if [ "$REQUEST_METHOD" = OPTIONS ]; then
+  [ "${HTTP_ACCESS_CONTROL_REQUEST_METHOD:-GET}" = GET ] || reject '405 Method Not Allowed' 'GET only'
+  printf 'Status: 204 No Content\r\nAccess-Control-Allow-Methods: GET\r\n'
+  if [ "${HTTP_ACCESS_CONTROL_REQUEST_PRIVATE_NETWORK:-true}" = true ]; then
+   printf 'Access-Control-Allow-Private-Network: true\r\n'
+  fi
+ fi
+ printf 'Access-Control-Allow-Origin: https://apps.smartsafehub.com\r\nVary: Origin\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\nX-Content-Type-Options: nosniff\r\n\r\n'
+ [ "$REQUEST_METHOD" != GET ] || printf 'SmartSafeHub-Launcher/1'
+ exit 0
+fi
 # Preserve the application's old origin (including its browser storage).
 # Do not trust HTTP_HOST; the domain is a launcher-only origin in Phase 0.
 scheme=http
@@ -57,6 +73,7 @@ if [ -n "$asset" ]; then
  case "$asset" in
   /style.css) file="$assets/style.css"; mime='text/css; charset=UTF-8';;
   /launcher.mjs) file="$assets/launcher.mjs"; mime='text/javascript; charset=UTF-8';;
+  /qr.mjs) file="$assets/qr.mjs"; mime='text/javascript; charset=UTF-8';;
   /qr.svg) file="$assets/qr.svg"; mime='image/svg+xml';;
  esac
  [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ] || reject '404 Not Found' 'Not found'
@@ -147,4 +164,4 @@ else
   printf '</div></div><div class="app-info"><div class="card-meta"><span class="category" data-category-label="%s">%s</span><span class="app-status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">%s</svg><span data-i18n="%s">%s</span></span>%s</div><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="%s">%s</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$status_icon" "$state" "$status_label" "$admin_badge" "$title" "$desc" "$action" "$action_label"
  done
 fi
-cat "$assets/page-end.html"
+sed "s|__LAN_LAUNCHER__|$scheme://$lan_ip/cgi-bin/smartsafehub-app-launcher|g" "$assets/page-end.html"

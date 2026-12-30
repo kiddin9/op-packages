@@ -9,6 +9,7 @@ DAEMON="${SMARTSAFEHUB_RPC_JOBS_DAEMON:-start-stop-daemon}"
 SELF="${SMARTSAFEHUB_RPC_JOBS_SELF:-/usr/libexec/smartsafehub-rpc-jobs}"
 CATALOG="${SMARTSAFEHUB_RPC_JOBS_CATALOG:-/usr/libexec/smartsafehub-apps}"
 MANAGER="${SMARTSAFEHUB_RPC_JOBS_MANAGER:-/usr/libexec/smartsafehub-apps-manager}"
+HUB="${SMARTSAFEHUB_RPC_JOBS_HUB:-/usr/libexec/smartsafehub-apps-hub}"
 DEVICE="${SMARTSAFEHUB_RPC_JOBS_DEVICE:-/usr/libexec/smartsafehub-device}"
 # Match the Apps fetcher's trusted ROM-first firmware identity source.
 ROM_METADATA="${SMARTSAFEHUB_APPS_ROM_METADATA:-/rom/usr/share/smartsafehub/firmware.json}"
@@ -153,7 +154,8 @@ worker() {
  write_state "$job" running NONE "$argument" "$started"
  rc=0
  case "$job" in
-  catalog) "$CATALOG" || rc=$?;;
+  # Purchases only label the cards, so a failure never fails the catalog.
+  catalog) "$HUB" purchased >/dev/null 2>&1 || :; "$CATALOG" || rc=$?;;
   status) "$MANAGER" status || rc=$?;;
   sizes) "$MANAGER" sizes || rc=$?;;
   device-sync) "$DEVICE" status-sync || rc=$?;;

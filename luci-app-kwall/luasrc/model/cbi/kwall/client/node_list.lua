@@ -82,6 +82,15 @@ end
 
 function m.on_before_save(self)
 	apply_node_group_reorder(self)
+	local vm_form = luci.http.formvalue("pw_nl_view_mode")
+	if vm_form == "grid" or vm_form == "table" then
+		local gother_id = "@global_other[0]"
+		self:foreach("global_other", function(go)
+			gother_id = go[".name"]
+			return false
+		end)
+		self:set(gother_id, "node_list_view", vm_form)
+	end
 	local d_val = self:get(gsub_sec_id, "filter_discard_list")
 	local k_val = self:get(gsub_sec_id, "filter_keep_list")
 	self:set(gsub_sec_id, "filter_keyword_mode", compute_filter_mode(d_val, k_val))
@@ -119,9 +128,9 @@ o = s_gsub:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords
 
 o = s_gsub:option(ListValue, "post_update_workflow", translate("Post-Update Automated Workflow"),
 	translate("Automatically benchmark imported nodes with single-process batch URL test and sort fastest-first after subscription updates."))
-o.default = "0"
-o:value("0", translate("Update Nodes Only (Default)"))
-o:value("1", translate("Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)"))
+o.default = "1"
+o:value("1", translate("Auto URL Test & Sort Fastest-First (Sink Timeouts Safely, Default)"))
+o:value("0", translate("Update Nodes Only"))
 o:value("2", translate("Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort"))
 
 m:appendTemplate("/node_list/tab_footer")

@@ -1,13 +1,19 @@
 #!/bin/sh /etc/rc.common
 
+USE_PROCD=1
 START=99
 STOP=15
+
+EXTRA_COMMANDS="procd_hot_sync"
+EXTRA_HELP="	procd_hot_sync	Synchronize updated daemon manifest with procd without tearing down firewall"
 
 if [ -z "$IPKG_INSTROOT" ] && [ -f /usr/share/kwall/utils.sh ]; then
 	. /usr/share/kwall/utils.sh
 	APP_FILE=${APP_PATH}/app.sh
 	LOCK_FILE=${LOCK_PATH}/${CONFIG}.lock
 	PENDING_LOCK_FILE=${LOCK_PATH}/${CONFIG}_pending.lock
+	PROCD_STAGE_DIR="/var/run/${CONFIG}_procd"
+	PENDING_FINALIZE_FLAG="/var/run/${CONFIG}_pending_finalize"
 fi
 
 set_lock() {
@@ -23,17 +29,55 @@ set_lock_wait() {
 }
 
 unset_lock() {
-	flock -u 9
-	exec 9>&-
+	flock -u 9 2>/dev/null || true
+	exec 9>&- 2>/dev/null || true
+}
+
+all_disabled() {
+	[ "$(config_n_get @global[0] enabled 0)" != "1" ] &&
+	[ "$(config_n_get @global[0] socks_enabled 0)" != "1" ]
+}
+
+register_procd_manifest() {
+	[ -d "$PROCD_STAGE_DIR" ] || return 0
+	local _cf _id _ln _log _wf _arg
+	for _cf in "$PROCD_STAGE_DIR"/*.cmd; do
+		[ -f "$_cf" ] || continue
+		_id=""
+		_ln=""
+		_log=""
+		_wf=""
+		{
+			IFS= read -r _id
+			IFS= read -r _ln
+			IFS= read -r _log
+			IFS= read -r _wf
+			if [ -n "$_id" ]; then
+				procd_open_instance "$_id"
+				procd_set_param command /usr/share/kwall/procd_exec.sh "$_id" "$_ln" "$_log"
+				while IFS= read -r _arg; do
+					procd_append_param command "$_arg"
+				done
+				procd_set_param respawn "${respawn_threshold:-3600}" "${respawn_timeout:-2}" "${respawn_retry:-5}"
+				procd_set_param limits nofile="65535 65535"
+				[ -n "$_wf" ] && [ -f "$_wf" ] && procd_set_param file "$_wf"
+				procd_close_instance
+			fi
+		} < "$_cf"
+	done
+}
+
+procd_hot_sync() {
+	rc_procd register_procd_manifest
 }
 
 boot_func() {
-	rm -f ${LOCK_PATH}/${CONFIG}_ready.lock
-	if [ "$(uci -q get ${CONFIG}.@global[0].enabled)" = "1" ] || [ "$(uci -q get ${CONFIG}.@global[0].socks_enabled)" = "1" ]; then
+	rm -f "${LOCK_PATH}/${CONFIG}_ready.lock"
+	if ! all_disabled; then
 		local delay=$(uci -q get ${CONFIG}.@global_delay[0].start_delay || echo 1)
 		if [ "$delay" -gt 0 ] 2>/dev/null; then
 			echolog "执行启动延时 $delay 秒后再启动!"
-			sleep $delay
+			sleep "$delay"
 		fi
 		local _w=0
 		while [ "$_w" -lt 10 ]; do
@@ -73,37 +117,88 @@ boot_func() {
 		fi
 	fi
 	restart boot || return 1
-	touch ${LOCK_PATH}/${CONFIG}_ready.lock
+	touch "${LOCK_PATH}/${CONFIG}_ready.lock"
 }
 
 boot() {
 	( boot_func ) </dev/null >/dev/null 2>&1 &
 }
 
-start() {
-	local action=${2:-$1}
-	[ "$action" = "start" ] && action=
-	set_lock || { echolog "脚本已经在运行，不重复运行，退出."; return 0; }
-	"$APP_FILE" start "$action" 9>&-
-	unset_lock
+start_service() {
+	local action="${KWALL_START_ACTION:-$1}"
+	[ "$action" = "start" ] && action=""
+	local _locked=0
+	if [ "${KWALL_LOCK_HELD:-0}" != "1" ]; then
+		set_lock || { echolog "脚本已经在运行，不重复运行，退出."; return 0; }
+		_locked=1
+	fi
+	rm -f "$PENDING_FINALIZE_FLAG" 2>/dev/null
+	if all_disabled; then
+		rm -rf "$PROCD_STAGE_DIR" 2>/dev/null
+		"$APP_FILE" stop "$action" 9>&-
+		[ "$_locked" = "1" ] && unset_lock
+		return 0
+	fi
+	if command -v ubus >/dev/null 2>&1 && ubus list service >/dev/null 2>&1; then
+		if ! "$APP_FILE" prepare_daemons "$action" 9>&-; then
+			rm -rf "$PROCD_STAGE_DIR" 2>/dev/null
+			[ "$_locked" = "1" ] && unset_lock
+			return 1
+		fi
+		register_procd_manifest
+		printf '%s
+' "$action" > "$PENDING_FINALIZE_FLAG" 2>/dev/null
+	else
+		"$APP_FILE" start "$action" 9>&-
+	fi
+	[ "$_locked" = "1" ] && unset_lock
+	return 0
 }
 
-stop() {
-	local action=${2:-$1}
-	[ "$action" = "stop" ] && action=
-	set_lock_wait || { echolog "无法取得停止锁，退出."; return 1; }
+service_started() {
+	[ -f "$PENDING_FINALIZE_FLAG" ] || return 0
+	local _act=""
+	IFS= read -r _act < "$PENDING_FINALIZE_FLAG" 2>/dev/null || true
+	rm -f "$PENDING_FINALIZE_FLAG" 2>/dev/null
+	local _locked=0
+	if [ "${KWALL_LOCK_HELD:-0}" != "1" ]; then
+		set_lock_wait || return 1
+		_locked=1
+	fi
+	local _rc=0
+	if ! "$APP_FILE" finalize_start "$_act" 9>&-; then
+		_rc=1
+		procd_kill "$CONFIG" "" 2>/dev/null || true
+	fi
+	[ "$_locked" = "1" ] && unset_lock
+	return "$_rc"
+}
+
+stop_service() {
+	local action="${KWALL_STOP_ACTION:-$1}"
+	[ "$action" = "stop" ] && action=""
+	local _locked=0
+	if [ "${KWALL_LOCK_HELD:-0}" != "1" ]; then
+		set_lock_wait || { echolog "无法取得停止锁，退出."; return 1; }
+		_locked=1
+	fi
+	rm -f "$PENDING_FINALIZE_FLAG" 2>/dev/null
+	rm -rf "$PROCD_STAGE_DIR" 2>/dev/null
 	"$APP_FILE" stop "$action" 9>&-
-	unset_lock
+	[ "$_locked" = "1" ] && unset_lock
+	return 0
 }
 
-all_disabled() {
-	[ "$(config_n_get @global[0] enabled 0)" != "1" ] &&
-	[ "$(config_n_get @global[0] socks_enabled 0)" != "1" ]
+shutdown() {
+	rm -f "/etc/kwall/.run_sentinel" 2>/dev/null
+	if command -v lua >/dev/null 2>&1; then
+		lua -e "local ok, api = pcall(require, 'luci.kwall.api'); if ok and api and api.sync_logbook_to_flash then pcall(api.sync_logbook_to_flash) end" >/dev/null 2>&1 || true
+	fi
 }
 
 restart() {
-	local action=${2:-$1}
-	[ "$action" = "restart" ] && action=
+	local action="${2:-$1}"
+	[ "$action" = "restart" ] && action=""
 	if ! set_lock; then
 		mkdir -p "$LOCK_PATH" || return 1
 		if ! command exec 8>"$PENDING_LOCK_FILE"; then
@@ -128,10 +223,10 @@ restart() {
 	local update_status=1
 	for i in $(seq 1 300); do
 		if all_disabled; then
-			"$APP_FILE" stop "$action" 9>&-
-			local stop_status=$?
+			procd_kill "$CONFIG" "" 2>/dev/null || true
+			KWALL_LOCK_HELD=1 KWALL_STOP_ACTION="$action" stop_service
 			unset_lock
-			return "$stop_status"
+			return 0
 		fi
 		KWALL_UPDATE_LOCK="${LOCK_PATH}/${CONFIG}_sub_rule.lock" lua -e '
 			local nixio = require "nixio"
@@ -156,10 +251,11 @@ restart() {
 		unset_lock
 		return 0
 	fi
-	# KWALL_RESTART 标记本次停服属于重启流程，原子挂载重载防漏护盾并在新核心+防火墙就绪后无缝撤防。
 	trap '[ -x "${APP_PATH}/nftables.sh" ] && "${APP_PATH}/nftables.sh" reload_guard_off >/dev/null 2>&1 || true' INT TERM
-	KWALL_RESTART=1 "$APP_FILE" stop "$action" 9>&-
-	"$APP_FILE" start "$action" 9>&-
+	procd_kill "$CONFIG" "" 2>/dev/null || true
+	KWALL_LOCK_HELD=1 KWALL_RESTART=1 KWALL_STOP_ACTION="$action" stop_service
+	KWALL_LOCK_HELD=1 KWALL_START_ACTION="$action" rc_procd start_service
+	KWALL_LOCK_HELD=1 service_started
 	local _start_rc=$?
 	if [ -f "/var/run/${CONFIG}_reload_guard.state" ] && [ -x "${APP_PATH}/nftables.sh" ]; then
 		"${APP_PATH}/nftables.sh" reload_guard_off >/dev/null 2>&1 || true
@@ -169,8 +265,10 @@ restart() {
 	return "$_start_rc"
 }
 
-reload() {
-	echo "Warning: This service does not support configuration reloading"
-	echo "Performing full restart instead..."
-	restart
+reload_service() {
+	restart "$@"
+}
+
+service_triggers() {
+	procd_add_reload_trigger "${CONFIG}"
 }

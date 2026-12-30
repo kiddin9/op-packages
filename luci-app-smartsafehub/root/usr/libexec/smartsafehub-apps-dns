@@ -1,16 +1,19 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Use OpenWrt interface_name rather than a fixed IP or an upstream exception.
+# LAN interface addresses plus a local-only zone for other DNS record types.
 set -eu
 set -f
 name='apps.smartsafehub.com'
 key='dhcp.lan.interface_name'
+server='dhcp.@dnsmasq[0].server'
+owner='dhcp.@dnsmasq[0].smartsafehub_apps_local'
+zone="/$name/"
 init="${SMARTSAFEHUB_DNSMASQ_INIT:-/etc/init.d/dnsmasq}"
 action="${1:-}"
-case "$action" in --install|--remove|--check) ;; *) exit 2;; esac
+case "$action" in --install|--remove|--check|--recover|--diagnose) ;; *) exit 2;; esac
 [ "$#" -le 2 ] || exit 2
 [ "${2:-}" = '' ] || [ "$2" = --reload ] || exit 2
-[ "$action" != --check ] || [ "$#" -eq 1 ] || exit 2
+case "$action" in --check|--recover|--diagnose) [ "$#" -eq 1 ] || exit 2;; esac
 
 log() {
  printf '%s\n' "smartsafehub-apps-dns: $*" >&2
@@ -32,9 +35,9 @@ resolved() {
  answer="$(nslookup -timeout=2 -retry=1 -type=A "$name" 127.0.0.1 2>/dev/null)" || return 1
  printf '%s\n' "$answer" | awk -v domain="$name" -v expected="$lan_ip" '
   $1 == "Name:" { n=tolower($2); sub(/\.$/, "", n); matching=(n==domain) }
-  matching && $1 == "Address:" && $2 == expected { ok=1 }
-  matching && $1 == "Address" && $2 ~ /^[0-9]+:$/ && $3 == expected { ok=1 }
-  END { exit !ok }
+  matching && $1 == "Address:" { if ($2 == expected) ok=1; else bad=1 }
+  matching && $1 == "Address" && $2 ~ /^[0-9]+:$/ && NF >= 3 { if ($3 == expected) ok=1; else bad=1 }
+  END { exit (!ok || bad) }
  '
 }
 
@@ -43,8 +46,31 @@ get_lan() {
  case "$lan_ip" in ''|*[!0-9.]*) return 1;; esac
 }
 
+has_item() {
+ local entry
+ for entry in $(uci -q get "$1" || :); do
+  [ "$entry" != "$2" ] || return 0
+ done
+ return 1
+}
+
+configured() {
+ has_item "$key" "$name" && has_item "$server" "$zone"
+}
+
+if [ "$action" = --diagnose ]; then
+ printf 'LAN: %s\n' "$(lan_address || :)"
+ printf 'interface_name: %s\n' "$(uci -q get "$key" || :)"
+ if has_item "$server" "$zone"; then echo 'Local zone (including SVCB/HTTPS): configured'
+ else echo 'Local zone: missing'; fi
+ for type in A AAAA; do
+  nslookup -timeout=2 -retry=1 "-type=$type" "$name" 127.0.0.1 || :
+ done
+ action=--check
+fi
+
 if [ "$action" = --check ]; then
- if get_lan && resolved; then
+ if get_lan && configured && resolved; then
   printf '%s resolves to %s via 127.0.0.1\n' "$name" "$lan_ip"
   exit 0
  fi
@@ -52,17 +78,67 @@ if [ "$action" = --check ]; then
  exit 1
 fi
 
+# Only the existing health daemon and delayed LAN events invoke recovery.
+# Do not commit unrelated pending DHCP edits or interfere with a stopped resolver.
+if [ "$action" = --recover ]; then
+ [ "$(uci -q get dhcp.lan.interface || :)" = lan ] || exit 0
+ [ "$(uci -q get dhcp.lan.ignore || :)" != 1 ] || exit 0
+ # Multiple resolver instances require an explicit administrator choice.
+ [ -z "$(uci -q get 'dhcp.@dnsmasq[1]' || :)" ] || exit 0
+ [ "$(uci -q get 'dhcp.@dnsmasq[0].port' || :)" != 0 ] || exit 0
+ [ -x "$init" ] && pidof dnsmasq >/dev/null 2>&1 && get_lan || exit 0
+ dir="${SMARTSAFEHUB_APPS_DNS_RUNTIME:-/tmp/smartsafehub}"
+ mkdir -p "$dir"
+ lock="$dir/apps-dns.lock"
+ mkdir "$lock" 2>/dev/null || exit 0
+ trap 'rmdir "$lock" 2>/dev/null || :' EXIT
+ if configured && resolved; then exit 0; fi
+ # Require a second failure and limit service disruption to once per 30 minutes.
+ # Never restart DNS without a usable monotonic clock.
+ uptime_file="${SMARTSAFEHUB_APPS_DNS_UPTIME_FILE:-/proc/uptime}"
+ read -r now rest 2>/dev/null < "$uptime_file" || exit 0
+ now="${now%%.*}"
+ case "$now" in ''|*[!0-9]*) exit 0;; esac
+ retry=0
+ if [ -s "$dir/apps-dns.retry" ]; then read -r retry < "$dir/apps-dns.retry" || retry=0; fi
+ case "$retry" in ''|*[!0-9]*) retry=0;; esac
+ [ "$now" -ge "$retry" ] || exit 0
+ sleep 2
+ get_lan && pidof dnsmasq >/dev/null 2>&1 || exit 0
+ if configured && resolved; then exit 0; fi
+ pending="$(uci -q changes dhcp)" || exit 0
+ [ -z "$pending" ] || exit 0
+ echo "$((now + 1800))" > "$dir/apps-dns.retry"
+ action=--install
+ set -- --install --reload
+fi
+
 [ "$(uci -q get dhcp.lan || :)" = dhcp ] || exit 0
 [ "$(uci -q get dhcp.lan.interface || :)" = lan ] || exit 0
-found=0
-for item in $(uci -q get "$key" || :); do
- [ "$item" != "$name" ] || found=1
-done
+[ "$(uci -q get 'dhcp.@dnsmasq[0]' || :)" = dnsmasq ] || exit 0
 changed=0
-case "$action:$found" in
- --install:0) uci -q add_list "$key=$name"; changed=1;;
- --remove:1) uci -q del_list "$key=$name"; changed=1;;
-esac
+if [ "$action" = --install ]; then
+ if ! has_item "$key" "$name"; then
+  uci -q add_list "$key=$name"
+  changed=1
+ fi
+ # Empty server address means local-only. Never replace upstream DNS servers.
+ if ! has_item "$server" "$zone"; then
+  uci -q add_list "$server=$zone"
+  uci -q set "$owner=1"
+  changed=1
+ fi
+else
+ if has_item "$key" "$name"; then
+  uci -q del_list "$key=$name"
+  changed=1
+ fi
+ if [ "$(uci -q get "$owner" || :)" = 1 ]; then
+  if has_item "$server" "$zone"; then uci -q del_list "$server=$zone"; fi
+  uci -q delete "$owner"
+  changed=1
+ fi
+fi
 [ "$changed" = 0 ] || uci -q commit dhcp
 # First boot: only write UCI; OpenWrt starts dnsmasq with the final config.
 [ "${2:-}" = --reload ] || exit 0

@@ -69,11 +69,16 @@ size="$(wc -c < "$rom")" || unavailable
 [ "$size" -gt 0 ] && [ "$size" -le 16384 ] || unavailable
 board="$(cat "$board_file")" || unavailable
 data_id=2
-product_id=
+three=0
 case "$board" in
 	iptime,ax3000sm) code=iptime-ax3000sm; product_id=ax3ksm ;;
-	iptime,ax3000q)
-		code=iptime-ax3000q; product_id=ax3000q
+	# AX3000SE and AX3000Q share the board and the three-volume layout.
+	iptime,ax3000q|iptime,ax3000se)
+		three=1
+		case "$board" in
+			iptime,ax3000q) code=iptime-ax3000q; product_id=ax3000q ;;
+			*) code=iptime-ax3000se; product_id=ax3kse ;;
+		esac
 		# Factory installs observed before and after OEM restore use IDs 3 and 0.
 		# Select once for both mount tables, q_layout and allocation.
 		q_base="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/ubi/ubi0"
@@ -86,7 +91,6 @@ case "$board" in
 			esac
 		fi
 		;;
-	iptime,ax3000se) code=iptime-ax3000se ;;
 	*) unavailable ;;
 esac
 [ "$(jsonfilter -i "$rom" -e '@.schema' 2>/dev/null)" = 1 ] || unavailable
@@ -188,14 +192,13 @@ storage_state() {
     [ "$(cat "${b}_${data_id}/type" 2>/dev/null)" = dynamic ] &&
     [ "$(cat "${b}_${data_id}/corrupted" 2>/dev/null)" = 0 ] &&
     [ "$(cat "${b}_${data_id}/upd_marker" 2>/dev/null)" = 0 ]; then
-  if [ "$code" = iptime-ax3000q ] && ! q_layout "$b"; then echo invalid; return; fi
+  if [ "$three" = 1 ] && ! q_layout "$b"; then echo invalid; return; fi
   echo persistent
  else
   echo invalid
  fi
 }
-storage=unknown
-[ -z "$product_id" ] || storage="$(storage_state)"
+storage="$(storage_state)"
 # SMARTSAFEHUB_INSTALL_IDENTITY_SCHEMA=5
 # SMARTSAFEHUB_INSTALL_IDENTITY_SCHEMA=6
 # Read-only capacity evidence. Unknown layout or failed reads never offer optimization.
@@ -206,7 +209,7 @@ allocation() (
  for path in "${b}_"*; do
   [ -d "$path" ] || return 1
   id="${path##*_}"
-  if [ "$code" = iptime-ax3000q ]; then
+  if [ "$three" = 1 ]; then
    q_volume "$path" "$id" || return 1
   else
    case "$id" in 0) name=kernel ;; 1) name=rootfs ;; 2) name=rootfs_data ;; 3) name=kernel2 ;; 4) name=rootfs2 ;; *) return 1 ;; esac
@@ -221,7 +224,7 @@ allocation() (
   sum=$((sum+n)); count=$((count+1))
   [ "$id" != "$data_id" ] || data="$n"
  done
- if [ "$code" = iptime-ax3000q ]; then [ "$count" = 3 ] || return 1; else [ "$count" = 5 ] || return 1; fi
+ if [ "$three" = 1 ]; then [ "$count" = 3 ] || return 1; else [ "$count" = 5 ] || return 1; fi
  free="$(cat "$b/avail_eraseblocks" 2>/dev/null)" || return 1
  total="$(cat "$b/total_eraseblocks" 2>/dev/null)" || return 1
  case "$free" in 0) ;; ""|0*|*[!0-9]*) return 1 ;; esac
@@ -289,7 +292,6 @@ bootloader_mac() (
  printf '%s\n' "$mac" | tr 'A-F' 'a-f'
 )
 if [ "$schema" = 5 ] || [ "$schema" = 6 ]; then
- [ -n "$product_id" ] || reply '400 Bad Request' '{"error":"schema"}'
  # Use the actual L3 LAN interface already checked against the direct route.
  lan_mac="$(cat "${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/net/$dev/address" 2>/dev/null)" || unavailable
  valid_mac "$lan_mac" || unavailable
@@ -321,6 +323,6 @@ if [ "$schema" = 3 ]; then
  reply '200 OK' "{\"schema\":3,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
 fi
 # Older clients cannot interpret storage. Do not advertise success on a RAM overlay.
-[ -z "$product_id" ] || [ "$storage" = persistent ] || unavailable
+[ "$storage" = persistent ] || unavailable
 # Only fixed model codes and validated ASCII build IDs reach JSON interpolation.
 reply '200 OK' "{\"schema\":2,\"device_code\":\"$code\",\"build_id\":\"$build\"}"

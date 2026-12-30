@@ -226,16 +226,7 @@ local function build_common(node)
 		end
 
 	elseif net == "http" then
-		-- Use TCP + HTTP camouflage so each core selects its matching transport.
-		o.transport.type = "tcp"
-		o.transport.headerType = "http"
-		o.transport.host = node.server
-		o.transport.path = "/"
-		local opts = node["http-opts"]
-		if opts then
-			o.transport.host = join_list(opts.host) or find_host_header(opts.headers) or o.transport.host
-			o.transport.path = join_list(opts.path) or o.transport.path
-		end
+		o._unsupported_transport = "tcp-http-guise"
 
 	elseif net == "h2" then
 		local opts = node["h2-opts"]
@@ -244,28 +235,8 @@ local function build_common(node)
 			o.transport.path = opts.path
 		end
 
-	elseif net == "kcp" or net == "mkcp" then
-		o.transport.type = "kcp"
-		local opts = node["kcp-opts"]
-		if opts then
-			o.transport.headerType = opts.headerType
-			o.transport.seed = opts.seed
-			o.transport.kcp_mtu = opts.mtu
-			o.transport.kcp_tti = opts.tti
-			o.transport.kcp_up = opts.uplinkCapacity
-			o.transport.kcp_down = opts.downlinkCapacity
-			o.transport.kcp_cong = opts.congestion and "1" or nil
-			o.transport.kcp_rbuf = opts.readBufferSize
-			o.transport.kcp_wbuf = opts.writeBufferSize
-		end
-
-	elseif net == "quic" then
-		local opts = node["quic-opts"]
-		if opts then
-			o.transport.headerType = opts.headerType
-			o.transport.quicSecurity = opts.security
-			o.transport.key = opts.key
-		end
+	elseif net == "kcp" or net == "mkcp" or net == "quic" then
+		o._unsupported_transport = net
 
 	elseif net == "xhttp" or net == "splithttp" then
 		o.transport.type = "xhttp"
@@ -330,6 +301,9 @@ end
 -- VLESS
 local function encode_vless(node)
 	local o = build_common(node)
+	if o._unsupported_transport then
+		return 1, "订阅转换 → 丢弃 VLESS 节点：" .. tostring(node.name or "") .. "，已移除旧版传输层 (" .. tostring(o._unsupported_transport) .. ")"
+	end
 
 	local link = "vless://" .. node.uuid .. "@" .. o.server .. ":" .. o.port
 	local p = {}
@@ -358,21 +332,10 @@ local function encode_vless(node)
 
 	-- transport
 	add_param(p, "type", o.transport.type)
-	add_param(p, "headerType", o.transport.headerType)
 	add_param(p, "host", o.transport.host)
 	add_param(p, "path", o.transport.path)
 	add_param(p, "serviceName", o.transport.serviceName)
 	add_param(p, "authority", o.transport.authority)
-	add_param(p, "seed", o.transport.seed)
-	add_param(p, "kcp_mtu", o.transport.kcp_mtu)
-	add_param(p, "kcp_tti", o.transport.kcp_tti)
-	add_param(p, "kcp_up", o.transport.kcp_up)
-	add_param(p, "kcp_down", o.transport.kcp_down)
-	add_param(p, "kcp_cong", o.transport.kcp_cong)
-	add_param(p, "kcp_rbuf", o.transport.kcp_rbuf)
-	add_param(p, "kcp_wbuf", o.transport.kcp_wbuf)
-	add_param(p, "quicSecurity", o.transport.quicSecurity)
-	add_param(p, "key", o.transport.key)
 	add_param(p, "mode", o.transport.mode)
 	add_param(p, "extra", o.transport.extra)
 	if node.tfo then add_param(p, "tfo", true) end
@@ -387,6 +350,9 @@ end
 -- Trojan
 local function encode_trojan(node)
 	local o = build_common(node)
+	if o._unsupported_transport then
+		return 1, "订阅转换 → 丢弃 Trojan 节点：" .. tostring(node.name or "") .. "，已移除旧版传输层 (" .. tostring(o._unsupported_transport) .. ")"
+	end
 
 	local link = "trojan://" .. urlencode(node.password) .. "@" .. o.server .. ":" .. o.port
 	local p = {}
@@ -406,21 +372,10 @@ local function encode_trojan(node)
 	add_param(p, "vcn", o.tls.vcn)
 	add_param(p, "allowInsecure", o.tls.insecure)
 	add_param(p, "type", o.transport.type)
-	add_param(p, "headerType", o.transport.headerType)
 	add_param(p, "host", o.transport.host)
 	add_param(p, "path", o.transport.path)
 	add_param(p, "serviceName", o.transport.serviceName)
 	add_param(p, "authority", o.transport.authority)
-	add_param(p, "seed", o.transport.seed)
-	add_param(p, "kcp_mtu", o.transport.kcp_mtu)
-	add_param(p, "kcp_tti", o.transport.kcp_tti)
-	add_param(p, "kcp_up", o.transport.kcp_up)
-	add_param(p, "kcp_down", o.transport.kcp_down)
-	add_param(p, "kcp_cong", o.transport.kcp_cong)
-	add_param(p, "kcp_rbuf", o.transport.kcp_rbuf)
-	add_param(p, "kcp_wbuf", o.transport.kcp_wbuf)
-	add_param(p, "quicSecurity", o.transport.quicSecurity)
-	add_param(p, "key", o.transport.key)
 	add_param(p, "mode", o.transport.mode)
 	add_param(p, "extra", o.transport.extra)
 	if node.tfo then add_param(p, "tfo", true) end
@@ -434,7 +389,13 @@ end
 
 -- VMess
 local function encode_vmess(node)
+	if (tonumber(node.alterId) or 0) > 0 then
+		return 1, "订阅转换 → 丢弃 VMess 节点：" .. tostring(node.name or "") .. "，已移除非 AEAD 旧版 VMess (alterId > 0)"
+	end
 	local o = build_common(node)
+	if o._unsupported_transport then
+		return 1, "订阅转换 → 丢弃 VMess 节点：" .. tostring(node.name or "") .. "，已移除旧版传输层 (" .. tostring(o._unsupported_transport) .. ")"
+	end
 
 	local obj = {
 		v = "2",
@@ -442,11 +403,11 @@ local function encode_vmess(node)
 		add = node.server,
 		port = tostring(node.port),
 		id = node.uuid,
-		aid = tostring(node.alterId or 0),
+		aid = "0",
 		net = o.transport.type,
 		security = node.cipher,
 		scy = node.cipher,
-		type = o.transport.headerType or "none",
+		type = "none",
 		host = o.transport.host or "",
 		path = o.transport.path or "",
 		tls = o.tls.security == "tls" and "tls" or "",
@@ -459,16 +420,6 @@ local function encode_vmess(node)
 		insecure = o.tls.insecure and "1" or "0",
 		tfo = node.tfo and "1" or "0",
 		spki = o.tls.spki,
-		seed = o.transport.seed,
-		kcp_mtu = o.transport.kcp_mtu,
-		kcp_tti = o.transport.kcp_tti,
-		kcp_up = o.transport.kcp_up,
-		kcp_down = o.transport.kcp_down,
-		kcp_cong = o.transport.kcp_cong,
-		kcp_rbuf = o.transport.kcp_rbuf,
-		kcp_wbuf = o.transport.kcp_wbuf,
-		quicSecurity = o.transport.quicSecurity,
-		key = o.transport.key,
 		mode = o.transport.mode,
 		extra = o.transport.extra,
 		detour = node["dialer-proxy"],
@@ -493,7 +444,6 @@ local function encode_ss(node)
 	node.cipher = raw_c
 	local ss_method = {
 		["none"]=1, ["aes-128-gcm"]=1, ["aes-192-gcm"]=1, ["aes-256-gcm"]=1, ["chacha20-ietf-poly1305"]=1, ["xchacha20-ietf-poly1305"]=1, ["2022-blake3-aes-128-gcm"]=1, ["2022-blake3-aes-256-gcm"]=1, ["2022-blake3-chacha20-poly1305"]=1,
-		["aes-128-ctr"]=1, ["aes-192-ctr"]=1, ["aes-256-ctr"]=1, ["aes-128-cfb"]=1, ["aes-192-cfb"]=1, ["aes-256-cfb"]=1, ["rc4-md5"]=1, ["chacha20-ietf"]=1, ["xchacha20"]=1,
 	}
 	if not ss_method[node.cipher or ""] then
 		return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，加密算法 '" .. tostring(node.cipher or "empty") .. "' 已被现代内核弃用（建议改用 aes-128-gcm / chacha20-ietf-poly1305 / 2022-blake3 系列）"
@@ -508,104 +458,28 @@ local function encode_ss(node)
 	if node.udp then add_param(p, "udp", true) end
 	if node["udp-over-tcp"] then add_param(p, "uot", true) end
 
-	if node.plugin then
-		local plugin = (node.plugin == "obfs") and "obfs-local" or node.plugin
-		if plugin == "shadow-tls" then
-			local shadow_tls = base64(json.stringify(node["plugin-opts"] or {}))
-			add_param(p, "shadow-tls", shadow_tls)
-		elseif (plugin == "obfs-local" or plugin == "v2ray-plugin") and type(node._raw_sip003_opts) == "string" then
-			add_param(p, "plugin", plugin .. ";" .. node._raw_sip003_opts)
-		elseif plugin == "obfs-local" or plugin == "v2ray-plugin" then
-			local opts = {}
-			for k, v in pairs(node["plugin-opts"] or {}) do
-				if plugin == "obfs-local" then
-					if k == "mode" then k = "obfs" end
-					if k == "host" then k = "obfs-host" end
-				elseif plugin == "v2ray-plugin" then
-					if k == "mode" and v == "websocket" then
-						v = nil
-					elseif type(v) == "boolean" then
-						if v == true then
-							table.insert(opts, k)
-						end
-						v = nil
-					end
+	if node.plugin and node.plugin ~= "" and node.plugin ~= "none" then
+		if node.plugin == "shadow-tls" then
+			if type(node._raw_sip003_opts) == "string" and node._raw_sip003_opts ~= "" then
+				add_param(p, "plugin", "shadow-tls;" .. node._raw_sip003_opts)
+			else
+				local popts = type(node["plugin-opts"]) == "table" and inherit(node["plugin-opts"]) or {}
+				local st_v = tostring(popts.version or "3")
+				if st_v == "1" or st_v == "2" then
+					return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，已移除旧版 ShadowTLS v1/v2"
 				end
-				if v ~= nil then
-					if type(v) == "boolean" then
-						v = v and "1" or "0"
-					end
-					table.insert(opts, k .. "=" .. v)
-				end
+				popts.version = 3
+				local shadow_tls = base64(json.stringify(popts))
+				add_param(p, "shadow-tls", shadow_tls)
 			end
-			if #opts > 0 then plugin = plugin .. ";" .. table.concat(opts, ";") end
-			add_param(p, "plugin", plugin)
 		else
-			return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，因 Core 不支持 " .. plugin .. " 插件"
+			return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，已移除外置 SIP003 插件 (" .. tostring(node.plugin) .. ")"
 		end
-	elseif node.network and node.network ~= "" then
-		local o = build_common(node)
-		add_param(p, "type", o.transport.type)
-		add_param(p, "headerType", o.transport.headerType)
-		add_param(p, "host", o.transport.host)
-		add_param(p, "path", o.transport.path)
-		add_param(p, "serviceName", o.transport.serviceName)
-		add_param(p, "authority", o.transport.authority)
-		add_param(p, "seed", o.transport.seed)
-		add_param(p, "kcp_mtu", o.transport.kcp_mtu)
-		add_param(p, "kcp_tti", o.transport.kcp_tti)
-		add_param(p, "kcp_up", o.transport.kcp_up)
-		add_param(p, "kcp_down", o.transport.kcp_down)
-		add_param(p, "kcp_cong", o.transport.kcp_cong)
-		add_param(p, "kcp_rbuf", o.transport.kcp_rbuf)
-		add_param(p, "kcp_wbuf", o.transport.kcp_wbuf)
-		add_param(p, "quicSecurity", o.transport.quicSecurity)
-		add_param(p, "key", o.transport.key)
-		add_param(p, "mode", o.transport.mode)
-		add_param(p, "extra", o.transport.extra)
-		add_param(p, "security", o.tls.security)
-		add_param(p, "pbk", o.tls.pbk)
-		add_param(p, "sid", o.tls.sid)
-		add_param(p, "spx", o.tls.spx)
-		add_param(p, "pqv", o.tls.pqv)
-	add_param(p, "rpq", o.tls.rpq)
-		add_param(p, "sni", o.tls.sni)
-		add_param(p, "fp", o.tls.fp)
-		add_param(p, "alpn", o.tls.alpn)
-		add_param(p, "ech", o.tls.ech)
-		add_param(p, "pcs", o.tls.pcs)
-		add_param(p, "spki", o.tls.spki)
-		add_param(p, "vcn", o.tls.vcn)
-		add_param(p, "allowInsecure", o.tls.insecure)
-		if node.tfo then add_param(p, "tfo", true) end
+	elseif node.network and node.network ~= "" and tostring(node.network):lower() ~= "tcp" and tostring(node.network):lower() ~= "raw" then
+		return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，原生 SS 出站不支持外置传输层 (" .. tostring(node.network) .. ")"
+	elseif node.tfo then
+		add_param(p, "tfo", true)
 	end
-
-	if #p > 0 then
-		link = link .. "?" .. table.concat(p, "&")
-	end
-
-	return 0, link .. "#" .. urlencode(node.name or "")
-end
-
--- Hysteria
-local function encode_hysteria(node)
-	if node.protocol and node.protocol ~= "udp" then
-		return 1, "订阅转换 → 丢弃 Hysteria 节点：" .. node.name .. "，当前 Core 不支持 " .. node.protocol .. " 传输"
-	end
-	local link = "hysteria://" .. host_format(node.server) .. ":" .. (node.port or "")
-	local p = {}
-
-	add_param(p, "auth", node["auth-str"])
-	add_param(p, "mport", node.ports)
-	add_param(p, "obfsParam", node.obfs)
-	add_param(p, "sni", node.sni)
-	add_param(p, "upmbps", bandwidth_mbps(node.up))
-	add_param(p, "downmbps", bandwidth_mbps(node.down))
-	add_param(p, "insecure", node["skip-cert-verify"] == true)
-	add_param(p, "vcn", node["name-cert-verify"])
-	add_param(p, "pinSHA256", node.fingerprint)
-
-	add_param(p, "alpn", build_alpn(node.alpn))
 
 	if #p > 0 then
 		link = link .. "?" .. table.concat(p, "&")
@@ -616,6 +490,9 @@ end
 
 -- Hysteria2
 local function encode_hysteria2(node)
+	if node.obfs and node.obfs ~= "" and node.obfs ~= "salamander" then
+		return 1, "订阅转换 → 丢弃 Hysteria2 节点：" .. tostring(node.name or "") .. "，已移除 " .. tostring(node.obfs) .. " 混淆（仅支持 salamander）"
+	end
 	-- Hopping subscriptions may omit port; keep a valid fallback for all cores.
 	local port = node.port or tostring(node.ports or ""):match("^%s*(%d+)")
 	local link = "hysteria2://" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. port
@@ -625,8 +502,6 @@ local function encode_hysteria2(node)
 	add_param(p, "hopInterval", node["hop-interval"])
 	add_param(p, "obfs", node.obfs)
 	add_param(p, "obfs-password", node["obfs-password"])
-	add_param(p, "minPacketSize", node["obfs-min-packet-size"])
-	add_param(p, "maxPacketSize", node["obfs-max-packet-size"])
 	add_param(p, "upmbps", bandwidth_mbps(node.up))
 	add_param(p, "downmbps", bandwidth_mbps(node.down))
 	add_param(p, "ech", build_ech(node))
@@ -707,44 +582,6 @@ local function encode_anytls(node)
 	add_param(p, "spki", o.tls.spki)
 	add_param(p, "vcn", o.tls.vcn)
 	add_param(p, "insecure", o.tls.insecure)
-
-	if #p > 0 then
-		link = link .. "?" .. table.concat(p, "&")
-	end
-
-	return 0, link .. "#" .. urlencode(node.name or "")
-end
-
--- snell
-local function encode_snell(node)
-	local err_msg
-	local obfs = node["obfs-opts"] or {}
-	if obfs.mode and obfs.mode ~= "http" and obfs.mode ~= "tls" and obfs.mode ~= "none" then
-		err_msg = obfs.mode
-	end
-	if err_msg then
-		err_msg = "订阅转换 → 丢弃 Snell 节点：" .. (node.name or "") .. "，因 Sing-Box 不支持 Snell + " .. err_msg
-		return 1, err_msg
-	end
-	local version = node.version and tonumber(node.version) or 4
-	version = (version == 5) and 4 or version
-	if version < 4 then
-		err_msg = "订阅转换 → 丢弃 Snell 节点：" .. (node.name or "") .. "，因 Sing-Box 不支持 Snell 版本小于 4"
-		return 1, err_msg
-	end
-
-	local link = "snell://" .. host_format(node.server) .. ":" .. node.port
-	local p = {}
-
-	add_param(p, "psk", node.psk)
-	add_param(p, "userkey", node.userkey)
-	add_param(p, "mode", node.mode)
-	add_param(p, "version", version)
-	if obfs.mode == "http" then
-		add_param(p, "obfs", "http")
-		add_param(p, "obfs-host", obfs.host)
-	end
-	add_param(p, "reuse", node.reuse and "1" or "0")
 
 	if #p > 0 then
 		link = link .. "?" .. table.concat(p, "&")
@@ -850,74 +687,6 @@ local function encode_masque(node)
 	return 0, link .. "#" .. urlencode(node.name or "")
 end
 
--- Mieru
-local function encode_mieru(node)
-	if not api.singbox_has_mieru() then
-		return 1, "订阅转换 → 丢弃 Mieru 节点：" .. tostring(node.name) .. "，当前核心未包含 with_mieru。"
-	end
-	local prange = node["port-range"] or node.ports
-	if type(prange) == "table" then prange = table.concat(prange, ",") end
-	local port = node.port or tostring(prange or ""):match("^%s*(%d+)") or "443"
-	local link = "mieru://" .. urlencode(node.username or "") .. ":" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. tostring(port)
-	local p = {}
-	add_param(p, "transport", (node.transport or "TCP"):upper())
-	add_param(p, "port-range", prange)
-	add_param(p, "multiplexing", node.multiplexing)
-	add_param(p, "handshake-mode", node["handshake-mode"] or node.handshake_mode)
-	add_param(p, "mtu", node.mtu)
-	if #p > 0 then link = link .. "?" .. table.concat(p, "&") end
-	return 0, link .. "#" .. urlencode(node.name or "")
-end
-
--- Sudoku
-local function encode_sudoku(node)
-	if not (api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_sudoku", 1, true)) then
-		return 1, "订阅转换 → 丢弃 Sudoku 节点：" .. tostring(node.name) .. "，当前核心未启用 with_sudoku。"
-	end
-	local link = "sudoku://" .. urlencode(node.key or node.password or "") .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
-	local p = {}
-	add_param(p, "aead", node["aead-method"] or node.aead_method)
-	add_param(p, "table_type", node["table-type"] or node.table_type)
-	add_param(p, "padding_min", node["padding-min"] or node.padding_min)
-	add_param(p, "padding_max", node["padding-max"] or node.padding_max)
-	add_param(p, "custom_table", node["custom-table"] or node.custom_table)
-	add_param(p, "multiplex", node.multiplex)
-	if node["http-mask"] ~= nil then
-		add_param(p, "http_mask", node["http-mask"] and "1" or "0")
-	end
-	add_param(p, "mode", node["http-mask-mode"])
-	add_param(p, "host", node["http-mask-host"])
-	add_param(p, "path_root", node["path-root"])
-	if node.tls then
-		add_param(p, "tls", "1")
-		add_param(p, "sni", node.sni or node.servername)
-		add_param(p, "insecure", node["skip-cert-verify"] == true)
-	end
-	if #p > 0 then link = link .. "?" .. table.concat(p, "&") end
-	return 0, link .. "#" .. urlencode(node.name or "")
-end
-
--- TrustTunnel
-local function encode_trusttunnel(node)
-	if not (api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_trusttunnel", 1, true)) then
-		return 1, "订阅转换 → 丢弃 TrustTunnel 节点：" .. tostring(node.name) .. "，当前核心未启用 with_trusttunnel。"
-	end
-	local link = "trusttunnel://" .. urlencode(node.username or "") .. ":" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
-	local p = {}
-	if node.quic then add_param(p, "quic", "1") end
-	if node["health-check"] ~= nil then add_param(p, "health_check", node["health-check"] and "1" or "0") end
-	add_param(p, "congestion", node["congestion-controller"])
-	add_param(p, "sni", node.sni or node.servername)
-	if node["disable-sni"] then add_param(p, "disable_sni", "1") end
-	add_param(p, "insecure", node["skip-cert-verify"] == true)
-	add_param(p, "alpn", build_alpn(node.alpn))
-	add_param(p, "fp", node["client-fingerprint"])
-	add_param(p, "spki", node["spki-fingerprint"])
-	add_param(p, "ech", build_ech(node))
-	if #p > 0 then link = link .. "?" .. table.concat(p, "&") end
-	return 0, link .. "#" .. urlencode(node.name or "")
-end
-
 local function encode_node(node)
 	if type(node) ~= "table" or not node.type or not node.name then
 		return 1, "订阅转换 → 跳过格式不完整的节点。"
@@ -929,13 +698,13 @@ local function encode_node(node)
 		node["public-key"], node["pre-shared-key"], node.reserved = peer["public-key"], peer["pre-shared-key"], peer.reserved
 	end
 	local allow_empty_ep = (node.type == "warp" or (node.type == "masque" and api.is_singbox_extended()))
-	local has_port = node.port or ((node.type == "hysteria2" or node.type == "mieru") and (node.ports or node["port-range"]))
+	local has_port = node.port or (node.type == "hysteria2" and node.ports)
 	if not allow_empty_ep and (not node.server or node.server == "" or not has_port) then
 		return 1, "订阅转换 → 丢弃节点：" .. tostring(node.name) .. "，节点信息不完整。"
 	end
 
 	local t = node.type
-	if t == "hysteria" or t == "hysteria2" then
+	if t == "hysteria2" then
 		local up, down = bandwidth_mbps(node.up), bandwidth_mbps(node.down)
 		if (node.up ~= nil and up == nil) or (node.down ~= nil and down == nil) then
 			return 1, "订阅转换 → 丢弃节点：" .. tostring(node.name) .. "，带宽格式不正确。"
@@ -978,17 +747,12 @@ local function encode_node(node)
 	elseif t == "http" or t == "https" then
 		if t == "https" then node.tls = true end
 		rc, res = encode_socks_or_http(node, true)
-	elseif t == "hysteria" then rc, res = encode_hysteria(node)
 	elseif t == "hysteria2" then rc, res = encode_hysteria2(node)
 	elseif t == "tuic" then rc, res = encode_tuic(node)
 	elseif t == "anytls" then rc, res = encode_anytls(node)
-	elseif t == "snell" then rc, res = encode_snell(node)
 	elseif t == "wireguard" then rc, res = encode_wireguard(node)
 	elseif t == "warp" then rc, res = encode_warp(node)
 	elseif t == "masque" then rc, res = encode_masque(node)
-	elseif t == "mieru" then rc, res = encode_mieru(node)
-	elseif t == "sudoku" then rc, res = encode_sudoku(node)
-	elseif t == "trusttunnel" then rc, res = encode_trusttunnel(node)
 	else
 		api.log("订阅转换 → 丢弃不支持的节点：" .. node.name .. "，节点类型：" .. t)
 		return
@@ -1189,8 +953,6 @@ local function convert_singbox_outbound_to_clash(ob)
 	if type(ob.obfs) == "table" and ob.obfs.type then
 		n.obfs = ob.obfs.type
 		n["obfs-password"] = ob.obfs.password
-		n["obfs-min-packet-size"] = ob.obfs.min_packet_size
-		n["obfs-max-packet-size"] = ob.obfs.max_packet_size
 	end
 	if type(ob.tls) == "table" and ob.tls.enabled then
 		n.tls = true
@@ -1228,6 +990,7 @@ local function convert_singbox_outbound_to_clash(ob)
 		elseif tr.type == "grpc" then
 			n["grpc-opts"] = { ["grpc-service-name"] = tr.service_name }
 		elseif tr.type == "http" then
+			n.network = "h2"
 			local host_v = type(tr.host) == "table" and tr.host[1] or tr.host
 			n["h2-opts"] = { path = tr.path, host = host_v and { host_v } or nil }
 		elseif tr.type == "httpupgrade" then
@@ -1316,48 +1079,6 @@ local function convert_singbox_outbound_to_clash(ob)
 	elseif map_type == "http" then
 		n.username = ob.username
 		n.password = ob.password
-	elseif map_type == "mieru" then
-		n.username = ob.username
-		n.password = ob.password
-		n.transport = ob.transport
-		n["port-range"] = type(ob.server_ports) == "table" and table.concat(ob.server_ports, ",") or ob.server_ports
-		n.multiplexing = ob.multiplexing
-		n["handshake-mode"] = ob.handshake_mode
-		n.mtu = ob.mtu
-	elseif map_type == "snell" then
-		n.psk = ob.psk
-		n.userkey = ob.userkey
-		n.version = ob.version
-		n.reuse = ob.reuse
-		n.mode = ob.mode
-		if ob.obfs_mode or ob.obfs_host then
-			n["obfs-opts"] = { mode = ob.obfs_mode, host = ob.obfs_host }
-		end
-	elseif map_type == "sudoku" then
-		n.key = ob.key
-		n["aead-method"] = ob.aead_method
-		n["table-type"] = ob.table_type
-		n["padding-min"] = ob.padding_min
-		n["padding-max"] = ob.padding_max
-		n["custom-table"] = ob.custom_table
-		n.multiplex = ob.multiplex
-		if type(ob.http_mask) == "table" then
-			n["http-mask"] = ob.http_mask.enabled == true
-			n["http-mask-mode"] = ob.http_mask.mode
-			n["http-mask-host"] = ob.http_mask.host
-			n["path-root"] = ob.http_mask.path_root
-			if type(ob.http_mask.tls) == "table" and ob.http_mask.tls.enabled then
-				n.tls = true
-				n.sni = ob.http_mask.tls.server_name
-				n["skip-cert-verify"] = ob.http_mask.tls.insecure == true
-			end
-		end
-	elseif map_type == "trusttunnel" then
-		n.username = ob.username
-		n.password = ob.password
-		n.quic = ob.quic == true or nil
-		n["health-check"] = ob.health_check
-		n["congestion-controller"] = ob.congestion_controller
 	end
 	if ob.encryption and ob.encryption ~= "" then n.encryption = ob.encryption end
 	if ob.tcp_fast_open == true then n.tfo = true end
@@ -1366,21 +1087,6 @@ local function convert_singbox_outbound_to_clash(ob)
 	end
 	if type(ob.bind_interface) == "string" and ob.bind_interface ~= "" then
 		n["interface-name"] = ob.bind_interface
-	end
-	if type(ob.transport) == "table" and (ob.transport.type == "mkcp" or ob.transport.type == "kcp") then
-		local tr = ob.transport
-		n.network = "kcp"
-		n["kcp-opts"] = {
-			headerType = tr.header_type,
-			seed = tr.seed,
-			mtu = tr.mtu,
-			tti = tr.tti,
-			uplinkCapacity = tr.uplink_capacity,
-			downlinkCapacity = tr.downlink_capacity,
-			congestion = tr.congestion,
-			readBufferSize = tr.read_buffer_size,
-			writeBufferSize = tr.write_buffer_size,
-		}
 	end
 	return n, false
 end
@@ -1469,7 +1175,7 @@ local function apply_xray_stream_settings(n, ss, ob_proxy_settings)
 	if type(ss) ~= "table" then ss = {} end
 	local net = tostring(ss.network or "tcp"):lower()
 	if net == "raw" then net = "tcp" end
-	if net == "mkcp" then net = "kcp" end
+	if net == "kcp" or net == "quic" or net:find("^mk") then n.network = net; return end
 	if net == "splithttp" then net = "xhttp" end
 
 	if net == "tcp" then
@@ -1531,29 +1237,7 @@ local function apply_xray_stream_settings(n, ss, ob_proxy_settings)
 			["grpc-mode"] = (gr_s.multiMode == true) and "multi" or nil,
 			authority = (gr_s.authority and gr_s.authority ~= "") and gr_s.authority or nil,
 		}
-	elseif net == "kcp" then
-		local kcp_s = type(ss.kcpSettings) == "table" and ss.kcpSettings or {}
-		local hdr_t = (type(kcp_s.header) == "table" and kcp_s.header.type) or kcp_s.headerType
-		n.network = "kcp"
-		n["kcp-opts"] = {
-			headerType = (hdr_t and hdr_t ~= "dns") and hdr_t or nil,
-			seed = kcp_s.seed,
-			mtu = tonumber(kcp_s.mtu),
-			tti = tonumber(kcp_s.tti),
-			uplinkCapacity = tonumber(kcp_s.uplinkCapacity),
-			downlinkCapacity = tonumber(kcp_s.downlinkCapacity),
-			congestion = (kcp_s.congestion == true),
-			readBufferSize = tonumber(kcp_s.readBufferSize),
-			writeBufferSize = tonumber(kcp_s.writeBufferSize),
-		}
-	elseif net == "quic" then
-		local q_s = type(ss.quicSettings) == "table" and ss.quicSettings or {}
-		n.network = "quic"
-		n["quic-opts"] = {
-			security = q_s.security,
-			key = q_s.key,
-			headerType = type(q_s.header) == "table" and q_s.header.type or nil,
-		}
+
 	elseif net == "xhttp" then
 		local xh_s = ss.xhttpSettings or ss.splithttpSettings
 		n.network = "xhttp"
@@ -1733,7 +1417,7 @@ local function convert_xray_outbound_to_clash_list(ob, resolved_name)
 			apply_xray_stream_settings(n, ss, ob.proxySettings)
 			out[#out + 1] = n
 		end
-	elseif proto == "hysteria2" or proto == "hysteria" then
+	elseif proto == "hysteria2" then
 		local hy_s = (type(ss) == "table" and type(ss.hysteriaSettings) == "table") and ss.hysteriaSettings or {}
 		local n = {
 			type = "hysteria2",
@@ -2073,10 +1757,9 @@ local function looks_like_share_uris(txt)
 	if scheme then
 		local known = {
 			vmess = true, vless = true, trojan = true, ss = true,
-			hysteria2 = true, hy2 = true, hysteria = true, tuic = true, anytls = true,
+			hysteria2 = true, hy2 = true, tuic = true, anytls = true,
 			wireguard = true, wg = true, socks = true, socks5 = true, socks5h = true,
-			http = true, https = true, masque = true, warp = true, mieru = true, mierus = true,
-			sudoku = true, trusttunnel = true, snell = true,
+			http = true, https = true, masque = true, warp = true,
 			["naive+https"] = true, ["naive+quic"] = true,
 		}
 		if known[scheme] then return true end
@@ -2138,7 +1821,7 @@ local _SURGE_KNOWN_PROTOCOLS = {
 	ss = true, shadowsocks = true, custom = true,
 	vmess = true, vless = true, trojan = true,
 	hysteria2 = true, ["tuic-v5"] = true, tuic = true,
-	anytls = true, snell = true, wireguard = true,
+	anytls = true, wireguard = true,
 }
 
 local function _surge_unquote(s)
@@ -2471,13 +2154,9 @@ local function _parse_surge_proxy_line(name, rhs, wg_sections, push_skip)
 			if push_skip then push_skip(name, "Shadowsocks 缺少加密方式或密码") end
 			return nil, false
 		end
-		if kv.obfs and (kv.obfs:lower() == "http" or kv.obfs:lower() == "tls") then
-			node.plugin = "obfs"
-			node["plugin-opts"] = {
-				mode = kv.obfs:lower(),
-				host = kv["obfs-host"] or "cloudfront.net",
-				path = kv["obfs-uri"],
-			}
+		if kv.obfs and kv.obfs ~= "" and kv.obfs:lower() ~= "none" then
+			if push_skip then push_skip(name, "已移除 Shadowsocks simple-obfs 混淆插件 (" .. tostring(kv.obfs) .. ")") end
+			return nil, false
 		end
 	elseif proto == "vmess" then
 		node.type = "vmess"
@@ -2537,10 +2216,9 @@ local function _parse_surge_proxy_line(name, rhs, wg_sections, push_skip)
 		if kv["port-hopping-interval"] and tonumber(kv["port-hopping-interval"]) then
 			node["hop-interval"] = tonumber(kv["port-hopping-interval"])
 		end
-		local obfs_pw = kv["gecko-password"] or kv["salamander-password"]
-		if obfs_pw and obfs_pw ~= "" then
-			node.obfs = kv["gecko-password"] and "gecko" or "salamander"
-			node["obfs-password"] = obfs_pw
+		if kv["salamander-password"] and kv["salamander-password"] ~= "" then
+			node.obfs = "salamander"
+			node["obfs-password"] = kv["salamander-password"]
 		end
 	elseif proto == "tuic-v5" or proto == "tuic" then
 		node.type = "tuic"
@@ -2560,26 +2238,6 @@ local function _parse_surge_proxy_line(name, rhs, wg_sections, push_skip)
 			return nil, false
 		end
 		node.tls = true
-	elseif proto == "snell" then
-		node.type = "snell"
-		node.psk = kv.psk or pos_args[3]
-		if not node.psk or node.psk == "" then
-			if push_skip then push_skip(name, "Snell 缺少 PSK 密钥") end
-			return nil, false
-		end
-		node.version = tonumber(kv.version) or 4
-		if kv.mode and kv.mode ~= "" and kv.mode ~= "default" then
-			node.mode = kv.mode
-		end
-		if kv.obfs and kv.obfs ~= "" then
-			node["obfs-opts"] = {
-				mode = kv.obfs:lower(),
-				host = kv["obfs-host"] or "cloudfront.net",
-			}
-		end
-		if kv["udp-relay"] == nil then
-			node.udp = (node.version >= 5)
-		end
 	elseif proto == "http" or proto == "https" or proto == "h2-connect" then
 		node.type = (proto == "http") and "http" or "https"
 		node.tls = (proto ~= "http") or _to_bool(kv.tls, false)

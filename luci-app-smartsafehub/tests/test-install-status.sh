@@ -13,7 +13,7 @@ grep -Fxq 'exec /rom/www/cgi-bin/smartsafehub-install-status' "$IDENTITY_CGI" ||
 # ax3000q_v1: the firmware build and released Installers pin these bytes. See docs/INSTALLER.md.
 for pin in \
 	"$IDENTITY_CGI 393a2e2dd1a6ddea2bd32325d66a49c7c32cc20f2ffd89c078a5f0e2a2605062" \
-	"$CGI a24581ef3f1371682dc4a5001f0be308642067f30271ded69d8181efefd9c934"; do
+	"$CGI 0c89adcaa6fcb5a8e1b278283b9a2b93e9b10bac935533ef9d4a54741498377b"; do
 	file="${pin% *}"
 	[ "$(sha256sum "$file" | cut -d ' ' -f 1)" = "${pin##* }" ] || fail "AX3000Q ROM contract changed: ${file##*/}"
 done
@@ -106,15 +106,18 @@ export SMARTSAFEHUB_INSTALL_TEST_CONFIG_PATH="$TMP/fw-env-config-path"
 cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
 (export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and .bootloader_mac=="b0:38:6c:02:35:48" and .lan_mac=="b0:38:6c:02:35:4b" and .overlay_metadata=="matches"')
 # Isolate Q fixtures from SM, including both mount namespaces and product ID.
-(
- export QUERY_STRING=schema=6 PRODUCT_ID=ax3000q
+# AX3000SE has the same volumes and differs only in its names.
+for DEVICE_CODE in iptime-ax3000q iptime-ax3000se; do (
+ case "$DEVICE_CODE" in *q) PRODUCT_ID=ax3000q; other=ax3kse ;; *) PRODUCT_ID=ax3kse; other=ax3000q ;; esac
+ export QUERY_STRING=schema=6 PRODUCT_ID DEVICE_CODE
+ rm -rf "$TMP/q-sys" "$TMP/q-old" "$TMP/data" "$TMP/extra-data"
  export SMARTSAFEHUB_INSTALL_BOARD_FILE="$TMP/q-board" SMARTSAFEHUB_INSTALL_ROM_FILE="$TMP/q-rom"
  export SMARTSAFEHUB_INSTALL_ACTIVE_FILE="$TMP/q-active" SMARTSAFEHUB_INSTALL_SYS="$TMP/q-sys"
  export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/q-mounts" SMARTSAFEHUB_INSTALL_INIT_MOUNTS="$TMP/q-init"
- printf '%s\n' iptime,ax3000q > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
+ printf '%s\n' "iptime,${DEVICE_CODE#iptime-}" > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
  write_metadata "$valid"
  expect '503 Service Unavailable' '.error=="unavailable"'
- write_metadata '{"schema":1,"device_code":"iptime-ax3000q","build_id":"20261222T064558Z-252b729f6060"}'
+ write_metadata "{\"schema\":1,\"device_code\":\"$DEVICE_CODE\",\"build_id\":\"20261222T064558Z-252b729f6060\"}"
  cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
  cp -R "$TMP/sys" "$TMP/q-sys"
  mv "$TMP/q-sys/mtd/mtd7" "$TMP/q-sys/mtd/mtd4"
@@ -137,10 +140,10 @@ cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/ubi0_3 28440 60 26931 0%% /overlay\n'
 STUB
  chmod +x "$TMP/bin/df"
- expect '200 OK' '.schema==6 and .device_code=="iptime-ax3000q" and .storage=="persistent" and .overlay_metadata=="matches" and .allocation=={overlay_lebs:265,available_lebs:502,overlay_total_kib:28440}'
+ expect '200 OK' '.schema==6 and .device_code==env.DEVICE_CODE and .storage=="persistent" and .overlay_metadata=="matches" and .allocation=={overlay_lebs:265,available_lebs:502,overlay_total_kib:28440}'
  (export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and (has("allocation")|not)')
  python3 "$ROOT_DIR/tools/check_cgi_http.py" install-q "$CGI"
- (export PRODUCT_ID=ax3ksm; expect '503 Service Unavailable' '.error=="unavailable"')
+ for wrong in ax3ksm "$other"; do (export PRODUCT_ID="$wrong"; expect '503 Service Unavailable' '.error=="unavailable"'); done
  (export ENV_WARN=1; expect '503 Service Unavailable' '.error=="unavailable"')
  (export SMARTSAFEHUB_INSTALL_INIT_MOUNTS="$TMP/mounts"; expect '200 OK' '.storage=="invalid" and .allocation==null')
  printf '1\n' > "${b}_1/corrupted"
@@ -194,7 +197,7 @@ STUB
  expect '200 OK' '.storage=="invalid" and .allocation==null'
  (export QUERY_STRING=schema=2; expect '503 Service Unavailable' '.error=="unavailable"')
  rm "$TMP/bin/df"
-)
+) || exit 1; done
 # Schema 6 is read-only and leaves legacy schema 5 response unchanged.
 (
  for entry in 0:kernel:36 1:rootfs:52 3:kernel2:31 4:rootfs2:32; do
@@ -303,8 +306,9 @@ cp "$TMP/good" "$TMP/mounts"
 (export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/nonexistent" QUERY_STRING=schema=3; expect '200 OK' '.storage=="unknown"')
 write_metadata '{"schema":1,"device_code":"iptime-ax3000se","build_id":"build-2"}'
 printf '%s\n' iptime,ax3000se > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
-expect '200 OK' '. == {schema:2,device_code:"iptime-ax3000se",build_id:"build-2"}'
-(export QUERY_STRING=schema=3; expect '200 OK' '.schema==3 and .storage=="unknown"')
+# An AX3000SM layout never counts as persistent AX3000SE storage.
+expect '503 Service Unavailable' '.error=="unavailable"'
+(export QUERY_STRING=schema=3; expect '200 OK' '.schema==3 and .device_code=="iptime-ax3000se" and .storage=="invalid"')
 printf '%s\n' iptime,ax3000sm > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
 expect '503 Service Unavailable' '.error=="unavailable"'
 write_metadata "$valid"

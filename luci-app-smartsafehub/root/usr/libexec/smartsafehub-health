@@ -794,7 +794,7 @@ run_cycle() {
 }
 
 run_daemon() {
-	local last_check now interval
+	local last_check now interval last_dns=0
 	sleep "$DAEMON_INITIAL_DELAY_S"
 	last_check=0
 	while true; do
@@ -802,6 +802,11 @@ run_daemon() {
 		interval="$(check_interval_s)"
 		if [ "$last_check" -eq 0 ] || [ "$now" -ge $((last_check + interval)) ]; then
 			ssh_runtime_execute run-cycle run_cycle || true
+			if [ "$SAFESHIELD_INITIALIZING" -eq 0 ] && ! in_startup_grace &&
+				[ "$now" -ge "$((last_dns + 300))" ] && [ -x /usr/libexec/smartsafehub-apps-dns ]; then
+				last_dns="$now"
+				/usr/libexec/smartsafehub-apps-dns --recover >/dev/null 2>&1 || true
+			fi
 			if [ "$SAFESHIELD_INITIALIZING" -eq 1 ]; then
 				# During boot, recheck on the short daemon tick instead of leaving the
 				# UI in a transient state for the full regular health interval.

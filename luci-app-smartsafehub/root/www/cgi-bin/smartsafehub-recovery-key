@@ -15,7 +15,7 @@ case "${HTTP_HOST:-}" in 192.168.1.1|192.168.1.1:80) ;; *) deny ;; esac
 # Explicit protocol selection, not authentication. Keep all LAN1/key gates.
 [ "${QUERY_STRING:-}" = schema=1 ] || deny
 board="$(cat /tmp/sysinfo/board_name 2>/dev/null)" || deny
-case "$board" in iptime,ax3000sm|iptime,ax3000q) ;; *) deny ;; esac
+case "$board" in iptime,ax3000sm|iptime,ax3000q|iptime,ax3000se) ;; *) deny ;; esac
 key="$(/usr/libexec/smartsafehub-recovery web-host-key 2>/dev/null)" || deny
 [ "${#key}" = 68 ] || deny
 case "$key" in AAAAC3NzaC1lZDI1NTE5AAAAI*) ;; *) deny ;; esac

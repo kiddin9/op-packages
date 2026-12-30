@@ -20,6 +20,7 @@ interface AppShellProps {
   refreshing: boolean;
   route: AppRoute;
   updateCount: number;
+  appsUpdateCount?: number;
   demo?: boolean;
 }
 
@@ -44,6 +45,7 @@ export function AppShell({
   refreshing,
   route,
   updateCount,
+  appsUpdateCount = 0,
   demo = false,
 }: AppShellProps) {
   const copy = ROUTE_BY_NAME[route];
@@ -88,6 +90,7 @@ export function AppShell({
         theme={theme}
         title={copy.title}
         updateCount={updateCount}
+        appsUpdateCount={appsUpdateCount}
       />
       <div class="min-w-0 md:min-h-screen">
         <ProductHeader

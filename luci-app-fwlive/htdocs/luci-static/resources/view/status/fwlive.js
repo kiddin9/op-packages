@@ -966,16 +966,7 @@ return view.extend({
 				failed: true
 			};
 		}
-		if (
-			toggle &&
-			!toggle.failed &&
-			status.blockers?.some(
-				(code) =>
-					code === 'wan_disable_unconfirmed' ||
-					code === 'wan_legacy_recovery' ||
-					code === 'wan_backup_review'
-			)
-		)
+		if (toggle && !toggle.failed && logging.recoveryBlocker(status.blockers || []))
 			return { text: '', failed: false };
 		if (toggle && !toggle.failed && status.wan_log !== toggle.enabled)
 			return {

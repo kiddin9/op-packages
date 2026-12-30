@@ -15,9 +15,9 @@
  */
 
 var KEY = 'uniwrt-devlog', DETAIL = 'uniwrt-devlog-detail';
-var SLOW_REQ = 1500, FREEZE = 200, MAX_NAMES = 80;
+var SLOW_REQ = 1500, FREEZE = 200, MAX_NAMES = 80, BUSY = 70;
 var page = String(document.body.getAttribute('data-page') || '?').split('-').slice(0, 5).join('-');
-var started = false, delta = fresh(), saved = 0, sampled = 0;
+var started = false, delta = fresh(), saved = 0, sampled = 0, busy = 0;
 
 function fresh() { return { pages: {}, req: {}, load: {}, ev: [], fps: null }; }
 function detailed() { try { return (+localStorage.getItem(DETAIL) || 0) > Date.now(); } catch (e) { return false; } }
@@ -90,7 +90,9 @@ function callNames(content) {
 	var seen = {};
 	(Array.isArray(content) ? content : [ content ]).forEach(function(m) {
 		var p = (m && m.params) || [], a = p[3] || {}, f = a.command || a.path;
-		if (p[1]) seen[p[1] + '.' + p[2] + (p[1] === 'file' && f ? ' ' + String(f).split('/').pop() : '')] = 1;
+		/* no method: LuCI asks what this service can do */
+		if (p[1] && !p[2]) seen['list ' + p[1]] = 1;
+		else if (p[1]) seen[p[1] + '.' + p[2] + (p[1] === 'file' && f ? ' ' + String(f).split('/').pop() : '')] = 1;
 	});
 	return Object.keys(seen).sort().join(' + ').slice(0, 320) || 'ubus';
 }
@@ -143,7 +145,7 @@ function read() {
 	return s;
 }
 
-/* what the header's status bar read last */
+/* what the header's status bar read last; returns the processor load, if there is a new one */
 function sample() {
 	var i = window.__uniwrtInfo;
 	if (!i || i.t === sampled) return;
@@ -151,6 +153,13 @@ function sample() {
 	var m = (i.info || {}).memory || {};
 	if (i.cpu != null) add(delta.load, 'cpu', i.cpu);
 	if (m.total) add(delta.load, 'memory', 100 - 100 * (m.available || m.free || 0) / m.total);
+	return i.cpu;
+}
+/* one high figure is a page that opens. Several in a row explain why everything was slow just then */
+function load(cpu) {
+	if (cpu == null) return;
+	busy = cpu >= BUSY ? busy + 1 : 0;
+	if (busy > 1) event('router busy', 'processor at ' + BUSY + '% or more for a while');
 }
 
 /* frames per second over two seconds, detailed recording only */
@@ -209,7 +218,7 @@ return baseclass.extend({
 
 		window.setInterval(function() {
 			if (document.hidden) return;
-			sample();
+			load(sample());
 			if (detailed()) {
 				frames();
 				if (performance.memory) add(here(), 'heap', performance.memory.usedJSHeapSize / 1048576);

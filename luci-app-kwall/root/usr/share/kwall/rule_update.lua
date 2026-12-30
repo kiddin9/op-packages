@@ -1213,7 +1213,21 @@ local function custom_lists_reference_geosite()
 			end
 		end
 	end
-	return false
+	local found_uci_gs = false
+	uci:foreach(appname, "simple_shunt_rule", function(r)
+		if found_uci_gs or r.enabled == "0" then return end
+		local dlist = type(r.domains) == "table" and r.domains or (type(r.domains) == "string" and { r.domains } or {})
+		for _, item in ipairs(dlist) do
+			for line in tostring(item or ""):gmatch("[^\r\n,;]+") do
+				local s = api.trim(line:gsub("#.*$", ""))
+				if s ~= "" and s:find("^geosite[/:]") then
+					found_uci_gs = true
+					return false
+				end
+			end
+		end
+	end)
+	return found_uci_gs
 end
 
 local function inspect_runtime_rule_consumers()

@@ -442,6 +442,47 @@ PATH="$FLOW_DIR:$PATH" \
 	exit 1
 }
 
+# An Apps restore that stopped because the router was not linked starts on the
+# next sync that reports a linked account, and never otherwise.
+cat > "$FLOW_DIR/apps-restore" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SMARTSAFEHUB_TEST_RESTORE_LOG"
+EOF
+chmod +x "$FLOW_DIR/apps-restore"
+restore_sync() {
+	printf 'phase\tidle\napp_id\t\ncode\t%s\n' "$2" > "$FLOW_RUNTIME/apps-restore.state"
+	: > "$FLOW_DIR/restore.log"
+	cp -R "$FLOW_RUNTIME" "$FLOW_DIR/restore-runtime"
+	SMARTSAFEHUB_DEVICE_RUNTIME_DIR="$FLOW_DIR/restore-runtime" \
+	SMARTSAFEHUB_DEVICE_STATE_FILE="$FLOW_DIR/restore-runtime/device.json" \
+	SMARTSAFEHUB_DEVICE_CREDENTIAL_FILE="$FLOW_CREDENTIAL" \
+	SMARTSAFEHUB_DEVICE_JSONFILTER_BIN="$FAKE_JSONFILTER" \
+	SMARTSAFEHUB_DEVICE_UBUS_BIN="$FAKE_UBUS" \
+	SMARTSAFEHUB_APPS_RESTORE_BIN="$FLOW_DIR/apps-restore" \
+	SMARTSAFEHUB_TEST_RESTORE_LOG="$FLOW_DIR/restore.log" \
+	SMARTSAFEHUB_TEST_URL_LOG="$FLOW_URL_LOG" \
+	SMARTSAFEHUB_TEST_UBUS_LOG=/dev/null \
+	SMARTSAFEHUB_TEST_ACCOUNT_CONNECTED="$1" \
+	PATH="$FLOW_DIR:$PATH" \
+	"$HELPER" status-sync >/dev/null 2>&1
+	sleep 1 # The restore runs in the background.
+	rm -rf "$FLOW_DIR/restore-runtime"
+	cat "$FLOW_DIR/restore.log"
+}
+[ "$(restore_sync 1 ACCOUNT)" = run ] || {
+	echo 'linking an account must start the waiting Apps restore' >&2
+	exit 1
+}
+[ -z "$(restore_sync 0 ACCOUNT)" ] || {
+	echo 'Apps restore must wait until the account is linked' >&2
+	exit 1
+}
+[ -z "$(restore_sync 1 NONE)" ] || {
+	echo 'a finished Apps restore must not start again on every sync' >&2
+	exit 1
+}
+rm -f "$FLOW_RUNTIME/apps-restore.state"
+
 # Plan-only transitions must reconcile SafeShield even while the device stays
 # registered to exactly the same SmartSafeHub account.
 SMARTSAFEHUB_DEVICE_RUNTIME_DIR="$FLOW_RUNTIME" \

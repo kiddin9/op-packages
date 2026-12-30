@@ -1,19 +1,20 @@
 <%
 local api = self.map.api
 local simple_base = api.url("simple_shunt")
+local fwd_url = api.url("other") .. "?tab=forwarding"
 local adv_dns_url = api.url("other") .. "?tab=adv"
 -%>
 <div class="cbi-value" id="cbi-<%=self.config.."-"..section.."-"..self.option%>" data-index="<%=self.index%>" data-depends="<%=pcdata(self:deplist2json(section))%>">
 	<div id="pw_simple_underlay_bar" style="width:100%;box-sizing:border-box;padding:10px 14px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.045));display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
 		<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1 1 280px;">
-				<span id="pw_underlay_mode_pill" class="pw-pill pw-pill-blue">⚙ <%:Ports & Base DNS%></span>
+				<span id="pw_underlay_mode_pill" class="pw-pill pw-pill-blue">⚙ <%:Base DNS%></span>
 				<span id="pw_underlay_summary_txt" style="opacity:0.86;line-height:1.45;"></span>
 			</div>
 			<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:7px;">
-				<button type="button" id="pw_underlay_toggle_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwToggleBasicUnderlay()"><%:Expand Ports & Base DNS%> ▾</button>
 				<button type="button" id="pw_dns_autotune_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwOpenDnsAutoTune && window.pwOpenDnsAutoTune()">⚡ <%:Auto-Tune DNS%></button>
 				<a id="pw_underlay_shunt_link" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;display:none;" href="<%=pcdata(simple_base)%>"><%:Configure Shunt Rules%> →</a>
+				<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;" href="<%=pcdata(fwd_url)%>"><%:Forwarding Settings%></a>
 				<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;" href="<%=pcdata(adv_dns_url)%>"><%:Advanced DNS%></a>
 			</div>
 		</div>

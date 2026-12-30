@@ -4,13 +4,14 @@
 # Unlike permissive fetch mocks, reject missing security flags and unsafe URLs.
 set -eu
 [ "${1:-}" = --disable ] || exit 80
-redirect=0; max_redirs=''; proto=''; proto_redir=''; proxy=''; fail=0
+redirect=0; method=''; max_redirs=''; proto=''; proto_redir=''; proxy=''; fail=0
 out=''; body=''; timeout=''; url=''; format=''; header1=''; header2=''; header3=''
 while [ "$#" -gt 0 ]; do
  case "$1" in
   --disable|--silent|--show-error) shift ;;
   --fail) fail=1; shift ;;
   --location) redirect=1; shift ;;
+  --request) method="$2"; [ "$method" = DELETE ] || exit 87; shift 2 ;;
   --max-redirs) max_redirs="$2"; shift 2 ;;
   --proto) proto="$2"; shift 2 ;;
   --proto-redir) proto_redir="$2"; shift 2 ;;
@@ -37,12 +38,17 @@ case "${MOCK_CURL_STATUS:-200}" in
    [ "$out" = /dev/null ] || printf 'redirect' > "$out"
    printf '%s' "${MOCK_CURL_STATUS}"
    exit 0 ;;
+  401|403|404|500)
+   # curl --fail: no body, the code is still written, exit status 22.
+   printf '%s' "${MOCK_CURL_STATUS}"
+   exit 22 ;;
   *) exit 85 ;;
 esac
 set -- -q -T "${timeout:-10}" -O "$out"
 if [ -n "$body" ]; then
  set -- "$@" --method=POST --body-file="$body" --post-file="$body"
 fi
+[ -z "$method" ] || set -- "$@" "--method=$method"
 # Both formats are used by the old test fixtures.
 [ -z "$header1" ] || set -- "$@" "--header=$header1"
 [ -z "$header2" ] || set -- "$@" "--header=$header2"

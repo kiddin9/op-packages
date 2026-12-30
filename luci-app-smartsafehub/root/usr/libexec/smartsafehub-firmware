@@ -708,10 +708,9 @@ periodic_check_if_due() {
 
 # The existing firmware daemon schedules an independent, finite restore job
 # once at boot. There is no new procd service, respawn loop or idle process.
-# Restore worker itself checks the preserved ownership manifest before I/O.
+# Restore worker itself asks Hub which apps belong on this router.
 start_apps_restore_once() {
 	[ -x "$APPS_RESTORE_BIN" ] || return 0
-	[ -d "${SMARTSAFEHUB_APPS_OWNED_DIR:-/etc/smartsafehub/apps-installed}" ] || return 0
 	"$APPS_RESTORE_BIN" run </dev/null >/dev/null 2>&1 &
 }
 
