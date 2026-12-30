@@ -20,8 +20,8 @@
  LUCI_DEPENDS:=+coreutils +coreutils-base64 +coreutils-nohup +curl \
  	+ip-full +libuci-lua +lua +luci-compat +luci-lib-jsonc +lyaml +resolveip +tcping \
  	+geoview +v2ray-geoip +v2ray-geosite \
--	+unzip +ucode +ucode-mod-fs
-+	+unzip +ucode +ucode-mod-fs \
+-	+unzip +dkjson
++	+unzip +dkjson \
 +	+PACKAGE_$(PKG_NAME)_Basic_Core_Xray:xray-core \
 +	+PACKAGE_$(PKG_NAME)_Basic_Core_SingBox:sing-box \
 +	+PACKAGE_$(PKG_NAME)_Basic_Core_All:xray-core \
