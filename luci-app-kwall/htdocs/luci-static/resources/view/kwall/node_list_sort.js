@@ -818,6 +818,8 @@
 			bar.appendChild(locBtn);
 		}
 
+		var sGrp = document.createElement('span');
+		sGrp.className = 'pw-filter-search-grp';
 		if (collected.search) {
 			var input = document.createElement('input');
 			input.type = 'search';
@@ -827,27 +829,28 @@
 			input.autocomplete = 'off';
 			input.setAttribute('data-pw-search', '1');
 			input.value = st.q;
-			bar.appendChild(input);
+			sGrp.appendChild(input);
 			var rxBtn = document.createElement('button');
 			rxBtn.type = 'button';
 			rxBtn.setAttribute('data-pw-regex', '1');
 			rxBtn.className = 'pw-bare-btn pw-regex-btn' + (st.regex ? ' is-on' : '');
 			rxBtn.textContent = '.*';
 			rxBtn.title = T('regexHint') || 'Regex (.*)';
-			bar.appendChild(rxBtn);
+			sGrp.appendChild(rxBtn);
 		} else {
 			st.q = '';
 		}
 		var count = document.createElement('span');
 		count.className = 'pw-filter-count';
-		bar.appendChild(count);
+		sGrp.appendChild(count);
 		var reset = document.createElement('button');
 		reset.type = 'button';
 		reset.className = 'btn cbi-button cbi-button-neutral';
 		reset.setAttribute('data-pw-reset', '1');
 		reset.textContent = T('reset');
 		reset.title = T('resetHint');
-		bar.appendChild(reset);
+		sGrp.appendChild(reset);
+		bar.appendChild(sGrp);
 		return bar;
 	}
 

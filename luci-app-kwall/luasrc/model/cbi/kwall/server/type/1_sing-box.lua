@@ -8,6 +8,7 @@ end
 -- [[ Sing-Box ]]
 local m, s1 = ...
 local type_name = "sing-box"
+local o
 
 s1.fields["type"]:value(type_name, "Sing-Box")
 if not s1.fields["type"].default then
@@ -104,7 +105,7 @@ if has_quic_support then
 end
 o:depends({ protocol = "anytls" })
 
-if singbox_tags:find("with_quic") then
+if has_quic_support then
 	-- tuic
 	s.fields["protocol"]:value("tuic", "TUIC")
 	s.fields["users"]:depends({ protocol = "tuic" })
@@ -137,9 +138,7 @@ if singbox_tags:find("with_quic") then
 	o:value("spdy/3.1")
 	o:value("h3,spdy/3.1")
 	o:depends({ protocol = "tuic" })
-end
 
-if singbox_tags:find("with_quic") then
 	-- hysteria2
 	s.fields["protocol"]:value("hysteria2", "Hysteria2")
 	s.fields["users"]:depends({ protocol = "hysteria2" })

@@ -18,10 +18,24 @@ local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
-local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, read_tail_text, detect_runtime_fault, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, BUILTIN_GEOSITE_HINTS, domain_matches_suffix, domain_in_list_file, match_simple_rule_for_target = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.read_tail_text, _C.detect_runtime_fault, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.BUILTIN_GEOSITE_HINTS, _C.domain_matches_suffix, _C.domain_in_list_file, _C.match_simple_rule_for_target
+local http_write_json, http_write_json_ok, http_write_json_error, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map
 
 local M = {}
 
+
+local _csc_env_cache
+local function get_csc_env()
+	if not _csc_env_cache then
+		local env = setmetatable({}, { __index = _G })
+		local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
+		if fn_csc then
+			setfenv(fn_csc, env)
+			pcall(fn_csc)
+		end
+		_csc_env_cache = env
+	end
+	return _csc_env_cache
+end
 
 local function gen_client_config()
 	local id = http.formvalue("id") or ""
@@ -30,7 +44,7 @@ local function gen_client_config()
 		return
 	end
 	local config_file = api.TMP_PATH .. "/config_" .. id
-	luci.sys.call(string.format("/usr/share/kwall/app.sh run_socks flag=config_%s node=%s bind=127.0.0.1 socks_port=1080 config_file=%s no_run=1", id, id, config_file))
+	luci.sys.call(string.format("/usr/share/kwall/app.sh run_socks flag=config_%s node=%s bind=127.0.0.1 socks_port=1080 config_file=%s no_run=1", id, id, util.shellquote(config_file)))
 	if nixio.fs.access(config_file) then
 		http.prepare_content("application/json")
 		http.write(fs.readfile(config_file) or "")
@@ -57,7 +71,7 @@ local function add_node()
 		uci_save()
 		http.redirect(api.url("node_config", uid))
 	else
-		uci_save(true, true)
+		uci_save(true, false)
 		http_write_json({result = uid})
 	end
 end
@@ -130,6 +144,9 @@ local function set_node()
 			uci_del(type, "default_node_auto")
 		end
 	end
+	if type == "@global[0]" and config == "node" and api.set_mode_override then
+		pcall(api.set_mode_override, "restore")
+	end
 	if enable_global == "1" then
 		uci_set("@global[0]", "enabled", "1")
 	end
@@ -147,9 +164,14 @@ end
 
 local function copy_node()
 	local section = http.formvalue("section")
+	local is_ajax = (http.formvalue("ajax") == "1")
 	local sec = section and uci_get(section)
 	if not sec or sec.protocol == "_shunt" then
-		http.redirect(api.url("node_list"))
+		if is_ajax then
+			http_write_json({ ok = false, message = "invalid_node" })
+		else
+			http.redirect(api.url("node_list"))
+		end
 		return
 	end
 	local uid = api.gen_random_char()
@@ -162,6 +184,14 @@ local function copy_node()
 	end
 	uci_set(uid, "add_mode", 1)
 	uci_save()
+	if is_ajax then
+		http_write_json({
+			ok = true,
+			id = uid,
+			redirect = api.url("node_config", uid),
+		})
+		return
+	end
 	http.redirect(api.url("node_config", uid))
 end
 
@@ -169,10 +199,15 @@ local function clear_all_nodes()
 	pcall(function()
 		require("luci.kwall.ctrl_maintain").save_auto_snapshot("pre_clear_nodes", false)
 	end)
+	if api.set_mode_override then pcall(api.set_mode_override, "restore") end
 	uci_set('@global[0]', "enabled", "0")
 	uci_set('@global[0]', "socks_enabled", "0")
 	uci_del('@global[0]', "node")
+	uci_del('@global[0]', "udp_node")
 	uci_del('@global[0]', "failover_backup_nodes")
+	uci_foreach("lan_acl", function(la)
+		if la.node and la.node ~= "default" then uci_del(la[".name"], "node") end
+	end)
 	uci_foreach("socks", function(t)
 		uci_del(t[".name"])
 	end)
@@ -298,7 +333,21 @@ local function purge_nodes_and_cleanup_refs(selected)
 	if selected[global_sec.node] then
 		uci_del("@global[0]", "node")
 	end
+	if selected[global_sec.udp_node] then
+		uci_del("@global[0]", "udp_node")
+	end
 	remove_selected_from_list(global_sec, "failover_backup_nodes", "@global[0]")
+	if api.read_mode_override and api.set_mode_override then
+		local mo_p = api.read_mode_override()
+		if mo_p and mo_p.active and (selected[mo_p.leaf_node] or selected[mo_p.saved_node]) then
+			pcall(api.set_mode_override, "restore")
+		end
+	end
+	uci_foreach("lan_acl", function(la)
+		if selected[la.node] then
+			uci_del(la[".name"], "node")
+		end
+	end)
 
 	local replacement_node
 	uci_foreach("socks", function(t)
@@ -431,6 +480,9 @@ local function scan_selected_node_refs(selected)
 	if selected[gsec.node] then
 		add_role(gsec.node, i18n.translate("Global Primary Node"))
 	end
+	if selected[gsec.udp_node] then
+		add_role(gsec.udp_node, i18n.translate("UDP Node"))
+	end
 	if gsec.failover_backup_nodes then
 		for sid in pairs(selected) do
 			if list_contains_id(gsec.failover_backup_nodes, sid) then
@@ -438,6 +490,17 @@ local function scan_selected_node_refs(selected)
 			end
 		end
 	end
+	if api.read_mode_override then
+		local mo_r = api.read_mode_override()
+		if mo_r and mo_r.active and selected[mo_r.leaf_node] then
+			add_role(mo_r.leaf_node, i18n.translate("Global Active Node"))
+		end
+	end
+	uci_foreach("lan_acl", function(la)
+		if selected[la.node] then
+			add_role(la.node, "LAN ACL [" .. tostring(la.remarks or la.source or la[".name"]) .. "]")
+		end
+	end)
 
 	uci_foreach("simple_shunt_rule", function(r)
 		local r_lbl = r.remarks or r[".name"] or ""
@@ -966,6 +1029,8 @@ local function quick_toggle()
 		http_write_json_ok()
 		return
 	elseif act == "stop" then
+		if api.set_mode_override then pcall(api.set_mode_override, "restore") end
+		if api.stop_trace_session then pcall(api.stop_trace_session) end
 		uci_set("@global[0]", "enabled", "0")
 		uci_save(true, false)
 		if uci_get("@global[0]", "socks_enabled") == "1" then
@@ -1051,12 +1116,7 @@ local function quick_setup()
 	local raw = fs.readfile(tmp_file) or ""
 	api.remove(tmp_file)
 	raw = raw:gsub("\r\n", "\n"):gsub("\r", "\n")
-	local csc_env = setmetatable({}, { __index = _G })
-	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
-	if fn_csc then
-		setfenv(fn_csc, csc_env)
-		pcall(fn_csc)
-	end
+	local csc_env = get_csc_env()
 	if csc_env.detect_wg_quick_format and csc_env.detect_wg_quick_format(raw) then
 		local wg_links = csc_env.parse_wg_quick_to_links(raw, group)
 		if wg_links and #wg_links > 0 then
@@ -1223,8 +1283,9 @@ local function node_overview_data()
 		if ok_un and type(un_tbl) == "table" then unlock_nodes_cache = un_tbl end
 	end
 	local sub_diag_map = {}
-	if fs.access(api.TMP_PATH .. "/sub_diag.json") then
-		local ok_sd, sd_tbl = pcall(jsonParse, fs.readfile(api.TMP_PATH .. "/sub_diag.json") or "")
+	local sub_diag_f = (api.SUB_DIAG_FILE and fs.access(api.SUB_DIAG_FILE)) and api.SUB_DIAG_FILE or (api.TMP_PATH .. "/sub_diag.json")
+	if fs.access(sub_diag_f) then
+		local ok_sd, sd_tbl = pcall(jsonParse, fs.readfile(sub_diag_f) or "")
 		if ok_sd and type(sd_tbl) == "table" then sub_diag_map = sd_tbl end
 	end
 	local loc_detail = api.read_node_loc_detail_cache()
@@ -1561,10 +1622,18 @@ local function collect_referenced_node_ids()
 	mark(uci_get("@global[0]", "udp_node"))
 	mark(api.get_cache_var("ACL_GLOBAL_node"))
 	mark(api.get_cache_var("socks_failover"))
+	mark(api.get_cache_var("FAILOVER_MAIN_NODE"))
+	local fo_baks = uci_get("@global[0]", "failover_backup_nodes")
+	if type(fo_baks) == "table" then
+		for _, x in ipairs(fo_baks) do mark(x) end
+	elseif type(fo_baks) == "string" then
+		for x in fo_baks:gmatch("%S+") do mark(x) end
+	end
 	uci_foreach("nodes", function(n)
 		if n.protocol == "_shunt" then
 			mark(n.default_node)
 			mark(n.default_proxy_tag)
+			mark(n.ruleset_download_detour)
 			if type(n.default_fallback_nodes) == "table" then
 				for _, x in ipairs(n.default_fallback_nodes) do mark(x) end
 			end
@@ -1576,6 +1645,10 @@ local function collect_referenced_node_ids()
 		mark(n.preproxy_node)
 		mark(n.to_node)
 	end)
+	uci_foreach("subscribe_list", function(sub)
+		mark(sub.preproxy_node)
+		mark(sub.to_node)
+	end)
 	uci_foreach("simple_shunt_rule", function(r)
 		mark(r.node)
 		mark(r.proxy_tag)
@@ -1583,7 +1656,12 @@ local function collect_referenced_node_ids()
 			for _, x in ipairs(r.fallback_nodes) do mark(x) end
 		end
 	end)
-	uci_foreach("socks", function(s) mark(s.node) end)
+	uci_foreach("socks", function(s)
+		mark(s.node)
+		if type(s.autoswitch_backup_node) == "table" then
+			for _, x in ipairs(s.autoswitch_backup_node) do mark(x) end
+		end
+	end)
 	return refs
 end
 
@@ -1746,6 +1824,22 @@ local function delete_dup_nodes()
 		rebind_scalar(sk[".name"], "node")
 		rebind_list(sk[".name"], "autoswitch_backup_node")
 	end)
+	uci_foreach("lan_acl", function(la)
+		rebind_scalar(la[".name"], "node")
+	end)
+	if api.read_mode_override and api.MODE_OVERRIDE_FILE then
+		local mo_d = api.read_mode_override()
+		if mo_d and mo_d.active and (remap[mo_d.leaf_node] or remap[mo_d.saved_node]) then
+			fs.mkdirr(api.CACHE_PATH)
+			fs.writefile(api.MODE_OVERRIDE_FILE, jsonStringify({
+				mode = mo_d.mode,
+				leaf_node = remap[mo_d.leaf_node] or mo_d.leaf_node,
+				saved_node = remap[mo_d.saved_node] or mo_d.saved_node,
+				ts = mo_d.ts,
+			}) or "{}")
+			any_ref_remapped = true
+		end
+	end
 
 	local removed = 0
 	for drop_id, _ in pairs(remap) do
@@ -1779,12 +1873,7 @@ local function smart_import()
 	end
 
 	-- Load clash_subconverter helpers in an isolated environment
-	local csc_env = setmetatable({}, { __index = _G })
-	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
-	if fn_csc then
-		setfenv(fn_csc, csc_env)
-		pcall(fn_csc)
-	end
+	local csc_env = get_csc_env()
 
 	if csc_env.unwrap_subscription_payload then
 		local unwrapped_body = csc_env.unwrap_subscription_payload(text)
@@ -1794,13 +1883,9 @@ local function smart_import()
 	end
 
 	local is_wg_conf = (csc_env.detect_wg_quick_format and csc_env.detect_wg_quick_format(text)) and true or false
-	local extracted_from_messy = false
 	if (not is_wg_conf) and api.extract_importable_links_from_messy_text and not (text:sub(1, 1) == "{" or text:sub(1, 1) == "[") then
 		local extracted = api.extract_importable_links_from_messy_text(text)
 		if extracted and #extracted > 0 then
-			if #extracted > 1 or extracted[1] ~= text then
-				extracted_from_messy = true
-			end
 			text = table.concat(extracted, "\n")
 		end
 	end
@@ -2479,16 +2564,13 @@ local function test_chain_proxy()
 			sh_cmds[#sh_cmds + 1] = "wait"
 			luci.sys.call(table.concat(sh_cmds, " "))
 
-			local any_alone_ok, any_chain_ok = false, false
 			for idx, sp in ipairs(hop_probe_specs) do
 				local a_ok, a_obj = pcall(jsonParse, fs.readfile(out_dir .. "/a_" .. idx) or "")
 				local c_ok, c_obj = pcall(jsonParse, fs.readfile(out_dir .. "/c_" .. idx) or "")
 				local a_ms = (a_ok and type(a_obj) == "table" and tonumber(a_obj.delay) and tonumber(a_obj.delay) > 0) and math.floor(tonumber(a_obj.delay)) or nil
 				local c_ms = (c_ok and type(c_obj) == "table" and tonumber(c_obj.delay) and tonumber(c_obj.delay) > 0) and math.floor(tonumber(c_obj.delay)) or nil
 				local c_err = (c_ok and type(c_obj) == "table" and tostring(c_obj.message or "")) or ""
-				if a_ms then any_alone_ok = true end
 				if c_ms then
-					any_chain_ok = true
 					if not rtt_ms or c_ms < rtt_ms then rtt_ms = c_ms end
 				end
 				local verdict = "ok"
@@ -2616,8 +2698,6 @@ end
 -- P2-10: One-Click Add Unexempted Virtual Overlay Subnet to Direct Bypass List
 -- =============================================================================
 
-local rename_subscription_group_refs = sync_renamed_sub_group
-
 local function save_subscribe_quick()
 	local id = api.trim(http.formvalue("id") or "")
 	local remark = api.trim(http.formvalue("remark") or "")
@@ -2640,12 +2720,7 @@ local function save_subscribe_quick()
 	end
 
 	-- Auto-unwrap clash:// / sing-box:// / sub:// protocol links
-	local csc_env = setmetatable({}, { __index = _G })
-	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
-	if fn_csc then
-		setfenv(fn_csc, csc_env)
-		pcall(fn_csc)
-	end
+	local csc_env = get_csc_env()
 	if csc_env.unwrap_import_url and not fs.access(raw_url) then
 		local uw = csc_env.unwrap_import_url(raw_url)
 		if uw and uw.url and uw.url ~= "" then
@@ -2701,7 +2776,7 @@ local function save_subscribe_quick()
 	else
 		local old_rmk = uci_get(sid, "remark") or ""
 		if old_rmk ~= "" and old_rmk ~= remark then
-			rename_subscription_group_refs(old_rmk, remark)
+			sync_renamed_sub_group(old_rmk, remark)
 		end
 	end
 
@@ -2972,28 +3047,55 @@ local function save_node_quick()
 	-- Reload active service only when connection parameters actually changed on an active node
 	local in_use = false
 	if conn_changed and uci_get("@global[0]", "enabled") == "1" then
+		local function list_has(lst, target)
+			if type(lst) == "table" then
+				for _, x in ipairs(lst) do if x == target then return true end end
+			elseif type(lst) == "string" then
+				for x in lst:gmatch("%S+") do if x == target then return true end end
+			end
+			return false
+		end
 		local g_nid = uci_get("@global[0]", "node") or ""
-		if g_nid == id or api.get_cache_var("ACL_GLOBAL_node") == id or api.get_cache_var("socks_failover") == id then
+		local mo_q = api.read_mode_override and api.read_mode_override() or nil
+		if g_nid == id or uci_get("@global[0]", "udp_node") == id
+			or (mo_q and mo_q.active and mo_q.leaf_node == id)
+			or api.get_cache_var("ACL_GLOBAL_node") == id
+			or api.get_cache_var("socks_failover") == id
+			or api.get_cache_var("FAILOVER_MAIN_NODE") == id
+			or list_has(uci_get("@global[0]", "failover_backup_nodes"), id) then
 			in_use = true
 		end
 		if not in_use and g_nid ~= "" then
 			local g_sec = uci_get(g_nid)
-			if g_sec and g_sec.protocol == "_shunt" and g_sec.default_node == id then
+			if g_sec and g_sec.protocol == "_shunt" and (
+				g_sec.default_node == id or g_sec.default_proxy_tag == id
+				or g_sec.ruleset_download_detour == id
+				or list_has(g_sec.default_fallback_nodes, id)
+			) then
 				in_use = true
 			end
 		end
 		if not in_use then
 			uci_foreach("simple_shunt_rule", function(r)
-				if r.enabled ~= "0" and r.node == id then in_use = true end
+				if r.enabled ~= "0" and (r.node == id or r.proxy_tag == id or list_has(r.fallback_nodes, id)) then
+					in_use = true
+					return false
+				end
 			end)
 		end
 		if not in_use then
 			uci_foreach("nodes", function(n)
-				if n.preproxy_node == id or n.to_node == id then in_use = true; return false end
-				if type(n.urltest_node) == "table" then
-					for _, u in ipairs(n.urltest_node) do
-						if u == id then in_use = true; return false end
-					end
+				if n.preproxy_node == id or n.to_node == id or list_has(n.urltest_node, id) then
+					in_use = true
+					return false
+				end
+			end)
+		end
+		if not in_use and uci_get("@global[0]", "socks_enabled") == "1" then
+			uci_foreach("socks", function(sk)
+				if sk.enabled ~= "0" and (sk.node == id or list_has(sk.autoswitch_backup_node, id)) then
+					in_use = true
+					return false
 				end
 			end)
 		end
@@ -3024,7 +3126,7 @@ local function reset_node_overrides()
 	local restored_cnt = 0
 	if type(orig) == "table" then
 		for k, v in pairs(orig) do
-			if type(k) == "string" and k ~= "" and k:sub(1, 1) ~= "." and k ~= "user_edited" and k ~= "sub_orig" then
+			if type(k) == "string" and k ~= "" and k:sub(1, 1) ~= "." and k ~= "user_edited" and k ~= "sub_orig" and k ~= "is_fav" and k ~= "add_mode" and k ~= "add_from" then
 				if v == "__nil__" then
 					uci:delete(c_config, id, k)
 				else
@@ -3083,51 +3185,58 @@ local function probe_single_node_exit_geo(nid, test_opts)
 	))
 	local socks_u = util.shellquote("socks5h://127.0.0.1:" .. tostring(tmp_port))
 	-- Wait up to ~2.2s for temporary socks listener
-	for _ = 1, 11 do
-		if luci.sys.call("busybox netstat -tuln 2>/dev/null | grep -q ':" .. tostring(tmp_port) .. " '") == 0 then
-			break
+	local listener_ready = false
+	if rc == 0 then
+		for _ = 1, 11 do
+			if luci.sys.call("busybox netstat -tuln 2>/dev/null | grep -q ':" .. tostring(tmp_port) .. " '") == 0 then
+				listener_ready = true
+				break
+			end
+			pcall(function() nixio.nanosleep(0, 200000000) end)
 		end
-		pcall(function() nixio.nanosleep(0, 200000000) end)
 	end
 
 	local cc, ip_val, org_val = "", "", ""
-	-- Tier 1: ipinfo.io/json
-	local raw1 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://ipinfo.io/json" 2>/dev/null') or ""
-	if raw1 ~= "" then
-		local j1 = jsonParse(raw1)
-		if type(j1) == "table" and type(j1.country) == "string" and #j1.country == 2 then
-			cc = j1.country:upper()
-			ip_val = tostring(j1.ip or "")
-			org_val = tostring(j1.org or "")
-		end
-	end
-	-- Tier 2: api.ip.sb/geoip
-	if cc == "" then
-		local raw2 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://api.ip.sb/geoip" 2>/dev/null') or ""
-		if raw2 ~= "" then
-			local j2 = jsonParse(raw2)
-			if type(j2) == "table" and type(j2.country_code) == "string" and #j2.country_code == 2 then
-				cc = j2.country_code:upper()
-				ip_val = tostring(j2.ip or "")
-				org_val = tostring(j2.organization or j2.isp or "")
+	if listener_ready then
+		-- Tier 1: ipinfo.io/json
+		local raw1 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://ipinfo.io/json" 2>/dev/null') or ""
+		if raw1 ~= "" then
+			local j1 = jsonParse(raw1)
+			if type(j1) == "table" and type(j1.country) == "string" and #j1.country == 2 then
+				cc = j1.country:upper()
+				ip_val = tostring(j1.ip or "")
+				org_val = tostring(j1.org or "")
 			end
 		end
-	end
-	-- Tier 3: cloudflare cdn-cgi/trace
-	if cc == "" then
-		local raw3 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://www.cloudflare.com/cdn-cgi/trace" 2>/dev/null') or ""
-		if raw3 ~= "" then
-			for ln in raw3:gmatch("[^\r\n]+") do
-				local k, v = ln:match("^([%w_]+)=(.+)$")
-				if k == "loc" and #v == 2 then cc = v:upper()
-				elseif k == "ip" then ip_val = v end
+		-- Tier 2: api.ip.sb/geoip
+		if cc == "" then
+			local raw2 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://api.ip.sb/geoip" 2>/dev/null') or ""
+			if raw2 ~= "" then
+				local j2 = jsonParse(raw2)
+				if type(j2) == "table" and type(j2.country_code) == "string" and #j2.country_code == 2 then
+					cc = j2.country_code:upper()
+					ip_val = tostring(j2.ip or "")
+					org_val = tostring(j2.organization or j2.isp or "")
+				end
+			end
+		end
+		-- Tier 3: cloudflare cdn-cgi/trace
+		if cc == "" then
+			local raw3 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://www.cloudflare.com/cdn-cgi/trace" 2>/dev/null') or ""
+			if raw3 ~= "" then
+				for ln in raw3:gmatch("[^\r\n]+") do
+					local k, v = ln:match("^([%w_]+)=(.+)$")
+					if k == "loc" and #v == 2 then cc = v:upper()
+					elseif k == "ip" then ip_val = v end
+				end
 			end
 		end
 	end
 
+	local q_prefix = util.shellquote(api.TMP_PATH .. "/" .. flag)
 	luci.sys.call(string.format(
-		"busybox pgrep -af %s | awk '!/ctrl_nodes/ {print $1}' | xargs -r kill -9 >/dev/null 2>&1; rm -f %s/%s* 2>/dev/null",
-		util.shellquote(api.TMP_PATH .. "/" .. flag), util.shellquote(api.TMP_PATH), flag
+		"for _p in $(busybox pgrep -af %s 2>/dev/null | awk '!/ctrl_nodes/ {print $1}'); do kill -9 \"$_p\" 2>/dev/null; done; rm -f %s* 2>/dev/null",
+		q_prefix, q_prefix
 	))
 
 	if rc ~= 0 or cc == "" then
@@ -3670,12 +3779,7 @@ local function preview_subscribe_url()
 		return
 	end
 
-	local csc_env = setmetatable({}, { __index = _G })
-	local fn_csc = loadfile("/usr/share/kwall/clash_subconverter.lua")
-	if fn_csc then
-		setfenv(fn_csc, csc_env)
-		pcall(fn_csc)
-	end
+	local csc_env = get_csc_env()
 
 	local unwrapped_name = ""
 	if csc_env.unwrap_import_url then

@@ -28,8 +28,169 @@ local drawer_fb_opts = self.drawer_fb_opts or {}
 }
 <%- end %>
 
-#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td {
+#cbi-<%=config%>-<%=section_type%> table.cbi-section-table {
+	width: 100%;
+	max-width: 100%;
+	border-collapse: collapse;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles > .th,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles > th,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > td {
+	vertical-align: middle !important;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > td {
+	padding-top: 9px !important;
+	padding-bottom: 9px !important;
+}
+/* Col 1: Enable checkbox — compact & centered */
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles > :nth-child(1),
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(1) {
+	width: 46px !important;
+	min-width: 46px !important;
+	max-width: 52px;
+	padding-left: 10px !important;
+	padding-right: 4px !important;
+	text-align: center !important;
+	white-space: nowrap;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(1) > div {
+	display: inline-flex !important;
+	align-items: center;
+	justify-content: center;
+	margin: 0 !important;
+}
+/* Col 2: Rule title + badges (line 1) & rule summary (line 2) — uniform 2-line vertical stack */
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(2) > div[id^="cbi-"] {
+	display: block !important;
+	min-width: 0;
+}
+.pw-shunt-rule-cell {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 3px;
+	min-width: 0;
+}
+.pw-shunt-rule-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px 6px;
+	line-height: 1.35;
+	min-width: 0;
+}
+.pw-shunt-rule-link {
+	font-weight: 700;
+	font-size: 13.5px;
+	text-decoration: none;
+}
+.pw-shunt-rule-link:hover {
+	text-decoration: underline;
+}
+.pw-shunt-rule-sum {
+	font-size: 12px;
+	opacity: 0.68;
+	line-height: 1.35;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+/* Col 3: Target Outbound node picker */
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles > :nth-child(3),
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(3) {
+	width: 245px;
+	min-width: 185px;
+	max-width: 270px;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(3) .lv-dropdown-container,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(3) .lv-dropdown-display {
+	width: 100% !important;
+	min-width: 0 !important;
+	max-width: 260px !important;
+	height: 32px !important;
+	min-height: 32px !important;
+}
+/* Col 4: Fallback Nodes / centered fallback status indicator */
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles > :nth-child(4),
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(4) {
+	width: 172px;
+	min-width: 145px;
+	max-width: 205px;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(4) .dl-dropdown-container,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(4) .dl-dropdown-display {
+	width: 100% !important;
+	min-width: 0 !important;
+	max-width: 195px !important;
+	min-height: 32px !important;
+}
+.pw-fb-na-hint {
+	display: inline-flex;
+	align-items: center;
 	vertical-align: middle;
+	margin: 0;
+	padding: 0;
+	line-height: 1.3;
+	white-space: nowrap;
+}
+/* Col 5: Compact right-aligned actions (Quick Edit + More ⋯ + Drag ⠿) with zero overflow */
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles > .cbi-section-actions,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td.cbi-section-actions,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > td.cbi-section-actions {
+	width: 1%;
+	white-space: nowrap !important;
+	text-align: right !important;
+	padding-left: 6px !important;
+	padding-right: 10px !important;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions :is(.cbi-button-edit, .cbi-button-remove, .pw-copy-shunt-rule, .vt-acts-more, .vt-acts-menu) {
+	display: none !important;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions .pw-inline-edit-shunt.vt-acts-hidden,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions .pw-shunt-more-btn.vt-acts-hidden {
+	display: inline-flex !important;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions > div,
+#cbi-<%=config%>-<%=section_type%> .pw-shunt-row-acts {
+	display: inline-flex !important;
+	flex-wrap: nowrap !important;
+	align-items: center !important;
+	justify-content: flex-end !important;
+	gap: 6px !important;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions .pw-inline-edit-shunt,
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions .pw-shunt-more-btn {
+	margin: 0 !important;
+	height: 30px !important;
+	min-height: 30px !important;
+	padding: 0 11px !important;
+	font-size: 12px !important;
+	line-height: 1 !important;
+	border-radius: 7px !important;
+	display: inline-flex !important;
+	align-items: center;
+	justify-content: center;
+	white-space: nowrap;
+	box-sizing: border-box;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions .pw-shunt-more-btn {
+	min-width: 30px !important;
+	padding: 0 8px !important;
+	font-weight: 700 !important;
+	letter-spacing: 0.5px;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions .drag-handle {
+	width: 20px;
+	height: 30px;
+	font-size: 18px;
+	opacity: 0.56;
+	margin-left: 1px;
+	flex-shrink: 0;
+}
+#cbi-<%=config%>-<%=section_type%> .cbi-section-actions .drag-handle:hover {
+	opacity: 0.95;
 }
 .pw-shunt-sys-anchor {
 	display: flex;
@@ -179,10 +340,11 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 	font-weight: 600;
 }
 
-@media screen and (max-width: 1152px) {
+@media screen and (max-width: 900px) {
 	#cbi-<%=config%>-<%=section_type%> .cbi-section-table,
 	#cbi-<%=config%>-<%=section_type%> .cbi-section-table > tbody {
 		display: block;
+		width: 100%;
 	}
 
 	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles {
@@ -192,41 +354,71 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 10px;
+		padding: 10px 12px !important;
+		margin: 0 0 8px 0 !important;
+		border-radius: 8px;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.04));
+		box-sizing: border-box;
 	}
 
-	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td {
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > td {
 		display: block;
 		box-sizing: border-box;
 		margin: 0;
-		flex: 1 1 50%;
+		padding: 0 !important;
+		border: none !important;
 		min-width: 0;
 		width: auto !important;
+		max-width: none !important;
 		height: auto;
 	}
 
-	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-title]::before {
-		content: attr(data-title);
-		display: block;
-		font-weight: 600;
-		white-space: nowrap !important;
-		overflow-wrap: normal !important;
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(1) {
+		flex: 0 0 auto !important;
+		width: auto !important;
+		min-width: 0 !important;
 	}
 
-	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td.pw-cell-na {
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(2) {
+		flex: 1 1 calc(100% - 170px) !important;
+		min-width: 140px;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .cbi-section-actions {
+		flex: 0 0 auto !important;
+		margin-left: auto;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(3) {
+		flex: 1 1 210px !important;
+		order: 4;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(3) .lv-dropdown-container,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(3) .lv-dropdown-display,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(4) .dl-dropdown-container,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(4) .dl-dropdown-display {
+		max-width: 100% !important;
+		width: 100% !important;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > :nth-child(4) {
+		flex: 1 1 150px !important;
+		order: 5;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td.pw-cell-na,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > td.pw-cell-na {
 		display: none !important;
 	}
 
-	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td.cbi-section-actions {
-		flex: 1 1 100%;
-	}
-
-	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-name="enabled"] {
-		flex: 0 0 5.5rem;
-		white-space: nowrap;
-	}
-
-	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-name="remarks"] {
-		flex: 1 1 calc(100% - 6rem);
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-title]::before,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > td[data-title]::before {
+		display: none !important;
 	}
 }
 
@@ -1263,8 +1455,10 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			const fbMain = document.getElementById("cbid.<%=config%>." + sid + ".fallback_nodes.main");
 			if (fbMain) {
 				const hideFb = isSpecialShuntTarget(val, false);
-				fbMain.classList.toggle("shunt_hidden", hideFb);
 				const fbTd = fbMain.closest && fbMain.closest(".td, td");
+				const fbWrap = (fbMain.parentElement && fbMain.parentElement !== fbTd) ? fbMain.parentElement : fbMain;
+				fbMain.classList.toggle("shunt_hidden", hideFb);
+				fbWrap.classList.toggle("shunt_hidden", hideFb);
 				if (fbTd) {
 					fbTd.classList.toggle("pw-cell-na", hideFb);
 					let naHint = fbTd.querySelector(".pw-fb-na-hint");
@@ -1272,7 +1466,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 						if (!naHint) {
 							naHint = document.createElement("div");
 							naHint.className = "pw-fb-na-hint";
-							naHint.style.cssText = "display:flex;align-items:center;min-height:32px;";
 							fbTd.appendChild(naHint);
 						}
 						const kind = (val === "_default") ? "def" : ((val === "_ai_sticky" || val.indexOf("_auto_") === 0) ? "pool" : "na");
@@ -1286,7 +1479,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 								naHint.innerHTML = '<span style="font-size:12px;opacity:0.52;" title="<%:Select a specific proxy node on the left to configure fallback nodes%>">— <%:Select proxy node to set%></span>';
 							}
 						}
-						naHint.style.display = "flex";
+						naHint.style.display = "inline-flex";
 					} else if (naHint) {
 						naHint.style.display = "none";
 					}
@@ -1298,6 +1491,13 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		function injectRuleActionButtons(tbl) {
 			if (!tbl) return;
+			const headRow = tbl.querySelector("tr.cbi-section-table-titles");
+			const firstBodyRow = tbl.querySelector("tr.cbi-section-table-row");
+			if (headRow && firstBodyRow && headRow.children.length < firstBodyRow.children.length) {
+				const actTh = document.createElement(headRow.children[0] ? headRow.children[0].tagName : "th");
+				actTh.className = "th cbi-section-table-cell cbi-section-actions";
+				headRow.appendChild(actTh);
+			}
 			const secRoot = (tbl.closest && tbl.closest(".cbi-section")) || tbl;
 			const createWrap = tbl.querySelector(".cbi-section-create") || (secRoot && secRoot.querySelector && secRoot.querySelector(".cbi-section-create"));
 			if (createWrap && !createWrap.querySelector(".pw-quick-add-shunt")) {
@@ -1344,32 +1544,96 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				if (!anchor || !anchor.parentNode) return;
 
 				if (!row.querySelector(".pw-inline-edit-shunt")) {
-					const qBtn = document.createElement("input");
+					const qBtn = document.createElement("button");
 					qBtn.type = "button";
 					qBtn.className = "btn cbi-button cbi-button-action pw-inline-edit-shunt";
-					qBtn.value = "<%:Quick Edit%>";
-					qBtn.style.marginRight = "4px";
+					qBtn.textContent = "<%:Quick Edit%>";
 					qBtn.addEventListener("click", function() {
 						window.pwOpenShuntDrawer(sid, false);
 					});
 					anchor.parentNode.insertBefore(qBtn, anchor);
 				}
 
-				if (COPY_RULE_URL && !row.querySelector(".pw-copy-shunt-rule")) {
-					const btn = document.createElement("input");
-					btn.type = "button";
-					btn.className = "btn cbi-button cbi-button-add pw-copy-shunt-rule";
-					btn.value = "<%:Copy%>";
-					btn.title = "<%:Clone this rule above the original for quick per-device or custom overrides%>";
-					btn.style.marginRight = "4px";
-					btn.addEventListener("click", function() {
-						window.location.href = COPY_RULE_URL + "?id=" + encodeURIComponent(sid) + (FROM_QUERY ? ("&" + FROM_QUERY) : "");
+				if (!row.querySelector(".pw-shunt-more-btn")) {
+					const moreBtn = document.createElement("button");
+					moreBtn.type = "button";
+					moreBtn.className = "btn cbi-button cbi-button-neutral pw-shunt-more-btn";
+					moreBtn.textContent = "⋯";
+					moreBtn.title = "<%:More Actions%>";
+					moreBtn.addEventListener("click", function(ev) {
+						const rmkName = (RULE_SHADOW_META[sid] && RULE_SHADOW_META[sid].remarks) || sid;
+						const menuItems = [];
+						if (COPY_RULE_URL) {
+							menuItems.push({
+								icon: "📄",
+								label: "<%:Copy%>",
+								onClick: function() {
+									const cpUrl = COPY_RULE_URL + "?id=" + encodeURIComponent(sid) + (FROM_QUERY ? ("&" + FROM_QUERY) : "") + "&ajax=1";
+									fetch(cpUrl, { method: "POST" })
+										.then(function(r) { return r.json(); })
+										.then(function(res) {
+											if (res && res.ok) {
+												if (window.pwToast) window.pwToast("<%:Copied%>: " + (res.remarks || rmkName), "ok");
+												if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rules");
+												else window.location.reload();
+											} else {
+												window.location.href = COPY_RULE_URL + "?id=" + encodeURIComponent(sid) + (FROM_QUERY ? ("&" + FROM_QUERY) : "");
+											}
+										})
+										.catch(function() {
+											window.location.href = COPY_RULE_URL + "?id=" + encodeURIComponent(sid) + (FROM_QUERY ? ("&" + FROM_QUERY) : "");
+										});
+								}
+							});
+						}
+						menuItems.push({
+							icon: "⚙",
+							label: "<%:Advanced Full Page (Preproxy / Fallbacks)%>",
+							onClick: function() {
+								window.location.href = EXTEDIT_BASE + "/" + encodeURIComponent(sid) + (FROM_QUERY ? ("?" + FROM_QUERY) : "");
+							}
+						});
+						menuItems.push({ divider: true });
+						menuItems.push({
+							icon: "🗑",
+							label: "<%:Delete%>",
+							danger: true,
+							onClick: function() {
+								const doDel = function() {
+									const fd = new FormData();
+									fd.append("id", sid);
+									fd.append("apply", IS_ACTIVE_SHUNT ? "1" : "0");
+									fetch(RULE_DEL_URL, { method: "POST", body: fd })
+										.then(function(r) { return r.json(); })
+										.then(function(res) {
+											if (res && res.ok) {
+												syncLuciUnsavedIndicator(res);
+												row.remove();
+												delete RULE_SHADOW_META[sid];
+												auditRuleOrderShadowing(tbl);
+												if (window.pwToast) window.pwToast("<%:Deleted%>: " + rmkName, "ok");
+											}
+										});
+								};
+								if (typeof window.pwConfirmModal === "function") {
+									window.pwConfirmModal({
+										title: "<%:Delete this shunt rule?%>",
+										message: rmkName,
+										confirmText: "<%:Delete%>",
+										cancelText: "<%:Cancel%>",
+										danger: true,
+										onConfirm: doDel
+									});
+								} else if (window.confirm("<%:Delete this shunt rule?%> (" + rmkName + ")")) {
+									doDel();
+								}
+							}
+						});
+						if (typeof window.pwOpenFloatingMenu === "function") {
+							window.pwOpenFloatingMenu(moreBtn, "pw_shunt_row_menu", menuItems, ev);
+						}
 					});
-					if (editBtn && editBtn.nextSibling) {
-						anchor.parentNode.insertBefore(btn, editBtn.nextSibling);
-					} else {
-						anchor.parentNode.insertBefore(btn, anchor);
-					}
+					anchor.parentNode.insertBefore(moreBtn, anchor);
 				}
 			});
 		}

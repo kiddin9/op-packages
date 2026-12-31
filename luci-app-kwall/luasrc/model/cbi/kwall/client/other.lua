@@ -1,6 +1,5 @@
 local api = require "luci.kwall.api"
 local simple_util = require "luci.kwall.util_simple_shunt"
-local xml = require "luci.xml"
 local datatypes = api.datatypes
 local fs = api.fs
 api.set_default_cbi()
@@ -34,19 +33,7 @@ local port_validate = function(self, value, t)
 	return value
 end
 
-local function resolve_auto_dns_mode(map_obj, node_id)
-	local v2m = map_obj:get("@global[0]", "v2ray_dns_mode") or ""
-	local is_shunt = (node_id and node_id ~= "" and map_obj:get(node_id, "protocol") == "_shunt")
-	if not is_shunt and has_singbox and (v2m == "http3" or v2m == "tls" or v2m == "quic") then
-		return "sing-box"
-	end
-	local ref_id = node_id
-	if ref_id and ref_id ~= "" then
-		local ref_sec = map_obj:get(ref_id)
-		if ref_sec and ref_sec[".type"] == "socks" then
-			ref_id = ref_sec.node
-		end
-	end
+local function resolve_auto_dns_mode()
 	return has_singbox and "sing-box" or "tcp"
 end
 
@@ -63,7 +50,7 @@ end
 
 api.ensure_singleton_sections()
 
-m = Map()
+local m = Map()
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
 local gother_sec_id = "@global_other[0]"
@@ -97,6 +84,7 @@ local has_active_socks = (active_socks_count > 0)
 
 local socks_tab_title = translate("Socks Config") .. (active_socks_count > 0 and string.format(" (%d)", active_socks_count) or "")
 
+local s_global, s, s_srv, s2, o
 s_global = m:section(NamedSection, "@global[0]", "global")
 
 -- High-frequency network & DNS tuning first; low-frequency maintenance & binary updates last
@@ -242,10 +230,10 @@ o_autotune_adv.cfgvalue = function()
 			})();
 		</script>
 	]],
-	xml.pcdata(translate("Auto-Tune DNS")),
+	api.pcdata(translate("Auto-Tune DNS")),
 	base_dns_url,
-	xml.pcdata(translate("Edit Base Remote / Direct DNS")),
-	xml.pcdata(translate("Benchmark domestic Direct DNS via WAN and overseas DoH resolvers through your active proxy path, then apply the fastest anti-hijacking combination in one click.")),
+	api.pcdata(translate("Edit Base Remote / Direct DNS")),
+	api.pcdata(translate("Benchmark domestic Direct DNS via WAN and overseas DoH resolvers through your active proxy path, then apply the fastest anti-hijacking combination in one click.")),
 	tune_api_url,
 	translate("Timeout"),
 	translate("Benchmarking domestic Direct DNS & overseas Proxy DoH/DoH3 resolvers in parallel..."),
@@ -308,7 +296,7 @@ o.write = function(self, section, value)
 	end
 	if value == "auto" then
 		m:del(section, "dns_mode_auto")
-		local auto_dm = resolve_auto_dns_mode(m, m:get(section, "node"))
+		local auto_dm = resolve_auto_dns_mode()
 		m:set(section, "dns_mode", auto_dm)
 		if auto_dm == "sing-box" and (m:get(section, "v2ray_dns_mode") or "") == "" then
 			m:set(section, "v2ray_dns_mode", "doh")
@@ -404,7 +392,7 @@ local active_coop_p = api.get_cache_var("DNS_COOP_ACTIVE_PORT") or m:get("@globa
 o = s_global:taboption("adv", Value, "dns_coop_port", translate("Fixed Shunt DNS Port"),
 	translate("Set this local address as the sole upstream DNS in AdGuardHome / MosDNS:") .. string.format(
 		[[ <code style="padding:2px 6px;border-radius:4px;cursor:pointer;font-weight:600;" title="%s" onclick="navigator.clipboard&&navigator.clipboard.writeText('127.0.0.1:%s');this.textContent='✓ 127.0.0.1:%s';">127.0.0.1:%s</code>]],
-		xml.pcdata(translate("Click to copy")), xml.pcdata(active_coop_p), xml.pcdata(active_coop_p), xml.pcdata(active_coop_p)))
+		api.pcdata(translate("Click to copy")), api.pcdata(active_coop_p), api.pcdata(active_coop_p), api.pcdata(active_coop_p)))
 o.datatype = "port"
 o.default = "1253"
 o.placeholder = "1253"
@@ -421,9 +409,7 @@ if has_singbox then
 		if datatypes.ipaddr(v) or datatypes.ipmask4(v) or datatypes.ipmask6(v) then return v end
 		return nil, translate("Not valid IP format, please re-enter!")
 	end
-end
 
-if has_singbox then
 	o = s_global:taboption("adv", Value, "remote_rewrite_ttl", translate("Remote DNS") .. " TTL")
 	o.datatype = "min(1)"
 	o.default = "30"
@@ -498,10 +484,10 @@ o_dns_ov_col.cfgvalue = function(self, section)
 			});
 		</script>
 	]],
-	xml.pcdata(translate("Configure Per-Domain DNS / Static Hosts")),
-	xml.pcdata(translate("Hide Per-Domain DNS Overrides")),
-	xml.pcdata(translate("Configure Per-Domain DNS / Static Hosts")),
-	xml.pcdata(translate("Route specific domains to a dedicated streaming-unlock DNS, enterprise split-DNS, or static LAN IP ahead of FakeIP (optional).")),
+	api.pcdata(translate("Configure Per-Domain DNS / Static Hosts")),
+	api.pcdata(translate("Hide Per-Domain DNS Overrides")),
+	api.pcdata(translate("Configure Per-Domain DNS / Static Hosts")),
+	api.pcdata(translate("Route specific domains to a dedicated streaming-unlock DNS, enterprise split-DNS, or static LAN IP ahead of FakeIP (optional).")),
 	has_ov and "false" or "true")
 end
 
@@ -562,14 +548,14 @@ o_dnspath.cfgvalue = function()
 				<span style="font-size:11.5px;opacity:0.7;">(%s)</span>
 			</div>
 		]],
-		xml.pcdata(step_target),
-		xml.pcdata(translate("Click to locate related DNS setting")),
+		api.pcdata(step_target),
+		api.pcdata(translate("Click to locate related DNS setting")),
 		idx,
 		pcls,
-		xml.pcdata(st.badge or ""),
-		xml.pcdata(st.scope or ""),
-		xml.pcdata(st.server or ""),
-		xml.pcdata(st.note or ""))
+		api.pcdata(st.badge or ""),
+		api.pcdata(st.scope or ""),
+		api.pcdata(st.server or ""),
+		api.pcdata(st.note or ""))
 	end
 	return string.format([[
 		<div style="margin-top:10px;padding:12px 14px;border-radius:9px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));">
@@ -601,8 +587,8 @@ o_dnspath.cfgvalue = function()
 			};
 		</script>
 	]],
-	xml.pcdata(translate("Live DNS Query Path")),
-	xml.pcdata(translate("Derived automatically in actual matching order from your active configuration (click any step to locate setting)")),
+	api.pcdata(translate("Live DNS Query Path")),
+	api.pcdata(translate("Derived automatically in actual matching order from your active configuration (click any step to locate setting)")),
 	table.concat(rows_html, ""),
 	api.url("simple_shunt") .. "?tab=params")
 end
@@ -656,16 +642,16 @@ if has_tproxy_glob then
 		local pills = {}
 		for _, item in ipairs(cands) do
 			local dot_html = item.running
-				and '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#22c55e;margin-right:5px;vertical-align:middle;" title="' .. xml.pcdata(translate("Running")) .. '"></span>'
+				and '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#22c55e;margin-right:5px;vertical-align:middle;" title="' .. api.pcdata(translate("Running")) .. '"></span>'
 				or ""
 			local cls = item.selected and "pw-pill pw-pill-green" or "pw-pill pw-pill-slate"
 			pills[#pills + 1] = string.format(
 				'<button type="button" class="pw-bare-btn %s kw-lbs-chip" data-svc="%s" data-on="%s" onclick="window.kwToggleLocalBypassSvc(this)" style="cursor:pointer;padding:3px 10px;font-size:12px;transition:all .15s ease;">%s<span>%s</span></button>',
 				cls,
-				xml.pcdata(item.id),
+				api.pcdata(item.id),
 				item.selected and "1" or "0",
 				dot_html,
-				xml.pcdata(item.label)
+				api.pcdata(item.label)
 			)
 		end
 		return string.format([[
@@ -708,11 +694,11 @@ if has_tproxy_glob then
 				};
 			</script>
 		]],
-		xml.pcdata(cbid), xml.pcdata(cbid), xml.pcdata(eff_str),
-		xml.pcdata(translate("Router Local Service Direct Bypass (cgroupv2 / UID)")),
-		xml.pcdata(translate("Green capsules bypass router self-proxy directly in kernel (click to hot-apply)")),
+		api.pcdata(cbid), api.pcdata(cbid), api.pcdata(eff_str),
+		api.pcdata(translate("Router Local Service Direct Bypass (cgroupv2 / UID)")),
+		api.pcdata(translate("Green capsules bypass router self-proxy directly in kernel (click to hot-apply)")),
 		table.concat(pills, ""),
-		xml.pcdata(translate("Prevents P2P overlay VPN NAT traversal (Tailscale / ZeroTier) and BT downloaders from being hijacked by localhost proxy. Core system services (dnsmasq / NTP / ubus) are always protected.")),
+		api.pcdata(translate("Prevents P2P overlay VPN NAT traversal (Tailscale / ZeroTier) and BT downloaders from being hijacked by localhost proxy. Core system services (dnsmasq / NTP / ubus) are always protected.")),
 		api.jsonc.stringify(cbid),
 		api.jsonc.stringify(api.url("local_bypass_save")))
 	end
@@ -857,8 +843,7 @@ o.remove = function(self)
 	m:set(gother_sec_id, "bypass_node", "0")
 end
 
-local has_tproxy, has_ipv6_tproxy = has_tproxy_glob, has_ipv6_tproxy_glob
-if has_tproxy and has_ipv6_tproxy then
+if has_tproxy_glob and has_ipv6_tproxy_glob then
 	o = s:option(Flag, "ipv6_tproxy", translate("IPv6 TProxy"),
 		translate("Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."))
 	o.default = "0"
@@ -922,10 +907,10 @@ o.cfgvalue = function()
 		</script>
 	]],
 	fwd_mark_fields_js,
-	xml.pcdata(translate("Configure DSCP / External FWMark Direct Bypass")),
-	xml.pcdata(translate("Hide DSCP / FWMark Direct Bypass")),
-	xml.pcdata(translate("Configure DSCP / External FWMark Direct Bypass")),
-	xml.pcdata(translate("KWall uses bitmask 0xff0000ff (preserving 0x00ffff00 for mwan3 multi-WAN and Tailscale). Optionally exempt BT/NAS DSCP or custom fwmark traffic directly in kernel.")),
+	api.pcdata(translate("Configure DSCP / External FWMark Direct Bypass")),
+	api.pcdata(translate("Hide DSCP / FWMark Direct Bypass")),
+	api.pcdata(translate("Configure DSCP / External FWMark Direct Bypass")),
+	api.pcdata(translate("KWall uses bitmask 0xff0000ff (preserving 0x00ffff00 for mwan3 multi-WAN and Tailscale). Optionally exempt BT/NAS DSCP or custom fwmark traffic directly in kernel.")),
 	fwd_mark_fields_js,
 	has_custom_mark_bypass and "false" or "true")
 end
@@ -1067,6 +1052,35 @@ if has_singbox then
 		return dom
 	end
 
+	if is_sb_ext and (api.get_singbox_tags() or ""):find("with_wireguard", 1, true) then
+		o = s:option(Flag, "_warp_clean_exit", translate("WARP Clean Exit"),
+			translate("Wrap outbound proxy traffic with a zero-config Cloudflare WARP clean exit to cure Google region redirects & IP captchas"))
+		o.default = "0"
+		o.rmempty = false
+		o.forcewrite = true
+		o.cfgvalue = function()
+			return (m:get("@global[0]", "warp_clean_exit") == "1") and "1" or "0"
+		end
+		o.write = function(self, section, value)
+			local on = (tostring(value or "0") == "1")
+			local prev = (m:get("@global[0]", "warp_clean_exit") == "1")
+			if on ~= prev then
+				self.map.changed = true
+			end
+			if on then
+				m:set("@global[0]", "warp_clean_exit", "1")
+			else
+				m:del("@global[0]", "warp_clean_exit")
+			end
+		end
+		o.remove = function(self)
+			if m:get("@global[0]", "warp_clean_exit") == "1" then
+				self.map.changed = true
+			end
+			m:del("@global[0]", "warp_clean_exit")
+		end
+	end
+
 	o = s:option(Flag, "custom_override_enable", translate("Sing-Box Advanced JSON Merge-Patch Override"),
 		translate("Apply an RFC 7396 JSON Merge-Patch onto the generated Sing-Box config while automatically protecting TPROXY/TUN inbounds, direct/block routing marks, and Clash API bindings. Automatically bypassed if sing-box check fails."))
 	o.default = "0"
@@ -1139,11 +1153,11 @@ if has_singbox then
 			};
 			//]]></script>
 		]=],
-		xml.pcdata(translate("Validate with Sing-Box Core")),
-		xml.pcdata(translate("Paste a JSON object first.")),
-		xml.pcdata(translate("Checking with Sing-Box core...")),
+		api.pcdata(translate("Validate with Sing-Box Core")),
+		api.pcdata(translate("Paste a JSON object first.")),
+		api.pcdata(translate("Checking with Sing-Box core...")),
 		api.url("validate_singbox_json"),
-		xml.pcdata(translate("Network Error")))
+		api.pcdata(translate("Network Error")))
 	end
 end
 
@@ -1255,6 +1269,10 @@ function s2.remove(e, t)
 		end
 	end
 
+	local fo_baks, fo_changed = filter_list(map:get("@global[0]", "failover_backup_nodes"))
+	if fo_changed then
+		set_or_del_list("@global[0]", "failover_backup_nodes", fo_baks)
+	end
 	if map:get("@global[0]", "node") == t then
 		local first_norm = api.get_first_normal_node()
 		local first_node = first_norm or map:get("@nodes[0]")
@@ -1264,6 +1282,23 @@ function s2.remove(e, t)
 			map:del("@global[0]", "node")
 		end
 	end
+	if map:get("@global[0]", "udp_node") == t then
+		map:del("@global[0]", "udp_node")
+	end
+	map:foreach("lan_acl", function(la)
+		if la.node == t then map:del(la[".name"], "node") end
+	end)
+	map:foreach("subscribe_list", function(sb)
+		local sbid = sb[".name"]
+		if sb.preproxy_node == t then
+			map:del(sbid, "preproxy_node")
+			map:del(sbid, "chain_proxy")
+		end
+		if sb.to_node == t then
+			map:del(sbid, "to_node")
+			map:del(sbid, "chain_proxy")
+		end
+	end)
 	map:foreach("nodes", function(s)
 		local sname = s[".name"]
 		remove_from_list(s, "urltest_node")
@@ -1358,21 +1393,21 @@ o.cfgvalue = function(t, n)
 	local auth_user = api.trim(tostring(m:get(n, "username") or ""))
 	local auth_pass = tostring(m:get(n, "password") or "")
 	local has_auth = (m:get(n, "enable_auth") == "1" and auth_user ~= "" and auth_pass ~= "")
-	local auth_attr = has_auth and xml.pcdata(api.UrlEncode(auth_user) .. ":" .. api.UrlEncode(auth_pass)) or ""
+	local auth_attr = has_auth and api.pcdata(api.UrlEncode(auth_user) .. ":" .. api.UrlEncode(auth_pass)) or ""
 	local is_local_only = (bind_addr == "127.0.0.1") and "1" or "0"
-	local copy_tip = xml.pcdata(translate("Click to copy proxy URL"))
+	local copy_tip = api.pcdata(translate("Click to copy proxy URL"))
 	local lines = {
 		string.format('<span class="_socks"></span> %s: <code class="pw-copy-proxy" data-scheme="socks5" data-port="%s" data-local="%s" data-auth="%s" title="%s" onclick="window.pwCopyProxyAddr && window.pwCopyProxyAddr(this)">%s:%s</code>',
-			proto_lbl, xml.pcdata(socks_port), is_local_only, auth_attr, copy_tip, xml.pcdata(bind_addr), xml.pcdata(socks_port))
+			proto_lbl, api.pcdata(socks_port), is_local_only, auth_attr, copy_tip, api.pcdata(bind_addr), api.pcdata(socks_port))
 	}
 	if http_port > 0 then
 		lines[#lines + 1] = string.format('<span class="_http"></span> HTTP: <code class="pw-copy-proxy" data-scheme="http" data-port="%d" data-local="%s" data-auth="%s" title="%s" onclick="window.pwCopyProxyAddr && window.pwCopyProxyAddr(this)">%s:%d</code>',
-			http_port, is_local_only, auth_attr, copy_tip, xml.pcdata(bind_addr), http_port)
+			http_port, is_local_only, auth_attr, copy_tip, api.pcdata(bind_addr), http_port)
 	end
 	if has_auth then
 		lines[#lines + 1] = string.format(
 			'<span class="pw-pill pw-pill-green" style="margin-top:2px;">%s: %s</span>',
-			xml.pcdata(translate("Auth")), xml.pcdata(auth_user))
+			api.pcdata(translate("Auth")), api.pcdata(auth_user))
 	end
 	local cfg_node = m:get(n, "node") or ""
 	local run_node = api.get_cache_var(n)
@@ -1419,7 +1454,7 @@ o.cfgvalue = function(t, n)
 		if eff_lbl ~= "" then
 			lines[#lines + 1] = string.format(
 				'<span class="pw-pill pw-pill-blue" style="margin-top:2px;">%s: %s</span>',
-				xml.pcdata(translate("Current Node")), xml.pcdata(eff_lbl))
+				api.pcdata(translate("Current Node")), api.pcdata(eff_lbl))
 		end
 	elseif is_active == "1" and run_node and run_node ~= "" and run_node ~= cfg_node then
 		local rn_sec = m:get(run_node)
@@ -1427,14 +1462,14 @@ o.cfgvalue = function(t, n)
 			local rmk = rn_sec.remarks or api.get_node_remarks(rn_sec) or run_node
 			lines[#lines + 1] = string.format(
 				'<span class="pw-pill pw-pill-blue" style="margin-top:2px;">%s: %s</span>',
-				xml.pcdata(translate("Current Node")), xml.pcdata(rmk))
+				api.pcdata(translate("Current Node")), api.pcdata(rmk))
 		end
 	end
 	lines[#lines + 1] = string.format(
 		'<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:4px 0 0 0 !important;padding:1px 8px;font-size:11.5px;" data-sid="%s" onclick="window.pwOpenLanSocksShare && window.pwOpenLanSocksShare(this.getAttribute(\'data-sid\'))">📡 %s</button>',
-		xml.pcdata(n), xml.pcdata(translate("LAN Share")))
+		api.pcdata(n), api.pcdata(translate("LAN Share")))
 	return string.format('<div class="_socks_status" socks_id="%s" data-active="%s" data-has-log="%s">%s</div>',
-		xml.pcdata(n), is_active, has_log, table.concat(lines, "<br />"))
+		api.pcdata(n), is_active, has_log, table.concat(lines, "<br />"))
 end
 
 for _, v in pairs(nodes_table) do

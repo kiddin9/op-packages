@@ -13,6 +13,16 @@ local DEFAULT_STUN_SERVERS = {
 	{ host = "stun.l.google.com", port = 19302, rfc5780 = false },
 }
 
+-- Strictly non-CN overseas STUN endpoints for Proxy SOCKS5 UDP path so chnroute/geoip-cn never diverts probes to direct WAN
+local PROXY_STUN_SERVERS = {
+	{ host = "stun.freeswitch.org", port = 3478, rfc5780 = true },
+	{ host = "stun.syncthing.net", port = 3478, rfc5780 = true },
+	{ host = "stun.coturn.net", port = 3478, rfc5780 = false },
+	{ host = "stun.nextcloud.com", port = 3478, rfc5780 = false },
+	{ host = "stun.cloudflare.com", port = 3478, rfc5780 = false },
+	{ host = "stun.l.google.com", port = 19302, rfc5780 = false },
+}
+
 -- Precomputed 8-bit XOR lookup table (0..255 x 0..255) for pure Lua 5.1 speed & precision
 local XOR8 = {}
 do
@@ -818,8 +828,9 @@ function M.run_dual_probe(api, opts)
 					pcall(nx.setgid, DIRECT_GID)
 				end
 				local cands = opts.candidates or resolve_stun_candidates(nx, opts.stun_servers, opts.dns_servers)
-				-- Stream FakeDNS-immune real STUN candidate IPs immediately so parent can start Proxy probe concurrently
-				wfd:write((jsonc.stringify(cands or {}) or "[]") .. "\n")
+				local proxy_cands = opts.proxy_candidates or opts.candidates or (opts.stun_servers and cands) or resolve_stun_candidates(nx, opts.proxy_stun_servers or PROXY_STUN_SERVERS, opts.dns_servers)
+				-- Stream FakeDNS-immune real overseas STUN candidate IPs immediately so parent can start Proxy probe concurrently
+				wfd:write((jsonc.stringify(proxy_cands or {}) or "[]") .. "\n")
 				local dres = M.probe_single_path("direct", {
 					nixio = nx,
 					bind_ip = wan_ip,
@@ -891,11 +902,12 @@ function M.run_dual_probe(api, opts)
 			filter_timeout_ms = opts.filter_timeout_ms,
 		})
 		if proxy_ready and not proxy_res then
+			local proxy_cands = opts.proxy_candidates or opts.candidates or (opts.stun_servers and cands) or resolve_stun_candidates(nx, opts.proxy_stun_servers or PROXY_STUN_SERVERS, opts.dns_servers)
 			proxy_res = M.probe_single_path("proxy", {
 				nixio = nx,
 				socks_host = socks_host,
 				socks_port = tonumber(socks_port),
-				candidates = cands,
+				candidates = proxy_cands,
 				stun_timeout_ms = opts.stun_timeout_ms or 850,
 				filter_timeout_ms = opts.filter_timeout_ms or 650,
 			})

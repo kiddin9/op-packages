@@ -6,19 +6,18 @@
 local api = require "luci.kwall.api"
 local appname = api.appname
 local c_config = api.c_config
-local uci, uci_get, uci_set, uci_del, uci_foreach, uci_save = api.uci, api.uci_get_c, api.uci_set_c, api.uci_del_c, api.uci_foreach_c, api.uci_save_c
+local uci, uci_get, uci_set, uci_foreach = api.uci, api.uci_get_c, api.uci_set_c, api.uci_foreach_c
 local fs = api.fs
 local http = require "luci.http"
 local util = require "luci.util"
 local i18n = require "luci.i18n"
 local jsonc = require "luci.jsonc"
-local jsonStringify = jsonc.stringify
 local jsonParse = jsonc.parse
 local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
-local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, read_tail_text, detect_runtime_fault, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, BUILTIN_GEOSITE_HINTS, domain_matches_suffix, domain_in_list_file, match_simple_rule_for_target = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.read_tail_text, _C.detect_runtime_fault, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.BUILTIN_GEOSITE_HINTS, _C.domain_matches_suffix, _C.domain_in_list_file, _C.match_simple_rule_for_target
+local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, detect_runtime_fault, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, clean_org_label = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.detect_runtime_fault, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.clean_org_label
 
 local M = {}
 
@@ -183,9 +182,19 @@ local function failover_status()
 		local eff_cc, is_ver, is_mis = api.get_node_effective_region(nid, rmk, loc_map)
 		local rtt_val = (rec and rec.rtt) or (srec and srec.rtt) or 0
 		local stg_val = (rec and rec.stage) or ((rtt_val > 0) and "http" or "")
+		local s_loss = (srec and tonumber(srec.loss_pct)) or 0
 		local use_srec = srec and srec.score and srec.score > 0 and stg_val ~= "tcp"
-		local sc_val = use_srec and srec.score or api.compute_fallback_smart_score(rtt_val, stg_val)
-		if stg_val == "fail" then sc_val = 0 end
+		local sc_val
+		if stg_val == "fail" then
+			sc_val = 0
+		elseif srec and (srec.degraded or s_loss >= 100 or (srec.score ~= nil and srec.score <= 0 and s_loss > 0)) then
+			sc_val = (s_loss >= 100 or not srec.score or srec.score <= 0) and 0 or srec.score
+		else
+			sc_val = use_srec and srec.score or api.compute_fallback_smart_score(rtt_val, stg_val)
+			if srec and srec.score and srec.score > 0 and s_loss > 0 and sc_val > srec.score then
+				sc_val = srec.score
+			end
+		end
 		entries[#entries + 1] = {
 			id = nid,
 			orig_idx = idx,
@@ -311,7 +320,7 @@ local function failover_status()
 			e.standby_reason = i18n.translate("Standby · Shunt Default Is Not a Proxy Node")
 			e.main_node_hint = i18n.translate("Set Shunt Default Node to a normal proxy node")
 			if ref_node and ref_node ~= "" then
-				e.main_node_hint_url = api.url("simple_shunt")
+				e.main_node_hint_url = api.url("simple_shunt") .. "?tab=rules"
 			end
 		elseif target_kind == "special" or target_kind == "unsupported" then
 			e.standby_reason = i18n.translate("Standby · Current Node Has Built-in Switching")
@@ -707,7 +716,7 @@ local function log_center_toggle()
 		if ltype == "node" and prev_node_log == "1" and enable == "1" and valid_lv and api.apply_runtime_core_loglevel then
 			local lres = api.apply_runtime_core_loglevel(loglevel, false)
 			if lres and lres.mode == "clash_api" then
-				pcall(api.save_hot_reload_snapshot, "hot_switch")
+				pcall(api.record_reload_telemetry, "hot_switch")
 				http_write_json({ ok = true, apply_mode = "clash_api" })
 				return
 			end
@@ -776,7 +785,9 @@ end
 
 local function get_ip_geo_info()
 	local is_rh = api.is_returnhome_mode()
-	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local mo_ip = api.read_mode_override and api.read_mode_override() or nil
+	local is_direct_override = (mo_ip and mo_ip.active and mo_ip.mode == "direct") and true or false
+	local default_acl_on = (not is_direct_override) and (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
 	local live_socks = default_acl_on and (api.get_cache_var("GLOBAL_SOCKS_server") or "") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "") or ""
 	local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
@@ -848,15 +859,7 @@ local function get_ip_geo_info()
 	local flag = cc and string.lower(cc) or "un"
 	local has_flag = (flag ~= "un") and (fs.access("/www/luci-static/kwall/flags/" .. flag .. ".svg") and true or false) or false
 	if type(isp_val) == "string" and isp_val ~= "" then
-		for _, pat in ipairs({
-			"[,%.]?%s+[Ii][Nn][Cc]%.?$", "[,%.]?%s+[Ll][Ll][Cc]%.?$", "[,%.]?%s+[Ll][Tt][Dd]%.?$",
-			"[,%.]?%s+[Ll][Ii][Mm][Ii][Tt][Ee][Dd]%.?$", "[,%.]?%s+[Cc][Oo][Rr][Pp][Oo][Rr][Aa][Tt][Ii][Oo][Nn]%.?$",
-			"[,%.]?%s+[Cc][Oo][Rr][Pp]%.?$", "[,%.]?%s+[Gg][Mm][Bb][Hh]%.?$", "[,%.]?%s+[Pp][Tt][Ee]%.?$",
-			"[,%.]?%s+[Pp][Ll][Cc]%.?$", "[,%.]?%s+[Cc][Oo]%.?$"
-		}) do
-			isp_val = isp_val:gsub(pat, "")
-		end
-		isp_val = api.trim(isp_val:gsub("[,%.%s]+$", ""))
+		isp_val = clean_org_label(isp_val)
 	end
 	if default_acl_on and cc and #cc == 2 and ip_val ~= "" then
 		local measured_nid = ""
@@ -1164,8 +1167,17 @@ local function index_status()
 		end
 	end
 
+	local mo_cur = api.read_mode_override and api.read_mode_override() or nil
+	local is_direct_override = (mo_cur and mo_cur.active and mo_cur.mode == "direct") and true or false
 	e.global_enabled = uci_get("@global[0]", "enabled") == "1"
-	e.service_running = default_acl_on and (e["tcp_status"] == true)
+	if e.global_enabled and is_direct_override then
+		e["tcp_status"] = true
+		e["udp_status"] = true
+		e.dns_mode_status = true
+		e.service_running = true
+	else
+		e.service_running = default_acl_on and (e["tcp_status"] == true)
+	end
 	if e.service_running then
 		local csum = fast_clash_connections_summary()
 		if csum then
@@ -1240,7 +1252,17 @@ local function index_status()
 		return nil
 	end
 
-	if run_node == "socks_failover" or (e.failover_active and api.get_cache_var("FAILOVER_TARGET") == "global") then
+	if e.global_enabled and is_direct_override then
+		e.is_shunt = false
+		e.is_simple_shunt = false
+		e.is_failover = false
+		e.effective_node_id = "direct_override"
+		e.outbound_prefix = ""
+		e.outbound_name = i18n.translate("Global Direct")
+		e.outbound_proto = "DIRECT"
+		e.outbound_rtt = nil
+		e.node_label = "⚡ " .. i18n.translate("Global Direct")
+	elseif run_node == "socks_failover" or (e.failover_active and api.get_cache_var("FAILOVER_TARGET") == "global") then
 		e.is_failover = true
 		local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
 		e.effective_node_id = "fo:" .. tostring(fo_act or "")
@@ -1328,8 +1350,11 @@ local function index_status()
 	end
 	e.sub_quota_alerts = collect_sub_quota_alerts()
 	e.sub_quotas = collect_sub_quota_capsules()
+	e.warp_clean_exit = (uci_get("@global[0]", "warp_clean_exit") == "1")
+		and api.is_singbox_extended()
+		and ((api.get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil)
 	e.override_bypassed = fs.access(api.TMP_PATH .. "/json_override_bypassed") or false
-	if e.service_running and api.evaluate_active_path_health then
+	if e.service_running and not is_direct_override and api.evaluate_active_path_health then
 		e.path_health = api.evaluate_active_path_health()
 	end
 	if api.read_mode_override then
@@ -1407,9 +1432,22 @@ local function connect_status()
 	local is_cn_target = (probe_type == "aliyun" or probe_type == "baidu" or probe_type == "china"
 		or url:find("alidns.com", 1, true) ~= nil or url:find("aliyun", 1, true) ~= nil or url:find("baidu", 1, true) ~= nil)
 	local is_rh = api.is_returnhome_mode()
-	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local mo_conn = api.read_mode_override and api.read_mode_override() or nil
+	local default_acl_on = (not (mo_conn and mo_conn.active and mo_conn.mode == "direct")) and (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
 	local chn_list = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
 	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
+	if mo_conn and mo_conn.active then
+		if mo_conn.mode == "global" then
+			chn_list = "0"
+			proxy_mode = "proxy"
+		elseif mo_conn.mode == "chnroute" then
+			chn_list = "direct"
+			proxy_mode = "proxy"
+		elseif mo_conn.mode == "gfwlist" or mo_conn.mode == "direct" then
+			chn_list = "0"
+			proxy_mode = "disable"
+		end
+	end
 	local localhost_proxy = uci_get("@global[0]", "localhost_proxy") or "1"
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "") or ""
 	local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
@@ -2679,18 +2717,7 @@ local function logbook_action()
 end
 
 
-local function normalize_clean_isp_name(isp_val)
-	if type(isp_val) ~= "string" or isp_val == "" then return "" end
-	for _, pat in ipairs({
-		"[,%.]?%s+[Ii][Nn][Cc]%.?$", "[,%.]?%s+[Ll][Ll][Cc]%.?$", "[,%.]?%s+[Ll][Tt][Dd]%.?$",
-		"[,%.]?%s+[Ll][Ii][Mm][Ii][Tt][Ee][Dd]%.?$", "[,%.]?%s+[Cc][Oo][Rr][Pp][Oo][Rr][Aa][Tt][Ii][Oo][Nn]%.?$",
-		"[,%.]?%s+[Cc][Oo][Rr][Pp]%.?$", "[,%.]?%s+[Gg][Mm][Bb][Hh]%.?$", "[,%.]?%s+[Pp][Tt][Ee]%.?$",
-		"[,%.]?%s+[Pp][Ll][Cc]%.?$", "[,%.]?%s+[Cc][Oo]%.?$"
-	}) do
-		isp_val = isp_val:gsub(pat, "")
-	end
-	return api.trim(isp_val:gsub("[,%.%s]+$", ""))
-end
+local normalize_clean_isp_name = clean_org_label
 
 local function query_direct_ip_geo(target_ip)
 	local clean_ip = api.trim(tostring(target_ip or ""))

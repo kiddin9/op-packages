@@ -439,6 +439,7 @@ setup_lan_acl_chains() {
 		nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT meta l4proto { tcp, udp } th dport 53 counter return"
 		nft "add rule $NFTABLE_NAME KWL_LAN_ACL_MANGLE meta l4proto { tcp, udp } th dport 53 counter return"
 		nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT meta nfproto ipv4 ip daddr $FAKE_IP counter return"
+		nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT meta nfproto ipv6 ip6 daddr $FAKE_IP_6 counter return"
 		nft "add rule $NFTABLE_NAME KWL_LAN_ACL_MANGLE meta nfproto ipv4 ip daddr $FAKE_IP counter return"
 		nft "add rule $NFTABLE_NAME KWL_LAN_ACL_MANGLE meta nfproto ipv6 ip6 daddr $FAKE_IP_6 counter return"
 
@@ -852,8 +853,13 @@ load_acl() {
 
 		[ "$_cl_tcp_no_redir" != "disable" ] && {
 			if ! has_1_65535 "$_cl_tcp_no_redir"; then
+				nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp meta iiftype != ether ip saddr != @$NFTSET_GAME_IP $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
 				nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
-				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+				[ -z "${is_tproxy}" ] && {
+					nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp meta iiftype != ether ip saddr != @$NFTSET_GAME_IP $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+					nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+				}
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp meta iiftype != ether ip6 saddr != @$NFTSET_GAME_IP6 $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
 				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp ether saddr != @$NFTSET_GAME_MAC ip6 saddr != @$NFTSET_GAME_IP6 $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
 				echolog "     - ${msg}不代理 TCP 端口[${_cl_tcp_no_redir}]（游戏主机加速集合自动豁免）"
 			else
@@ -867,11 +873,15 @@ load_acl() {
 
 		[ "$_cl_udp_no_redir" != "disable" ] && {
 			if ! has_1_65535 "$_cl_udp_no_redir"; then
+				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp meta iiftype != ether ip saddr != @$NFTSET_GAME_IP $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
 				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp meta iiftype != ether ip6 saddr != @$NFTSET_GAME_IP6 $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
 				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp ether saddr != @$NFTSET_GAME_MAC ip6 saddr != @$NFTSET_GAME_IP6 $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
 				echolog "     - ${msg}不代理 UDP 端口[${_cl_udp_no_redir}]（游戏主机加速集合自动豁免）"
 			elif [ -n "${UDP_PROXY_MODE}" ] && [ "${UDP_PROXY_MODE}" != "disable" ]; then
+				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp meta iiftype != ether ip saddr != @$NFTSET_GAME_IP counter return comment \"默认\""
 				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP counter return comment \"默认\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp meta iiftype != ether ip6 saddr != @$NFTSET_GAME_IP6 counter return comment \"默认\""
 				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp ether saddr != @$NFTSET_GAME_MAC ip6 saddr != @$NFTSET_GAME_IP6 counter return comment \"默认\""
 				_global_udp_only_game=1
 				echolog "     - ${msg}全局常规设备不代理 UDP（仅游戏主机加速设备启用 1:65535 UDP）"
@@ -1259,7 +1269,7 @@ filter_vps_addr() {
 }
 
 filter_vpsip() {
-	local vps_addrs=$(uci show $CONFIG | grep -E "(\.address=|\.download_address=|\.override_address=)" | cut -d "'" -f 2 | sed 's/^\[//; s/\]$//' | grep -Ev "$EXCLUDE_VPSIP")
+	local vps_addrs=$(uci -q show $CONFIG 2>/dev/null | grep -E "(\.address=|\.download_address=|\.override_address=)" | cut -d "'" -f 2 | sed 's/^\[//; s/\]$//' | grep -Ev "$EXCLUDE_VPSIP")
 	local ipv4_addrs=$(echo "$vps_addrs" | grep -E "^(${IPv4_REGEX})$")
 	[ -n "$ipv4_addrs" ] && {
 		echo "$ipv4_addrs" | insert_nftset $NFTSET_VPS
@@ -1359,7 +1369,7 @@ del_script_mwan3() {
 add_script_mwan3() {
 	clean_legacy_init_mwan3
 	if [ -f "/etc/mwan3.user" ] || [ -s "/etc/init.d/mwan3" ] || [ -f "/etc/config/mwan3" ]; then
-		local _mw_hook="[ -d "/tmp/etc/${CONFIG}" ] && /usr/share/${CONFIG}/nftables.sh mwan3_start >/dev/null 2>&1"
+		local _mw_hook="[ -d \"/tmp/etc/${CONFIG}\" ] && /usr/share/${CONFIG}/nftables.sh mwan3_start >/dev/null 2>&1"
 		if [ ! -f "/etc/mwan3.user" ]; then
 			printf '#!/bin/sh\n%s\n' "$_mw_hook" > /etc/mwan3.user 2>/dev/null
 		elif ! grep -q "/usr/share/${CONFIG}/nftables.sh" /etc/mwan3.user 2>/dev/null; then
@@ -1660,12 +1670,8 @@ add_firewall_rule() {
 		done
 	}
 
-	#  过滤所有节点IP
-	[ "$bypass_node" != "0" ] && {
-		filter_vpsip > /dev/null 2>&1 &
-		# Prevent some conditions
-		filter_vps_addr $(config_n_get $NODE address) $(config_n_get $NODE download_address) $(config_n_get $NODE override_address) > /dev/null 2>&1 &
-	}
+	# 同步写入所有字面量节点IP（纯内存正则无DNS阻塞），防止首包与快照竞争
+	[ "$bypass_node" != "0" ] && filter_vpsip >/dev/null 2>&1
 
 	if [ "${TCP_PROXY_WAY}" = "redirect" ]; then
 		unset is_tproxy
@@ -2200,9 +2206,10 @@ add_firewall_rule() {
 
 	if [ "$bypass_node" != "0" ]; then
 		(
+			filter_vps_addr $(config_n_get $NODE address) $(config_n_get $NODE download_address) $(config_n_get $NODE override_address)
 			filter_direct_node_list
 			[ -d "$TMP_PATH" ] && gen_include 2>/dev/null || true
-		) > /dev/null 2>&1 &
+		) </dev/null >/dev/null 2>&1 &
 	fi
 
 	local _active_tun=$(get_cache_var "ACTIVE_TUN_MODE")
@@ -2374,7 +2381,10 @@ del_firewall_rule() {
 }
 
 flush_include() {
-	[ -n "$FWI" ] && echo '#!/bin/sh' > "$FWI"
+	[ -n "$FWI" ] || return 0
+	local _fwi_tmp="${FWI}.tmp.$$"
+	mkdir -p "${FWI%/*}" 2>/dev/null
+	printf '#!/bin/sh\n' > "$_fwi_tmp" 2>/dev/null && mv -f "$_fwi_tmp" "$FWI" 2>/dev/null || rm -f "$_fwi_tmp" 2>/dev/null
 }
 
 gen_include() {
@@ -2387,28 +2397,25 @@ gen_include() {
 		rm -f "$tmp_file"
 		return 1
 	fi
-	flush_include
 
-	local __nft=" "
-	__nft=$(cat <<- EOF
+	local _fwi_tmp="${FWI}.tmp.$$"
+	mkdir -p "${FWI%/*}" 2>/dev/null
+	cat <<-EOF > "$_fwi_tmp"
+	#!/bin/sh
 
-		if [ -s "${nft_chain_file}" ] && ! nft list chain $NFTABLE_NAME mangle_prerouting 2>/dev/null | grep -q KWL_DIVERT; then
-			nft delete table $NFTABLE_NAME 2>/dev/null
-			nft -f "${nft_chain_file}" || return 1
-		fi
+	if [ -s "${nft_chain_file}" ] && ! nft list chain $NFTABLE_NAME mangle_prerouting 2>/dev/null | grep -q KWL_DIVERT; then
+		nft delete table $NFTABLE_NAME 2>/dev/null
+		nft -f "${nft_chain_file}" || return 1
+	fi
 
-		${MY_PATH} update_lan_sets
-		${MY_PATH} update_wan_sets
-		${MY_PATH} fw4_flow_bypass
-		${MY_PATH} sync_capture_direct
-	EOF
-	)
-
-	cat <<-EOF >> "$FWI"
-	${__nft}
+	${MY_PATH} update_lan_sets
+	${MY_PATH} update_wan_sets
+	${MY_PATH} fw4_flow_bypass
+	${MY_PATH} sync_capture_direct
 
 	return 0
 	EOF
+	mv -f "$_fwi_tmp" "$FWI" 2>/dev/null || { rm -f "$_fwi_tmp" 2>/dev/null; return 1; }
 	return 0
 }
 

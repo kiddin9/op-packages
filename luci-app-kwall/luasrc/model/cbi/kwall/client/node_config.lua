@@ -6,15 +6,13 @@ m.redirect = api.url("node_list")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
-	return m
+	return
 end
 
 if m:get(arg[1], "protocol") == "_shunt" then
-	luci.http.redirect(api.url("simple_shunt"))
-	return m
+	luci.http.redirect(api.url("simple_shunt") .. "?tab=rules")
+	return
 end
-
-formvalue_key = "cbid." .. m.config .. "." .. arg[1] .. "."
 
 m:appendTemplate("/node_config/header", {section = arg[1]})
 m:appendTemplate("/cbi/nodes_multivalue_com")
@@ -33,7 +31,7 @@ local s = m:section(NamedSection, arg[1], "nodes", translate("Node Config"))
 s.addremove = false
 s.dynamic = false
 
-o = s:option(DummyValue, "kwall", "　")
+local o = s:option(DummyValue, "kwall", "　")
 o.rawhtml  = true
 o.template = m:template_path("/node_config/link_share_man")
 o.value = arg[1]
@@ -93,19 +91,29 @@ o.write = function(self, section)
 	end
 end
 
+if not api.fs.access(types_dir) then
+	local info = debug and debug.getinfo and debug.getinfo(1, "S")
+	local src = info and info.source and info.source:match("^@(.+)/[^/]+$")
+	if src then types_dir = src .. "/type/" end
+end
 local type_table = {}
-for filename in api.fs.dir(types_dir) do
-	if filename:match("^%d+_") then
-		table.insert(type_table, filename)
+local type_iter = api.fs.dir(types_dir)
+if type_iter then
+	for filename in type_iter do
+		if filename:match("^%d+_") then
+			table.insert(type_table, filename)
+		end
 	end
 end
 table.sort(type_table, function(a, b)
 	return tonumber(a:match("^%d+")) < tonumber(b:match("^%d+"))
 end)
 
-for index, value in ipairs(type_table) do
+for _, value in ipairs(type_table) do
 	local p_func = loadfile(types_dir .. value)
-	setfenv(p_func, getfenv(1))(m, s)
+	if p_func then
+		setfenv(p_func, getfenv(1))(m, s)
+	end
 end
 
 local _committed_before_edit = nil
@@ -137,13 +145,14 @@ function m.on_after_save(self)
 
 	local changed = false
 	local keys_union = {}
+	local skip_lock_keys = { user_edited = true, sub_orig = true, add_mode = true, add_from = true, is_fav = true }
 	for k, _ in pairs(_committed_before_edit) do
-		if k:sub(1, 1) ~= "." and k ~= "user_edited" and k ~= "sub_orig" and k ~= "add_mode" then
+		if k:sub(1, 1) ~= "." and not skip_lock_keys[k] then
 			keys_union[k] = true
 		end
 	end
 	for k, _ in pairs(staged) do
-		if k:sub(1, 1) ~= "." and k ~= "user_edited" and k ~= "sub_orig" and k ~= "add_mode" then
+		if k:sub(1, 1) ~= "." and not skip_lock_keys[k] then
 			keys_union[k] = true
 		end
 	end

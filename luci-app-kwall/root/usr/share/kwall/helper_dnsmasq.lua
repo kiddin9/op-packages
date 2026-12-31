@@ -48,7 +48,7 @@ local function restore_servers()
 	end
 end
 
-function stretch()
+local function stretch()
 	local dnsmasq_server = api.uci_get("dhcp", "@dnsmasq[0]", "server")
 	local dnsmasq_noresolv = api.uci_get("dhcp", "@dnsmasq[0]", "noresolv")
 	local _flag
@@ -70,7 +70,7 @@ function stretch()
 	end
 end
 
-function restart(var)
+local function restart(var)
 	local LOG = var["-LOG"]
 	sys.call("/etc/init.d/dnsmasq restart >/dev/null 2>&1")
 	if LOG == "1" then
@@ -78,7 +78,7 @@ function restart(var)
 	end
 end
 
-function logic_restart(var)
+local function logic_restart(var)
 	local LOG = var["-LOG"]
 	local DEFAULT_DNS = api.get_cache_var("DEFAULT_DNS")
 	if DEFAULT_DNS then
@@ -107,20 +107,22 @@ function logic_restart(var)
 	end
 end
 
-function copy_instance(var)
-	local LISTEN_PORT = var["-LISTEN_PORT"]
-	local TMP_DNSMASQ_PATH = var["-TMP_DNSMASQ_PATH"]
+local function copy_instance(LISTEN_PORT, TMP_DNSMASQ_PATH)
 	local conf_lines = {}
-	local DEFAULT_DNSMASQ_CFGID = sys.exec("echo -n $(uci -q show dhcp.@dnsmasq[0] | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')")
-	local conf_file = "/var/etc/dnsmasq.conf." .. DEFAULT_DNSMASQ_CFGID
+	local DEFAULT_DNSMASQ_CFGID = nil
+	api.uci:foreach("dhcp", "dnsmasq", function(s)
+		DEFAULT_DNSMASQ_CFGID = s[".name"]
+		return false
+	end)
+	local conf_file = (DEFAULT_DNSMASQ_CFGID and DEFAULT_DNSMASQ_CFGID ~= "") and ("/var/etc/dnsmasq.conf." .. DEFAULT_DNSMASQ_CFGID) or nil
 
-	local retry = 5
-	while not fs.access(conf_file) and retry > 0 do
+	local retry = conf_file and 5 or 0
+	while conf_file and not fs.access(conf_file) and retry > 0 do
 		api.nixio.nanosleep(1, 0)
 		retry = retry - 1
 	end
 
-	if fs.access(conf_file) then
+	if conf_file and fs.access(conf_file) then
 		for line in io.lines(conf_file) do
 			local filter
 			if line:find("kwall", 1, true) or line:find("passwall", 1, true) then filter = true end
@@ -145,7 +147,7 @@ function copy_instance(var)
 			end
 		end
 	else
-		sys.call("logger -t kwall 'ERROR: dnsmasq config " .. conf_file .. " not found after 5s wait! DNS hijacking will fail.'")
+		sys.call("logger -t kwall " .. api.util.shellquote("ERROR: dnsmasq config " .. tostring(conf_file or "dhcp.@dnsmasq[0]") .. " not found! DNS hijacking will fail."))
 	end
 
 	local adb_dnsdir = api.uci_get("adblock", "global", "adb_dnsdir")
@@ -159,21 +161,12 @@ function copy_instance(var)
 	if TMP_DNSMASQ_PATH then
 		api.remove(TMP_DNSMASQ_PATH .. "/*kwall*")
 	end
-	if var["-return"] == "1" then
-		return conf_lines
-	end
-	if #conf_lines > 0 then
-		local DNSMASQ_CONF = var["-DNSMASQ_CONF"]
-		local conf_out = DNSMASQ_CONF and io.open(DNSMASQ_CONF, "a") or nil
-		if conf_out then
-			conf_out:write(table.concat(conf_lines, "\n"))
-			conf_out:write("\n")
-			conf_out:close()
-		end
-	end
+	return conf_lines
 end
 
-function add_rule(var)
+local compute_overall_sig
+
+local function add_rule(var)
 	local FLAG = var["-FLAG"]
 	local TMP_DNSMASQ_PATH = var["-TMP_DNSMASQ_PATH"]
 	local DNSMASQ_CONF_FILE = var["-DNSMASQ_CONF_FILE"]
@@ -190,7 +183,7 @@ function add_rule(var)
 	if DNSMASQ_CONF_FILE ~= "nil" then
 		local conf_lines = {}
 		if LISTEN_PORT then
-			conf_lines = copy_instance({["-LISTEN_PORT"] = LISTEN_PORT, ["-TMP_DNSMASQ_PATH"] = TMP_DNSMASQ_PATH, ["-return"] = "1"})
+			conf_lines = copy_instance(LISTEN_PORT, TMP_DNSMASQ_PATH)
 			local hosts = api.CACHE_PATH .. "/dhcp-hosts"
 			sys.call("touch " .. api.util.shellquote(hosts))
 			tinsert(conf_lines, "addn-hosts=" .. hosts)
@@ -254,7 +247,7 @@ function add_rule(var)
 			end
 		end
 		if #conf_lines > 0 then
-			local conf_out = io.open(DNSMASQ_CONF_FILE, "a")
+			local conf_out = io.open(DNSMASQ_CONF_FILE, "w")
 			if conf_out then
 				conf_out:write(table.concat(conf_lines, "\n"))
 				conf_out:write("\n")
@@ -274,7 +267,7 @@ function add_rule(var)
 	end
 end
 
-function compute_overall_sig(conf_file)
+compute_overall_sig = function(conf_file)
 	if not conf_file or not fs.access(conf_file) then
 		return ""
 	end
@@ -309,19 +302,20 @@ function compute_overall_sig(conf_file)
 	return table.concat(files)
 end
 
-function overall_sig(var)
+local function overall_sig(var)
 	io.write(compute_overall_sig(var["-DNSMASQ_CONF_FILE"]))
 end
 
-_G.stretch = stretch
-_G.restart = restart
-_G.logic_restart = logic_restart
-_G.copy_instance = copy_instance
-_G.add_rule = add_rule
-_G.overall_sig = overall_sig
+local ACTIONS = {
+	stretch = stretch,
+	restart = restart,
+	logic_restart = logic_restart,
+	add_rule = add_rule,
+	overall_sig = overall_sig,
+}
 
 if arg[1] then
-	local func = _G[arg[1]]
+	local func = ACTIONS[arg[1]]
 	if func then
 		func(api.get_function_args(arg))
 	end

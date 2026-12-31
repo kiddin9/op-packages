@@ -28,12 +28,26 @@ local sectiontype = self.sectiontype
 	var edit_btn = secRoot ? secRoot.getElementsByClassName("cbi-button cbi-button-edit") : [];
 	for (var i = 0; i < edit_btn.length; i++) {
 		try {
-			var onclick_str = edit_btn[i].getAttribute("onclick");
-			var id = onclick_str.substring(onclick_str.lastIndexOf('/') + 1, onclick_str.length - 1);
-			var new_btn = '<input class="btn cbi-button cbi-button-neutral" style="margin-right:4px;" type="button" value="<%:Log%>" onclick="window.open(\'' + '<%=api.url("server_log")%>' + '?id=' + encodeURIComponent(id) + '\', \'_blank\')"/>';
-			edit_btn[i].insertAdjacentHTML("beforebegin", new_btn);
-		}
-		catch(err) {
+			var row = edit_btn[i].closest ? edit_btn[i].closest('.cbi-section-table-row, tr[id^="cbi-"]') : null;
+			var id = (row && row.id) ? row.id.substr(row.id.lastIndexOf("-") + 1) : "";
+			if (!id) {
+				var raw = edit_btn[i].getAttribute("onclick") || edit_btn[i].getAttribute("href") || "";
+				var m = raw.match(/\/([A-Za-z0-9_-]+)['";\s)]*$/);
+				if (m) id = m[1];
+			}
+			if (!id) continue;
+			var logBtn = document.createElement("input");
+			logBtn.type = "button";
+			logBtn.className = "btn cbi-button cbi-button-neutral";
+			logBtn.style.marginRight = "4px";
+			logBtn.value = "<%:Log%>";
+			(function(sid) {
+				logBtn.onclick = function() {
+					window.open('<%=api.url("server_log")%>?id=' + encodeURIComponent(sid), '_blank');
+				};
+			})(id);
+			edit_btn[i].parentNode.insertBefore(logBtn, edit_btn[i]);
+		} catch (err) {
 			console.error(err);
 		}
 	}

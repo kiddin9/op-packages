@@ -13,7 +13,9 @@ default6_device=$(ip -6 route show default 2>/dev/null | awk '{ for (i = 1; i < 
 
 # LAN address and upstream DHCPv6-PD updates arrive on non-default interfaces.
 if [ -z "$DEVICE" ] || { [ "$default_device" != "$DEVICE" ] && [ "$default6_device" != "$DEVICE" ]; }; then
-	[ "$NFT_READY" = "1" ] && [ -x "${APP_PATH}/nftables.sh" ] && { "${APP_PATH}/nftables.sh" update_lan_sets >/dev/null 2>&1 & }
+	[ "$NFT_READY" = "1" ] && [ -x "${APP_PATH}/nftables.sh" ] && {
+		( "${APP_PATH}/nftables.sh" update_lan_sets ) </dev/null >/dev/null 2>&1 &
+	}
 	exit 0
 fi
 
@@ -22,7 +24,7 @@ if [ "$ACTION" = "ifupdate" ]; then
 		(
 			"${APP_PATH}/nftables.sh" update_lan_sets
 			"${APP_PATH}/nftables.sh" update_wan_sets
-		) >/dev/null 2>&1 &
+		) </dev/null >/dev/null 2>&1 &
 	}
 	exit 0
 fi
@@ -40,8 +42,8 @@ can_hot_refresh_on_ifup() {
 	local rfile="/tmp/resolv.conf.d/resolv.conf.auto"
 	[ -s "$rfile" ] || rfile="/tmp/resolv.conf.auto"
 	local isp_dns=$(grep -Eo "$IPv4_REGEX" "$rfile" 2>/dev/null | grep -Ev '^(0\.0\.0\.0|127\.0\.0\.1)$' | awk '!seen[$0]++')
-	local def_dns=$(uci -q show dhcp.@dnsmasq[0] 2>/dev/null | grep "\.server=" | awk -F '=' '{print $2}' | sed "s/'//g" | tr ' ' '\n' | grep -v "\/" | sed ':label;N;s/\n/,/;b label')
-	[ -z "$def_dns" ] && [ -n "$isp_dns" ] && def_dns=$(echo -n "$isp_dns" | tr ' ' '\n' | tr '\n' ',' | sed 's/,$//')
+	local def_dns=$(uci -q show dhcp.@dnsmasq[0] 2>/dev/null | grep "\.server=" | awk -F '=' '{print $2}' | sed "s/'//g" | tr ' ' '\n' | grep -v "\/" | awk 'NF { out = (out ? out "," $0 : $0) } END { printf "%s", out }')
+	[ -z "$def_dns" ] && [ -n "$isp_dns" ] && def_dns=$(printf '%s\n' "$isp_dns" | tr ' ' '\n' | awk 'NF { out = (out ? out "," $0 : $0) } END { printf "%s", out }')
 	local _def_fb="223.5.5.5"
 	is_returnhome_mode && _def_fb="1.1.1.1"
 	local cur_auto_dns="${def_dns:-$_def_fb}"

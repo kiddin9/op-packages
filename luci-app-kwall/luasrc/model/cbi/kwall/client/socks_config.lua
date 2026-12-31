@@ -1,7 +1,7 @@
 local api = require "luci.kwall.api"
 api.set_default_cbi()
 
-m = Map()
+local m = Map()
 m.redirect = api.url("other") .. "?tab=Socks"
 
 local sec_id = arg[1]
@@ -35,12 +35,12 @@ local function next_free_socks_port(current_sid)
 	return candidate
 end
 
-s = m:section(NamedSection, sec_id, "socks", translate("Socks Config"))
+local s = m:section(NamedSection, sec_id, "socks", translate("Socks Config"))
 s.addremove = false
 s.dynamic = false
 
 ---- 1. Enable & Primary Node
-o = s:option(Flag, "enabled", translate("Enable"))
+local o = s:option(Flag, "enabled", translate("Enable"))
 o.default = "1"
 o.rmempty = false
 

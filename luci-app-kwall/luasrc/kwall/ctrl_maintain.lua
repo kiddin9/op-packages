@@ -6,7 +6,7 @@
 local api = require "luci.kwall.api"
 local appname = api.appname
 local c_config = api.c_config
-local uci, uci_get, uci_set, uci_del, uci_foreach, uci_save = api.uci, api.uci_get_c, api.uci_set_c, api.uci_del_c, api.uci_foreach_c, api.uci_save_c
+local uci, uci_get, uci_set, uci_foreach, uci_save = api.uci, api.uci_get_c, api.uci_set_c, api.uci_foreach_c, api.uci_save_c
 local fs = api.fs
 local http = require "luci.http"
 local util = require "luci.util"
@@ -18,7 +18,7 @@ local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
-local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, read_tail_text, detect_runtime_fault, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, BUILTIN_GEOSITE_HINTS, domain_matches_suffix, domain_in_list_file, match_simple_rule_for_target = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.read_tail_text, _C.detect_runtime_fault, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.BUILTIN_GEOSITE_HINTS, _C.domain_matches_suffix, _C.domain_in_list_file, _C.match_simple_rule_for_target
+local http_write_json, http_write_json_ok, http_write_json_error, probe_sub_rule_lock, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, ipv4_to_u32, ipv4_in_cidr, ipv6_to_words, ipv6_in_cidr = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.probe_sub_rule_lock, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.ipv6_to_words, _C.ipv6_in_cidr
 
 local M = {}
 
@@ -200,13 +200,12 @@ local function server_log()
 	if not id:match("^[%w_%-]+$") then return end
 	local f_file = api.S_TMP_PATH .. "/" .. id .. ".log"
 	http.prepare_content("text/html; charset=utf-8")
-	if nixio.fs.access(f_file) then
-		local xml = require "luci.xml"
+	if fs.access(f_file) then
 		local content = fs.readfile(f_file) or ""
-		content = xml.pcdata(content):gsub("\n", "<br />")
+		content = api.pcdata(content):gsub("\n", "<br />")
 		http.write(content)
 	else
-		http.write(string.format("<script>alert('%s');window.close();</script>", i18n.translate("Not enabled log")))
+		http.write(string.format("<script>alert(%q);window.close();</script>", i18n.translate("Not enabled log")))
 	end
 end
 
@@ -308,8 +307,20 @@ local function save_auto_snapshot(reason, force_even_empty)
 		return nil
 	end
 	local snaps = list_local_snapshots()
-	for i = SNAPSHOT_MAX_KEEP + 1, #snaps do
-		api.remove(SNAPSHOT_DIR .. "/" .. snaps[i].name)
+	local manual_seen, auto_seen = 0, 0
+	for i = 1, #snaps do
+		local is_man = (snaps[i].reason == "manual")
+		if is_man then
+			manual_seen = manual_seen + 1
+			if manual_seen > SNAPSHOT_MAX_KEEP then
+				api.remove(SNAPSHOT_DIR .. "/" .. snaps[i].name)
+			end
+		else
+			auto_seen = auto_seen + 1
+			if auto_seen > SNAPSHOT_MAX_KEEP then
+				api.remove(SNAPSHOT_DIR .. "/" .. snaps[i].name)
+			end
+		end
 	end
 	return snap_name
 end
@@ -323,7 +334,6 @@ local function parse_uci_blocks(content)
 			if cur then blocks[#blocks + 1] = cur end
 			local sname = raw_line:match("^%s*config%s+[%w_]+%s+['\"]([^'\"]+)['\"]")
 				or raw_line:match("^%s*config%s+[%w_]+%s+([%w_%-]+)")
-			local is_shunt_singleton = false
 			cur = { stype = stype, sname = sname or "", lines = { raw_line }, is_shunt_singleton = false }
 		elseif cur then
 			cur.lines[#cur.lines + 1] = raw_line
@@ -530,7 +540,7 @@ local function count_non_empty_rule_lines(filepath)
 end
 
 local function build_backup_archive(mods_str, redact_secrets)
-	local mods, is_all = parse_mods_set(mods_str)
+	local mods = parse_mods_set(mods_str)
 	local date = os.date("%y%m%d%H%M")
 	local stage_root = "/tmp/kwl_bk_build_" .. api.gen_random_char(6)
 	local tar_file = "/tmp/kwall-" .. date .. "-backup.tar.gz"
@@ -679,13 +689,7 @@ local function inspect_extracted_dir(temp_dir)
 	end
 
 	-- Compute non-sensitive Restore Preview Diff (counts + named item highlights) against current router state
-	local function extract_block_opt(b, opt_key)
-		for _, ln in ipairs(b.lines or {}) do
-			local v = ln:match("^%s*option%s+" .. opt_key .. "%s+['\"]?(.-)['\"]?%s*$")
-			if v and v ~= "" then return v end
-		end
-		return nil
-	end
+	local extract_block_opt = extract_uci_block_option
 	local cur_nodes, cur_subs, cur_shunt, cur_global = {}, {}, {}, {}
 	local cur_nodes_cnt, cur_subs_cnt, cur_shunt_cnt = 0, 0, 0
 	if fs.access("/etc/config/kwall") then
@@ -1272,61 +1276,6 @@ end
 M.update_config = update_config
 M.update_rules = update_rules
 
-local function expand_ipv6_groups(ip6)
-	local s = tostring(ip6 or ""):lower():gsub("^%[", ""):gsub("%]$", "")
-	if s == "" or not s:find(":", 1, true) then return nil end
-	-- Handle IPv4-mapped tail if present
-	local v4_tail = s:match(":(%d+%.%d+%.%d+%.%d+)$")
-	if v4_tail then
-		local u = ipv4_to_u32(v4_tail)
-		if not u then return nil end
-		local hi = math.floor(u / 65536)
-		local lo = u % 65536
-		s = s:gsub(":%d+%.%d+%.%d+%.%d+$", string.format(":%x:%x", hi, lo))
-	end
-	local left, right = s:match("^(.-)::(.*)$")
-	local l_parts, r_parts = {}, {}
-	if left ~= nil then
-		for g in left:gmatch("[^:]+") do l_parts[#l_parts + 1] = tonumber(g, 16) or -1 end
-		for g in right:gmatch("[^:]+") do r_parts[#r_parts + 1] = tonumber(g, 16) or -1 end
-		local pad = 8 - (#l_parts + #r_parts)
-		if pad < 1 then return nil end
-		local out = {}
-		for _, v in ipairs(l_parts) do if v < 0 or v > 65535 then return nil end; out[#out + 1] = v end
-		for _ = 1, pad do out[#out + 1] = 0 end
-		for _, v in ipairs(r_parts) do if v < 0 or v > 65535 then return nil end; out[#out + 1] = v end
-		return (#out == 8) and out or nil
-	else
-		local out = {}
-		for g in s:gmatch("[^:]+") do
-			local v = tonumber(g, 16)
-			if not v or v < 0 or v > 65535 then return nil end
-			out[#out + 1] = v
-		end
-		return (#out == 8) and out or nil
-	end
-end
-
-local function ipv6_in_cidr(ip_grps, cidr)
-	if not ip_grps then return false end
-	local net_s, pfx_s = tostring(cidr or ""):match("^([^/]+)/(%d+)$")
-	local pfx = net_s and tonumber(pfx_s) or 128
-	local net_grps = expand_ipv6_groups(net_s or cidr)
-	if not net_grps or not pfx or pfx < 0 or pfx > 128 then return false end
-	local rem = pfx
-	for i = 1, 8 do
-		if rem <= 0 then return true end
-		if rem >= 16 then
-			if ip_grps[i] ~= net_grps[i] then return false end
-			rem = rem - 16
-		else
-			local step = 2 ^ (16 - rem)
-			return math.floor(ip_grps[i] / step) == math.floor(net_grps[i] / step)
-		end
-	end
-	return true
-end
-
 local function domain_matches_rule_token(q_dom, tok)
 	tok = api.trim(tostring(tok or ""))
 	if tok == "" or tok:sub(1, 1) == "#" or tok:find("^geosite[/:]") or tok:find("^rule%-set:") or tok:find("^rs:") then
@@ -1366,7 +1315,6 @@ local function resolve_local_srs_file(ident)
 end
 
 local function fetch_srs_on_demand(ident)
-	local simple_util = require "luci.kwall.util_simple_shunt"
 	local cat, name = tostring(ident or ""):match("^(geo[a-z]+)[/:](.+)$")
 	if not cat or not name or not name:match("^[%w!@%.%_%-]+$") then
 		return nil, "Invalid rule-set identifier"
@@ -1374,7 +1322,7 @@ local function fetch_srs_on_demand(ident)
 	local safe = name:gsub("[^%w%.%_%-!@]", "_")
 	fs.mkdirr("/etc/kwall/rules_cache")
 	local dst = "/etc/kwall/rules_cache/" .. cat .. "_" .. safe .. ".srs"
-	local tmp = dst .. ".tmp." .. tostring(os.time())
+	local tmp = dst .. ".tmp." .. tostring(nixio.getpid() or os.time()) .. "_" .. api.gen_random_char(4)
 	local urls = {}
 	local raw_gh = string.format("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/%s/%s.srs", cat, name)
 	local jsd = string.format("https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/%s/%s.srs", cat, name)
@@ -1401,7 +1349,6 @@ local function fetch_srs_on_demand(ident)
 		pcall(fs.remove, tmp)
 	end
 	pcall(fs.remove, tmp)
-	local _ = simple_util
 	return nil, i18n.translate("Download failed across mirrors; check network or proxy status.")
 end
 
@@ -1512,7 +1459,7 @@ local function srs_inspector()
 	end
 
 	if action == "clean_orphans" then
-		local orphans, total_bytes = scan_orphan_rules_cache()
+		local orphans = scan_orphan_rules_cache()
 		local deleted = {}
 		local freed = 0
 		for _, it in ipairs(orphans) do
@@ -1639,10 +1586,8 @@ local function srs_inspector()
 		end
 		cur_list[#cur_list + 1] = rs_key
 		uci_set(rule_id, "rule_sets", cur_list)
-		uci_save(true)
-		if uci_get("@global[0]", "enabled") == "1" then
-			luci.sys.call("(/etc/init.d/kwall reload) </dev/null >/dev/null 2>&1 &")
-		end
+		persist_uci_without_procd_reload()
+		trigger_background_service_reload()
 		http_write_json({
 			ok = true,
 			message = string.format("%s → [%s]", rs_key, rsec.remarks or rule_id),
@@ -1822,7 +1767,7 @@ local function srs_inspector()
 		end
 		local q_dom = (not is_v4 and not is_v6) and raw_q:lower():gsub("^%.+", ""):gsub("%.$", "") or nil
 		local q_v4_u32 = is_v4 and ipv4_to_u32(raw_q) or nil
-		local q_v6_grps = is_v6 and expand_ipv6_groups(raw_q) or nil
+		local q_v6_grps = is_v6 and ipv6_to_words(raw_q) or nil
 
 		if q_dom and not api.datatypes.hostname(q_dom) then
 			http_write_json({ ok = false, message = i18n.translate("Not a valid domain name or IP address.") })
@@ -2287,8 +2232,24 @@ local function webdav_action()
 		return
 	elseif act == "upload" then
 		ensure_remote_dir()
-		local snap_name = save_auto_snapshot("cloud", true)
-		if not snap_name or not fs.access(SNAPSHOT_DIR .. "/" .. snap_name) then
+		local existing_files = {}
+		for _, bf in ipairs(backup_files) do
+			if fs.access(bf) then
+				existing_files[#existing_files + 1] = util.shellquote(bf)
+			end
+		end
+		if #existing_files == 0 then
+			http_write_json({ ok = false, message = i18n.translate("Failed to create local backup archive for upload.") })
+			return
+		end
+		local tmp_arc = string.format("/tmp/kwl_wd_upload_%d.tar.gz", os.time())
+		local version_file = "/tmp/kwall-version"
+		local version = (api.get_version() or ""):match("^([^-]+)") or ""
+		fs.writefile(version_file, version .. "\n")
+		local trc = luci.sys.call("tar -czf " .. util.shellquote(tmp_arc) .. " " .. table.concat(existing_files, " ") .. " -C /tmp kwall-version >/dev/null 2>&1")
+		api.remove(version_file)
+		if trc ~= 0 or not fs.access(tmp_arc) then
+			api.remove(tmp_arc)
 			http_write_json({ ok = false, message = i18n.translate("Failed to create local backup archive for upload.") })
 			return
 		end
@@ -2299,9 +2260,10 @@ local function webdav_action()
 			url = dir_url .. remote_name,
 			user = usr,
 			password = pwd,
-			upload_file = SNAPSHOT_DIR .. "/" .. snap_name,
+			upload_file = tmp_arc,
 			max_time = 45,
 		})
+		api.remove(tmp_arc)
 		if rc ~= 0 or hc < 200 or hc >= 300 then
 			http_write_json({
 				ok = false,

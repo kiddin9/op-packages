@@ -227,6 +227,13 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.pw-tp-node.is-leaf .pw-tp-title {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
 .pw-tp-mono {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	font-size: 11px;
@@ -246,6 +253,13 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 	font-weight: 600;
 	white-space: nowrap;
 	flex-shrink: 0;
+}
+#pw_tp_summary {
+	white-space: normal;
+	flex-shrink: 1;
+	min-width: 0;
+	max-width: 100%;
+	line-height: 1.4;
 }
 .pw-tp-chip.tone-blue  { color: var(--tp-blue); background: var(--tp-blue-soft); }
 .pw-tp-chip.tone-green { color: var(--tp-green); background: var(--tp-green-soft); }
@@ -295,8 +309,8 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 				<span class="pw-tp-leg-item"><span style="width:14px;border-top:1.6px dashed var(--tp-line);display:inline-block;"></span><%:Match Path%></span>
 				<span class="pw-tp-leg-item"><span style="width:8px;height:8px;border-radius:50%;background:var(--tp-green);display:inline-block;"></span><%:Active Exit%></span>
 			</div>
-			<button type="button" id="pw_tp_pause_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwTopoTogglePause && window.pwTopoTogglePause()">⏸ <%:Freeze%></button>
-			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwTopoRefresh && window.pwTopoRefresh(true)">↻ <%:Refresh%></button>
+			<button type="button" id="pw_tp_pause_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;height:30px !important;min-height:30px !important;padding:0 10px !important;font-size:12px;border-radius:7px !important;display:inline-flex;align-items:center;" onclick="window.pwTopoTogglePause && window.pwTopoTogglePause()">⏸ <%:Freeze%></button>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;height:30px !important;min-height:30px !important;padding:0 10px !important;font-size:12px;border-radius:7px !important;display:inline-flex;align-items:center;" onclick="window.pwTopoRefresh && window.pwTopoRefresh(true)">↻ <%:Refresh%></button>
 		</div>
 	</div>
 
@@ -819,7 +833,7 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 	document.addEventListener("DOMContentLoaded", function() {
 		setTimeout(function() { if (isTopoVisible()) window.pwTopoRefresh(true); }, 60);
 		var _pwTopoTimer = setInterval(function() {
-			if (isTopoVisible()) window.pwTopoRefresh(false);
+			if (!document.hidden && isTopoVisible()) window.pwTopoRefresh(false);
 		}, 5000);
 		window.addEventListener("pagehide", function() {
 			if (_pwTopoTimer) { clearInterval(_pwTopoTimer); _pwTopoTimer = null; }

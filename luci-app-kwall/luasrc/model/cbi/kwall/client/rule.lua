@@ -1,6 +1,5 @@
 local api = require "luci.kwall.api"
 local http = require "luci.http"
-local xml = require "luci.xml"
 local simple_util = require "luci.kwall.util_simple_shunt"
 local has_singbox = api.finded_com("sing-box")
 
@@ -13,14 +12,17 @@ if simple_util then
 end
 
 local _req_tab = http.formvalue("tab") or ""
-if has_singbox and _req_tab ~= "srs_view" and _req_tab ~= "rule_update" then
-	http.redirect(api.url("simple_shunt") .. "?tab=rules")
-	return
+local _is_submit = http.formvalue("cbi.submit")
+if _is_submit and _req_tab ~= "srs_view" and _req_tab ~= "rule_update" then
+	_req_tab = "rule_update"
+elseif _req_tab ~= "srs_view" and _req_tab ~= "rule_update" then
+	_req_tab = "srs_view"
 end
 
 api.set_default_cbi()
 
-m = Map()
+local s, o
+local m = Map()
 m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "shunt", ws_active = "rule" })
 
 s = m:section(NamedSection, "@global_rules[0]", "global_rules")
@@ -41,7 +43,7 @@ o_srs_view.remove = function() end
 o_srs_view.cfgvalue = function()
 	local i18n_tbl = {
 		url = api.url("srs_inspector"),
-		shunt_url = api.url("simple_shunt"),
+		shunt_url = api.url("simple_shunt") .. "?tab=rules",
 		cached_srs = translate("Cached .srs"),
 		base_files = translate("Base Rule Files"),
 		cached_grp = translate("Cached Sing-Box .srs Rule-Sets"),
@@ -87,20 +89,20 @@ o_srs_view.cfgvalue = function()
 		<div class="pw-sri-wrap">
 			<div class="pw-sri-grid">
 				<div class="pw-sri-card">
-					<div class="pw-sri-title"><span>🔍 ]===], xml.pcdata(translate("Reverse Lookup (Domain / IP → Rule-Sets)")), [===[</span><span style="display:inline-flex;align-items:center;gap:6px;"><span id="pw_sri_cat_badge" class="pw-pill pw-pill-slate" style="font-size:11px;"></span><button type="button" id="pw_sri_clean_btn" class="btn cbi-button cbi-button-neutral" style="display:none;margin:0 !important;padding:1px 8px;font-size:11px;" onclick="window.pwSriCleanOrphans(this)"></button></span></div>
-					<div class="pw-sri-desc">]===], xml.pcdata(translate("Enter any domain or IPv4/IPv6 address to check which Custom/Built-in lists, Stock lists, locally cached .srs rule-sets, and Simple Shunt rules contain it.")), [===[</div>
+					<div class="pw-sri-title"><span>🔍 ]===], api.pcdata(translate("Reverse Lookup (Domain / IP → Rule-Sets)")), [===[</span><span style="display:inline-flex;align-items:center;gap:6px;"><span id="pw_sri_cat_badge" class="pw-pill pw-pill-slate" style="font-size:11px;"></span><button type="button" id="pw_sri_clean_btn" class="btn cbi-button cbi-button-neutral" style="display:none;margin:0 !important;padding:1px 8px;font-size:11px;" onclick="window.pwSriCleanOrphans(this)"></button></span></div>
+					<div class="pw-sri-desc">]===], api.pcdata(translate("Enter any domain or IPv4/IPv6 address to check which Custom/Built-in lists, Stock lists, locally cached .srs rule-sets, and Simple Shunt rules contain it.")), [===[</div>
 					<div class="pw-sri-row">
 						<input type="search" id="pw_sri_lookup_inp" class="cbi-input-text" style="flex:1 1 190px;min-width:160px;margin:0 !important;" placeholder="api.openai.com / 91.108.56.1 / ip-api.com" />
-						<button type="button" id="pw_sri_lookup_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="window.pwSriLookup()">]===], xml.pcdata(translate("Lookup")), [===[</button>
+						<button type="button" id="pw_sri_lookup_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="window.pwSriLookup()">]===], api.pcdata(translate("Lookup")), [===[</button>
 					</div>
 				</div>
 				<div class="pw-sri-card">
-					<div class="pw-sri-title"><span>📦 ]===], xml.pcdata(translate("Decompile & Preview (.srs / Stock List)")), [===[</span></div>
-					<div class="pw-sri-desc">]===], xml.pcdata(translate("Select a cached .srs rule-set or stock list (or download an uncached .srs on demand) to inspect its exact compiled domains and CIDRs via Sing-Box.")), [===[</div>
+					<div class="pw-sri-title"><span>📦 ]===], api.pcdata(translate("Decompile & Preview (.srs / Stock List)")), [===[</span></div>
+					<div class="pw-sri-desc">]===], api.pcdata(translate("Select a cached .srs rule-set or stock list (or download an uncached .srs on demand) to inspect its exact compiled domains and CIDRs via Sing-Box.")), [===[</div>
 					<div class="pw-sri-row">
-						<select id="pw_sri_target_sel" class="cbi-input-select" style="flex:1.4 1 180px;min-width:160px;margin:0 !important;"><option value="">]===], xml.pcdata(translate("Loading rule-sets...")), [===[</option></select>
-						<input type="search" id="pw_sri_filter_inp" class="cbi-input-text" style="flex:1 1 120px;min-width:110px;margin:0 !important;" placeholder="]===], xml.pcdata(translate("Filter entries...")), [===[" />
-						<button type="button" id="pw_sri_extract_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="window.pwSriExtract(false)">]===], xml.pcdata(translate("Inspect")), [===[</button>
+						<select id="pw_sri_target_sel" class="cbi-input-select" style="flex:1.4 1 180px;min-width:160px;margin:0 !important;"><option value="">]===], api.pcdata(translate("Loading rule-sets...")), [===[</option></select>
+						<input type="search" id="pw_sri_filter_inp" class="cbi-input-text" style="flex:1 1 120px;min-width:110px;margin:0 !important;" placeholder="]===], api.pcdata(translate("Filter entries...")), [===[" />
+						<button type="button" id="pw_sri_extract_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="window.pwSriExtract(false)">]===], api.pcdata(translate("Inspect")), [===[</button>
 					</div>
 				</div>
 			</div>
@@ -171,7 +173,7 @@ o_srs_view.cfgvalue = function()
 					return '<option value="' + esc(r.id) + '">' + esc(r.remarks) + '</option>';
 				}).join("");
 				return '<span style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;">'
-					+ '<select class="cbi-input-select" style="width:auto!important;min-width:110px;padding:1px 6px;font-size:11.5px;margin:0!important;">' + opts + '</select>'
+					+ '<select class="cbi-input-select" style="width:auto!important;min-width:110px;padding-top:1px;padding-bottom:1px;padding-left:6px;font-size:11.5px;margin:0!important;">' + opts + '</select>'
 					+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0!important;padding:1px 8px;font-size:11.5px;" data-rs="' + esc(rsKey) + '" onclick="window.pwSriBindRule(this)">+ ' + esc(T.add_shunt) + '</button></span>';
 			}
 			window.pwSriCleanOrphans = function(btn) {
@@ -315,7 +317,7 @@ o_srs_view.cfgvalue = function()
 						out.innerHTML = h;
 					}).catch(function() { btn.disabled = false; out.innerHTML = '<span style="color:#dc2626;">Network Error</span>'; });
 			};
-			document.addEventListener("DOMContentLoaded", function() {
+			function initSriPanel() {
 				loadCatalog();
 				var li = document.getElementById("pw_sri_lookup_inp");
 				if (li) {
@@ -330,7 +332,9 @@ o_srs_view.cfgvalue = function()
 				}
 				var fi = document.getElementById("pw_sri_filter_inp");
 				if (fi) fi.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); window.pwSriExtract(false); } });
-			});
+			}
+			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initSriPanel);
+			else initSriPanel();
 		})();</script>]===]
 	})
 end

@@ -8,6 +8,7 @@ end
 -- [[ sing-box ]]
 local m, s1 = ...
 local type_name = "sing-box"
+local o, o1, o2, o3
 
 s1.fields["type"]:value(type_name, "Sing-Box")
 if not s1.fields["type"].default then
@@ -54,8 +55,6 @@ end
 o:value("vless", "VLESS")
 if singbox_tags:find("with_quic") then
 	o:value("tuic", "TUIC")
-end
-if singbox_tags:find("with_quic") then
 	o:value("hysteria2", "Hysteria2")
 end
 local has_ssh_support = api.singbox_has_ssh(singbox_tags)
@@ -78,11 +77,7 @@ o:value("_urltest", "── " .. translate("Virtual Combo") .. ": " .. (is_sb_ex
 o:value("_iface", "── " .. translate("Virtual Combo") .. ": " .. translate("Custom Interface"))
 o:value("custom_json", "── " .. translate("Advanced") .. ": " .. translate("Custom Outbound JSON"))
 
-local protocol_val = m:get(s.section, "protocol")
-local formvalue_proto = s.fields["protocol"]:formvalue(s.section)
-if formvalue_proto then
-	protocol_val = formvalue_proto
-end
+local protocol_val = api.cbi_preview_protocol(s, s1)
 
 local load_urltest_options = protocol_val == "_urltest"
 local load_iface_options = protocol_val == "_iface"
@@ -125,7 +120,6 @@ local o_cjson_chk = s:option(DummyValue, "_custom_outbound_validate_btn", " ")
 o_cjson_chk:depends({ protocol = "custom_json" })
 o_cjson_chk.rawhtml = true
 o_cjson_chk.cfgvalue = function()
-	local xml = require "luci.xml"
 	return string.format([=[
 		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
 			<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwValidateCustomOutboundJson(this)">✓ %s</button>
@@ -164,11 +158,11 @@ o_cjson_chk.cfgvalue = function()
 		};
 		//]]></script>
 	]=],
-	xml.pcdata(translate("Validate with Sing-Box Core")),
-	xml.pcdata(translate("Paste a JSON object first.")),
-	xml.pcdata(translate("Checking with Sing-Box core...")),
+	api.pcdata(translate("Validate with Sing-Box Core")),
+	api.pcdata(translate("Paste a JSON object first.")),
+	api.pcdata(translate("Checking with Sing-Box core...")),
 	api.url("validate_singbox_json"),
-	xml.pcdata(translate("Network Error")))
+	api.pcdata(translate("Network Error")))
 end
 
 local netdev_list = api.get_network_devices()
@@ -654,9 +648,7 @@ if singbox_tags:find("with_quic") then
 	o:value("spdy/3.1")
 	o:value("h3,spdy/3.1")
 	o:depends({ protocol = "tuic" })
-end
 
-if singbox_tags:find("with_quic") then
 	o = s:option(Value, "hysteria2_hop", translate("Port hopping range"))
 	o.description = translate("Format as 1000:2000 or 1000-2000 Multiple groups are separated by commas (,).")
 	o:depends({ protocol = "hysteria2" })
@@ -1307,7 +1299,7 @@ end
 end
 -- [[ Normal single node End ]]
 
-if true then
+do
 	o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"),
 		translate("Preproxy Unblocker routes through a front relay to reach this node; Landing Shield routes through this node first and exits via a landing shield (such as residential IP or WARP)."))
 	o:value("", translate("Close(Not use)"))

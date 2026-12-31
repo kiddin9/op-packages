@@ -523,20 +523,21 @@ end
 -- TUIC
 local function encode_tuic(node)
 	if node.token then
-		return 1, "订阅转换 → 丢弃 TUIC 节点：" .. node.name .. "，当前 Core 不支持 TUIC v4"
+		return 1, "订阅转换 → 丢弃 TUIC 节点：" .. tostring(node.name or "") .. "，当前 Core 不支持 TUIC v4"
 	end
-	if not node.uuid or node.password == nil then
-		return 1, "订阅转换 → 丢弃 TUIC 节点：" .. node.name .. "，认证信息不完整。"
+	if not node.uuid or tostring(node.uuid) == "" then
+		return 1, "订阅转换 → 丢弃 TUIC 节点：" .. tostring(node.name or "") .. "，认证信息不完整。"
 	end
-	local link = "tuic://" .. urlencode(node.uuid) .. ":" .. urlencode(node.password) .. "@" .. host_format(node.server) .. ":" .. node.port
+	local link = "tuic://" .. urlencode(node.uuid) .. ":" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. node.port
 	local p = {}
 
 	add_param(p, "congestion_control", node["congestion-controller"])
 	add_param(p, "alpn", build_alpn(node.alpn))
-	add_param(p, "sni", node.sni)
+	add_param(p, "sni", node.sni or node.servername)
 	if node["disable-sni"] then add_param(p, "disable_sni", true) end
 	add_param(p, "allowInsecure", node["skip-cert-verify"] == true)
 	add_param(p, "udp_relay_mode", node["udp-relay-mode"])
+	add_param(p, "ech", build_ech(node))
 	add_param(p, "pcs", node.fingerprint)
 	add_param(p, "spki", node["spki-fingerprint"])
 	add_param(p, "vcn", node["name-cert-verify"])
@@ -712,7 +713,15 @@ local function encode_node(node)
 		node.up, node.down = up, down
 	end
 
-	node.server = domain_redir[node.server] or node.server
+	local orig_srv = node.server
+	local redir_srv = orig_srv and domain_redir[orig_srv] or nil
+	if redir_srv and redir_srv ~= orig_srv then
+		if type(orig_srv) == "string" and not api.is_ip(orig_srv) and not node["disable-sni"] then
+			if not node.sni or node.sni == "" then node.sni = orig_srv end
+			if not node.servername or node.servername == "" then node.servername = orig_srv end
+		end
+		node.server = redir_srv
+	end
 
 	local function encode_socks_or_http(n, is_http)
 		local scheme = is_http and ((n.tls == true) and "https" or "http") or "socks5"
@@ -2902,10 +2911,9 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 	else
 		api.log('    - 检测到 Clash 订阅，正在进行转换 ...')
 		for k, v in pairs(type(data.hosts) == "table" and data.hosts or {}) do
-			if type(k) == "string" and type(v) == "string" then
-				if api.datatypes.hostname(k) and api.datatypes.hostname(v) then
-					domain_redir[k] = v
-				end
+			local target = (type(v) == "string" and v) or (type(v) == "table" and type(v[1]) == "string" and v[1]) or nil
+			if type(k) == "string" and target and api.datatypes.hostname(k) and (api.is_ip(target) or api.datatypes.hostname(target)) then
+				domain_redir[k] = target
 			end
 		end
 		if type(data.proxies) == "table" then

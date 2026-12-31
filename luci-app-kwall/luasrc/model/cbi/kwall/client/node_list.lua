@@ -1,32 +1,9 @@
 local api = require "luci.kwall.api"
 api.set_default_cbi()
 
-local function has_nonempty_list(val)
-	if type(val) == "table" then
-		for _, item in ipairs(val) do
-			if api.trim(tostring(item or "")) ~= "" then return true end
-		end
-		return false
-	elseif type(val) == "string" then
-		return api.trim(val) ~= ""
-	end
-	return false
-end
+local compute_filter_mode = api.compute_sub_filter_mode
 
-local function compute_filter_mode(discard_val, keep_val)
-	local has_d = has_nonempty_list(discard_val)
-	local has_k = has_nonempty_list(keep_val)
-	if has_d and has_k then
-		return "4"
-	elseif has_d then
-		return "1"
-	elseif has_k then
-		return "2"
-	end
-	return "0"
-end
-
-m = Map()
+local m = Map()
 
 local gsub_sec_id = "@global_subscribe[0]"
 m:foreach("global_subscribe", function(gs)
@@ -117,10 +94,10 @@ m:appendTemplate("/node_list/node_list")
 -- [[ 2. Sub-Tab `overview`: Subscription Action Helpers & Global Keyword Filter ]] --
 m:appendTemplate("/node_subscribe/js", { show_batch_bar = false })
 
-s_gsub = m:section(NamedSection, "@global_subscribe[0]", "global_subscribe", translate("Global Subscription Keyword Filter"))
+local s_gsub = m:section(NamedSection, "@global_subscribe[0]", "global_subscribe", translate("Global Subscription Keyword Filter"))
 s_gsub.description = translate("Applies globally across all airport subscriptions unless overridden inside an individual subscription drawer.")
 
-o = s_gsub:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"),
+local o = s_gsub:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"),
 	translate("Skip subscription nodes matching any keyword (separate multiple words with |; leave empty to disable)."))
 
 o = s_gsub:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"),

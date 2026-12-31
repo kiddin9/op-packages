@@ -1,37 +1,16 @@
 local api = require "luci.kwall.api"
 api.set_default_cbi()
 
-m = Map()
-m.redirect = api.url("node_list") .. "?tab=subscribe"
+local has_nonempty_list = api.has_nonempty_list
+local compute_filter_mode = api.compute_sub_filter_mode
+local s, o, o1, o2, o3
+
+local m = Map()
+m.redirect = api.url("node_list") .. "?tab=overview"
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
 	return m
-end
-
-local function has_nonempty_list(val)
-	if type(val) == "table" then
-		for _, item in ipairs(val) do
-			if api.trim(tostring(item or "")) ~= "" then return true end
-		end
-		return false
-	elseif type(val) == "string" then
-		return api.trim(val) ~= ""
-	end
-	return false
-end
-
-local function compute_filter_mode(discard_val, keep_val)
-	local has_d = has_nonempty_list(discard_val)
-	local has_k = has_nonempty_list(keep_val)
-	if has_d and has_k then
-		return "4"
-	elseif has_d then
-		return "1"
-	elseif has_k then
-		return "2"
-	end
-	return "0"
 end
 
 m:appendTemplate("/cbi/nodes_listvalue_com")
@@ -119,7 +98,6 @@ end
 o = s:option(DummyValue, "_quick_sub_now", translate("Quick Action"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
-	local xml = require "luci.xml"
 	local last_ts = tonumber(self.map:get(section, "last_update"))
 	local last_st = tostring(self.map:get(section, "last_status") or "")
 	local st_badge
@@ -130,10 +108,10 @@ o.cfgvalue = function(self, section)
 			or ((last_st == "unchanged") and translate("Nodes unchanged") or translate("Updated successfully"))
 		local cls = is_fail and "pw-subcfg-last is-fail" or "pw-subcfg-last"
 		st_badge = string.format('<span class="%s">%s: %s (%s)</span>',
-			cls, xml.pcdata(translate("Last Update")), xml.pcdata(full_t), xml.pcdata(st_desc))
+			cls, api.pcdata(translate("Last Update")), api.pcdata(full_t), api.pcdata(st_desc))
 	else
 		st_badge = string.format('<span class="pw-subcfg-last is-muted">%s: %s</span>',
-			xml.pcdata(translate("Last Update")), xml.pcdata(translate("Never updated")))
+			api.pcdata(translate("Last Update")), api.pcdata(translate("Never updated")))
 	end
 	return string.format([[
 		<style>

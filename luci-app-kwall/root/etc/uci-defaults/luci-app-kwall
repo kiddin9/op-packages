@@ -13,6 +13,9 @@ if [ -e "/etc/config/ucitrack" ]; then
 		delete ucitrack.@kwall[-1]
 		add ucitrack kwall
 		set ucitrack.@kwall[-1].init=kwall
+		delete ucitrack.@kwall_server[-1]
+		add ucitrack kwall_server
+		set ucitrack.@kwall_server[-1].init=kwall_server
 		commit ucitrack
 EOF
 fi
@@ -26,12 +29,15 @@ uci -q batch <<-EOF
 
 	set dhcp.@dnsmasq[0].localuse=1
 	commit dhcp
-	set uhttpd.main.max_requests=50
-	commit uhttpd
 EOF
 
+if [ -e "/etc/config/uhttpd" ]; then
+	uci -q set uhttpd.main.max_requests='50'
+	uci -q commit uhttpd
+fi
+
 uci -q delete firewall.kwall.reload
-uci commit firewall
+uci -q commit firewall
 
 if [ -r "/usr/share/kwall/utils.sh" ]; then
 	( . /usr/share/kwall/utils.sh >/dev/null 2>&1; kwall_config_guard_restore ) >/dev/null 2>&1 || true
@@ -45,14 +51,24 @@ if [ ! -s "/etc/config/kwall" ]; then
 	fi
 fi
 
+if [ ! -s "/etc/config/kwall_server" ]; then
+	printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
+fi
+[ -f "/etc/config/kwall_server" ] && chmod 0600 /etc/config/kwall_server
+
 mkdir -p /etc/kwall/rules
 [ -f "/etc/kwall/rules/domains_excluded" ] || cp "/usr/share/kwall/rules/domains_excluded" "/etc/kwall/rules/domains_excluded"
 for file in direct_host direct_ip proxy_host proxy_ip block_host block_ip; do
 	[ -f "/etc/kwall/rules/$file" ] || : > "/etc/kwall/rules/$file"
 done
 rm -f /etc/kwall/.run_sentinel 2>/dev/null
-if [ -f "/etc/crontabs/root" ] && grep -q "/etc/init.d/kwall restart cron" /etc/crontabs/root 2>/dev/null; then
-	sed -i '\|/etc/init.d/kwall restart cron|d' /etc/crontabs/root 2>/dev/null || true
+if [ -f "/etc/crontabs/root" ]; then
+	if grep -q "/etc/init.d/kwall restart cron" /etc/crontabs/root 2>/dev/null; then
+		sed -i '\|/etc/init.d/kwall restart cron|d' /etc/crontabs/root 2>/dev/null || true
+	fi
+	if [ "$(grep -c "/usr/share/kwall/app.sh housekeep" /etc/crontabs/root 2>/dev/null || echo 0)" -gt 1 ]; then
+		awk '!(/\/usr\/share\/kwall\/app\.sh[[:space:]]+housekeep/ && seen++)' /etc/crontabs/root > /tmp/.kwl_cron_dedup.$$ 2>/dev/null && mv -f /tmp/.kwl_cron_dedup.$$ /etc/crontabs/root || rm -f /tmp/.kwl_cron_dedup.$$
+	fi
 	[ -z "$IPKG_INSTROOT" ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1 || true
 fi
 if [ -z "$IPKG_INSTROOT" ] && command -v lua >/dev/null 2>&1; then
@@ -62,9 +78,11 @@ if [ -f "/etc/kwall/rules/domains_excluded" ]; then
 	sed -i 's/^regexp:.*c2c\\\.wechat\\\.com\$$/c2c.wechat.com/' /etc/kwall/rules/domains_excluded 2>/dev/null || true
 fi
 
-chmod 0755 /etc/init.d/kwall /etc/init.d/kwall_server /usr/share/kwall/*.sh 2>/dev/null
-chmod 0644 /usr/share/rpcd/acl.d/luci-app-kwall.json /usr/share/ucitrack/luci-app-kwall.json 2>/dev/null
+rm -f /usr/share/ucitrack/luci-app-kwall_server.json
+chmod 0755 /etc/init.d/kwall /etc/init.d/kwall_server /usr/lib/lua/luci/kwall/server_app.lua /usr/share/kwall/*.sh 2>/dev/null
+chmod 0644 /usr/share/rpcd/acl.d/luci-app-kwall.json /usr/share/ucitrack/luci-app-kwall.json /usr/share/ucitrack/luci-app-kwall-server.json 2>/dev/null
 
+rm -rf /tmp/etc/kwall_tmp/dnsmasq* /tmp/etc/kwall_tmp/singbox* /tmp/etc/kwall_tmp/kwl_chnroute_rs.* /usr/share/kwall/rules/*.nft 2>/dev/null
 rm -f /tmp/etc/kwall_tmp/kwall_version /tmp/luci-indexcache /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache
 

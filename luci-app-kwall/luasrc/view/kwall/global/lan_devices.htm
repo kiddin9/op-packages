@@ -75,6 +75,12 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 		background: rgba(96, 165, 250, 0.2);
 		color: #93c5fd;
 	}
+	.kw-dev-matrix-sec,
+	.kw-dev-matrix-sec > .cbi-section-node {
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+	}
 	.kw-dev-toolbar {
 		display: flex;
 		flex-wrap: wrap;
@@ -82,14 +88,18 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 		justify-content: space-between;
 		gap: 8px 12px;
 		margin-bottom: 10px;
+		max-width: 100%;
+		box-sizing: border-box;
 	}
 	.kw-dev-filter-pills {
 		display: inline-flex;
 		flex-wrap: wrap;
+		align-items: center;
 		gap: 6px;
 	}
 	.kw-filter-chip {
-		padding: 3px 10px;
+		height: 28px;
+		padding: 0 11px;
 		border-radius: 999px;
 		font-size: 12px;
 		font-weight: 600;
@@ -97,6 +107,21 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 		background: rgba(127, 127, 127, 0.05);
 		color: inherit;
 		cursor: pointer;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
+	}
+	input.cbi-input-text#kw_dev_search {
+		width: 220px !important;
+		max-width: 100% !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 10px !important;
+		font-size: 12px !important;
+		border-radius: 7px !important;
+		margin: 0 !important;
+		box-sizing: border-box !important;
 	}
 	.kw-filter-chip.is-on {
 		border-color: var(--pw-accent, #2563eb);
@@ -132,7 +157,14 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 		border: 1px dashed rgba(127, 127, 127, 0.28);
 		background: rgba(127, 127, 127, 0.04);
 	}
-	@media screen and (max-width: 768px) {
+	@media screen and (max-width: 980px) {
+		#kw_dev_table th,
+		#kw_dev_table td {
+			padding: 6px 6px !important;
+			font-size: 12px;
+		}
+	}
+	@media screen and (max-width: 860px) {
 		#kw_dev_table thead,
 		#kw_dev_table tr.table-titles {
 			display: none !important;
@@ -204,12 +236,12 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			<div id="kw_dev_stat_pills" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
 				<span class="pw-pill pw-pill-slate"><%:Loading LAN devices...%></span>
 			</div>
-			<div style="display:inline-flex;align-items:center;gap:8px;">
+			<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">
 				<span id="kw_dev_toast" class="pw-pill pw-pill-green" style="display:none;font-size:12px;"></span>
 				<% if has_shunt_core then %>
-				<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" href="<%=api.url('simple_shunt')%>?tab=rules"><%:Shunt Pipeline%> →</a>
+				<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;height:30px !important;min-height:30px !important;padding:0 11px !important;font-size:12px;border-radius:7px !important;display:inline-flex;align-items:center;text-decoration:none;" href="<%=api.url('simple_shunt')%>?tab=rules"><%:Shunt Pipeline%> →</a>
 				<% end %>
-				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="kwLoadDevices(true)">↻ <%:Refresh Devices%></button>
+				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:30px !important;min-height:30px !important;padding:0 11px !important;font-size:12px;border-radius:7px !important;display:inline-flex;align-items:center;" onclick="kwLoadDevices(true)">↻ <%:Refresh Devices%></button>
 			</div>
 		</div>
 
@@ -246,7 +278,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 	</div>
 </div>
 
-<div class="cbi-section cbi-tblsection">
+<div class="cbi-section kw-dev-matrix-sec">
 	<h3><%:LAN Device Policy Matrix%></h3>
 	<div class="cbi-section-node pw-pad-node">
 		<div class="kw-dev-toolbar">
@@ -258,12 +290,12 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 				<button type="button" class="pw-bare-btn kw-filter-chip" data-flt="shunt" onclick="kwSetFilter('shunt')"><%:Shunt Outbound%></button>
 				<% end %>
 			</div>
-			<div style="display:flex;align-items:center;gap:8px;">
-				<input id="kw_dev_search" class="cbi-input-text" type="text" style="width:230px !important;margin:0 !important;" placeholder="🔍 <%:Search hostname, IP, or MAC...%>" oninput="kwRenderDeviceTable()" />
+			<div style="display:flex;align-items:center;gap:8px;max-width:100%;flex:0 1 auto;">
+				<input id="kw_dev_search" class="cbi-input-text" type="text" placeholder="🔍 <%:Search hostname, IP, or MAC...%>" oninput="kwRenderDeviceTable()" />
 			</div>
 		</div>
 
-		<div style="overflow-x:auto;">
+		<div style="overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;">
 			<table class="table cbi-section-table" id="kw_dev_table">
 				<thead>
 					<tr class="tr table-titles cbi-section-table-titles">

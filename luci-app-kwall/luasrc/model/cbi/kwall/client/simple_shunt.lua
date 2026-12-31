@@ -1,7 +1,7 @@
+local m
 local api = require "luci.kwall.api"
 local simple_util = require "luci.kwall.util_simple_shunt"
 local http = require "luci.http"
-local xml = require "luci.xml"
 
 api.set_default_cbi()
 
@@ -24,8 +24,8 @@ if not has_singbox then
 				</div>
 			</div>
 		]],
-		xml.pcdata(translate("No Shunt Core Detected")),
-		xml.pcdata(translate("Simple Shunt requires Sing-Box (>= 1.14.0). Install Sing-Box first to enable rule-based traffic and DNS shunting.")))
+		api.pcdata(translate("No Shunt Core Detected")),
+		api.pcdata(translate("Simple Shunt requires Sing-Box (>= 1.14.0). Install Sing-Box first to enable rule-based traffic and DNS shunting.")))
 	end
 	return api.return_map(m)
 end
@@ -61,7 +61,7 @@ end)
 
 local lan_mode_cur = m:get("@global[0]", "lan_access_mode") or "default"
 local kernel_dev_count = 0
-local try_dev_opts = { string.format('<option value="">🌐 %s</option>', xml.pcdata(translate("Any LAN Device"))) }
+local try_dev_opts = { string.format('<option value="">🌐 %s</option>', api.pcdata(translate("Any LAN Device"))) }
 local try_dev_seen = {}
 local try_kpol_map = {}
 m:foreach("lan_acl", function(a)
@@ -78,22 +78,28 @@ for _, ld in ipairs(api.get_lan_devices() or {}) do
 		local kr = try_kpol_map[key:lower()] or (ld.ip and try_kpol_map[ld.ip:lower()])
 		local pfx = "🖥 "
 		if lan_mode_cur == "whitelist" then
-			pfx = (kr and (kr.policy == "whitelist" or kr.policy == "port_exempt")) and "✓ " or "⚡ "
+			if kr and (kr.policy == "port_exempt" or kr.policy == "game_mode" or kr.game_mode == "1") then
+				pfx = "🎮 "
+			elseif kr and kr.policy == "whitelist" then
+				pfx = "✓ "
+			else
+				pfx = "⚡ "
+			end
 		elseif kr and kr.policy == "bypass" then
 			pfx = "⚡ "
-		elseif kr and kr.policy == "port_exempt" then
+		elseif kr and (kr.policy == "port_exempt" or kr.policy == "game_mode" or kr.game_mode == "1") then
 			pfx = "🎮 "
 		end
 		local lbl = (ld.name and ld.name ~= "") and (ld.name .. " (" .. (ld.ip or key) .. ")") or (ld.ip or key)
-		try_dev_opts[#try_dev_opts + 1] = string.format('<option value="%s">%s%s</option>', xml.pcdata(key), pfx, xml.pcdata(lbl))
+		try_dev_opts[#try_dev_opts + 1] = string.format('<option value="%s">%s%s</option>', api.pcdata(key), pfx, api.pcdata(lbl))
 	end
 end
 m:foreach("lan_acl", function(a)
 	if a.enabled ~= "0" and a.source and a.source ~= "" and not try_dev_seen[a.source:lower()] then
 		try_dev_seen[a.source:lower()] = true
-		local pfx = (a.policy == "bypass") and "⚡ " or ((a.policy == "port_exempt") and "🎮 " or "✓ ")
+		local pfx = (a.policy == "bypass") and "⚡ " or (((a.policy == "port_exempt" or a.policy == "game_mode" or a.game_mode == "1")) and "🎮 " or "✓ ")
 		local lbl = (a.remarks and a.remarks ~= "") and (a.remarks .. " (" .. a.source .. ")") or a.source
-		try_dev_opts[#try_dev_opts + 1] = string.format('<option value="%s">%s%s</option>', xml.pcdata(a.source), pfx, xml.pcdata(lbl))
+		try_dev_opts[#try_dev_opts + 1] = string.format('<option value="%s">%s%s</option>', api.pcdata(a.source), pfx, api.pcdata(lbl))
 	end
 end)
 local try_dev_opts_html = table.concat(try_dev_opts, "")
@@ -133,6 +139,7 @@ function m.on_before_save(self)
 
 	local apply_now = (http.formvalue("pw_apply_simple_shunt") == "1")
 	if apply_now then
+		if api.set_mode_override then pcall(api.set_mode_override, "restore") end
 		self:set("@global[0]", "node", current_node_id)
 		if normal_count > 0 then
 			self:set("@global[0]", "enabled", "1")
@@ -148,8 +155,9 @@ end
 
 function m.on_after_save(self)
 	if http.formvalue("pw_apply_simple_shunt") == "1" then
-		api.uci_save(self.uci, self.config, true, true)
-		if self:get("@global[0]", "enabled") == "1" then
+		local is_cbi_apply = self.is_js_luci and (http.formvalue("cbi.apply") == "1")
+		api.uci_save(self.uci, self.config, true, false)
+		if not is_cbi_apply and self:get("@global[0]", "enabled") == "1" then
 			api.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
 		end
 		self.redirect_after_save = true
@@ -256,10 +264,10 @@ o_banner.cfgvalue = function()
 				<div class="pw-alert-actions"><a class="btn cbi-button cbi-button-add" href="%s">%s →</a></div>
 			</div>
 		]],
-		xml.pcdata(translate("No proxy nodes imported yet")),
-		xml.pcdata(translate("Import a subscription or proxy link first so Simple Shunt rules have working outbound nodes.")),
+		api.pcdata(translate("No proxy nodes imported yet")),
+		api.pcdata(translate("Import a subscription or proxy link first so Simple Shunt rules have working outbound nodes.")),
 		api.url("node_list") .. "?tab=list&open_import=1",
-		xml.pcdata(translate("Smart Import")))
+		api.pcdata(translate("Smart Import")))
 	end
 	-- Detect disappeared pinned nodes on channels or default outbound (Linker gone.go safety net)
 	local gone_items = {}
@@ -278,9 +286,9 @@ o_banner.cfgvalue = function()
 				<div class="pw-alert-body"><b>%s</b>：%s <code>%s</code></div>
 			</div>
 		]],
-		xml.pcdata(translate("Pinned Outbound Node Disappeared")),
-		xml.pcdata(translate("The following shunt channel(s) reference a node removed by subscription update and have temporarily fallen back to default; please reselect a target node:")),
-		xml.pcdata(table.concat(gone_items, " · ")))
+		api.pcdata(translate("Pinned Outbound Node Disappeared")),
+		api.pcdata(translate("The following shunt channel(s) reference a node removed by subscription update and have temporarily fallen back to default; please reselect a target node:")),
+		api.pcdata(table.concat(gone_items, " · ")))
 	end
 
 	local is_global_this = (global_node == current_node_id)
@@ -293,7 +301,7 @@ o_banner.cfgvalue = function()
 		act_html = string.format(
 			[[<a class="btn cbi-button cbi-button-action" href="%s" style="margin:0 !important;">🧭 %s</a>]],
 			api.url("log") .. "?type=diag&autorun=matrix",
-			xml.pcdata(translate("Shunt Matrix Check")))
+			api.pcdata(translate("Shunt Matrix Check")))
 	elseif is_global_this and not global_enabled then
 		pill_cls = "pw-pill-amber"
 		pill_txt = translate("Simple Shunt Stopped")
@@ -301,7 +309,7 @@ o_banner.cfgvalue = function()
 		if normal_count > 0 then
 			act_html = string.format(
 				[[<button class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="1" onclick="return window.pwSubmitSimpleShunt(this);">%s</button>]],
-				xml.pcdata(translate("Save & Start KWall")))
+				api.pcdata(translate("Save & Start KWall")))
 		end
 	else
 		pill_cls = "pw-pill-blue"
@@ -331,9 +339,9 @@ o_banner.cfgvalue = function()
 				end
 			end
 			g_name = g_name .. " (" .. p_lbl .. ")"
-			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Click 'Save & Switch to Simple Shunt' at the bottom right to activate Simple Shunt.")
+			desc_txt = translate("Currently using:") .. " <b>" .. api.pcdata(g_name) .. "</b>. " .. translate("Click 'Save & Switch to Simple Shunt' at the bottom right to activate Simple Shunt.")
 		else
-			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Adjust rules below if needed, then click the button at the bottom right to save all settings on this page and switch to Simple Shunt mode.")
+			desc_txt = translate("Currently using:") .. " <b>" .. api.pcdata(g_name) .. "</b>. " .. translate("Adjust rules below if needed, then click the button at the bottom right to save all settings on this page and switch to Simple Shunt mode.")
 		end
 		local btn_title = (not global_enabled and normal_count > 0)
 			and translate("Save & Enable Simple Shunt")
@@ -352,6 +360,7 @@ o_banner.cfgvalue = function()
 						var btn = document.createElement(isInput ? "input" : "button");
 						btn.id = "pw_switch_simple_shunt_btn";
 						btn.className = "btn cbi-button cbi-button-apply";
+						btn.style.whiteSpace = "nowrap";
 						btn.type = "button";
 						btn.setAttribute("data-pw-extra-apply", "1");
 						if (isInput) {
@@ -400,13 +409,13 @@ o_banner.cfgvalue = function()
 	local core_lbl = "Sing-Box"
 	local core_badge = string.format(
 		[[<a class="pw-pill pw-pill-slate" href="javascript:void(0)" onclick="window.pwOpenShuntParamsTab && window.pwOpenShuntParamsTab();return false;" title="%s">%s</a>]],
-		xml.pcdata(translate("Shunt Parameters")),
-		xml.pcdata(core_lbl))
+		api.pcdata(translate("Shunt Parameters")),
+		api.pcdata(core_lbl))
 	if is_rh then
 		core_badge = core_badge .. " " .. string.format(
 			[[<a class="pw-pill pw-pill-purple" href="%s">%s</a>]],
 			api.url("settings"),
-			xml.pcdata(translate("Return-to-China Scenario")))
+			api.pcdata(translate("Return-to-China Scenario")))
 	end
 
 	local fo_enabled = (m:get("@global[0]", "failover_enable") == "1")
@@ -434,18 +443,18 @@ o_banner.cfgvalue = function()
 		out_badge = string.format(
 			[[<a class="pw-pill pw-pill-blue" href="%s">%s → %s</a>]],
 			api.url("failover"),
-			xml.pcdata(translate("Smart Optimal")),
-			xml.pcdata(def_label))
+			api.pcdata(translate("Smart Optimal")),
+			api.pcdata(def_label))
 	elseif def_label ~= "" then
 		out_badge = string.format(
 			[[<span class="pw-pill pw-pill-slate" style="font-weight:500;">%s: <b style="margin-left:3px;">%s</b></span>]],
-			xml.pcdata(translate("Default Outbound")),
-			xml.pcdata(def_label))
+			api.pcdata(translate("Default Outbound")),
+			api.pcdata(def_label))
 	end
 
 	local rule_badge = string.format(
 		[[<span class="pw-pill pw-pill-slate" style="font-weight:500;">%s</span>]],
-		xml.pcdata(string.format(translate("%d / %d rules enabled"), enabled_rules, total_rules)))
+		api.pcdata(string.format(translate("%d / %d rules enabled"), enabled_rules, total_rules)))
 
 	local kb_ok, kb_reason = false, ""
 	if not is_rh then
@@ -453,13 +462,13 @@ o_banner.cfgvalue = function()
 		if kb_ok then
 			rule_badge = rule_badge .. " " .. string.format(
 				[[<span class="pw-pill pw-pill-green" style="font-weight:500;" title="%s">%s</span>]],
-				xml.pcdata(translate("Mainland China IPs bypass the proxy core in firewall for direct kernel forwarding and Flowtable / HWNAT / NSS acceleration")),
-				xml.pcdata(translate("Mainland IP Accel")))
+				api.pcdata(translate("Mainland China IPs bypass the proxy core in firewall for direct kernel forwarding and Flowtable / HWNAT / NSS acceleration")),
+				api.pcdata(translate("Mainland IP Accel")))
 		elseif (current_node.simple_kernel_bypass or "auto") == "auto" and tostring(kb_reason or ""):find("^l7_rule:") then
 			rule_badge = rule_badge .. " " .. string.format(
 				[[<span class="pw-pill pw-pill-amber" style="font-weight:500;" title="%s">%s</span>]],
-				xml.pcdata(translate("Auto-paused kernel bypass to keep L7 protocol inspection active:") .. " " .. tostring(kb_reason):sub(9)),
-				xml.pcdata(translate("Full Core Inspection")))
+				api.pcdata(translate("Auto-paused kernel bypass to keep L7 protocol inspection active:") .. " " .. tostring(kb_reason):sub(9)),
+				api.pcdata(translate("Full Core Inspection")))
 		end
 
 		local has_ai_sticky = false
@@ -471,36 +480,30 @@ o_banner.cfgvalue = function()
 		if has_ai_sticky then
 			rule_badge = rule_badge .. " " .. string.format(
 				[[<span class="pw-pill pw-pill-blue" style="font-weight:500;" title="%s">%s</span>]],
-				xml.pcdata(translate("AI traffic is pinned to clean non-HK/MO/CN outbounds without cross-region IP hopping")),
-				xml.pcdata(translate("AI Anti-Ban Sticky")))
+				api.pcdata(translate("AI traffic is pinned to clean non-HK/MO/CN outbounds without cross-region IP hopping")),
+				api.pcdata(translate("AI Anti-Ban Sticky")))
 		end
 	end
 
 	local drawer_btns = string.format(
 		[[<button class="btn cbi-button cbi-button-add" type="button" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', false)">+ %s</button>]],
-		xml.pcdata(translate("Quick New Rule")))
+		api.pcdata(translate("Quick New Rule")))
 
 	local urltest_btn = string.format(
 		[[<button class="btn cbi-button cbi-button-edit" type="button" onclick="window.pwUrlTestShuntNode && window.pwUrlTestShuntNode(this)" title="%s">⚡ %s</button>]],
-		xml.pcdata(translate("2-Stage Funnel Check: Batch RealPing first, then 32KB silent stall check on top fastest survivors")),
-		xml.pcdata(translate("URL Test")))
+		api.pcdata(translate("2-Stage Funnel Check: Batch RealPing first, then 32KB silent stall check on top fastest survivors")),
+		api.pcdata(translate("URL Test")))
 	act_html = drawer_btns .. " " .. urltest_btn .. (act_html ~= "" and (" " .. act_html) or "")
 
 	if normal_count == 0 then
 		act_html = act_html .. string.format([[ <input class="btn cbi-button cbi-button-add" type="button" value="%s" onclick="location.href='%s'" />]],
-			xml.pcdata(translate("Subscribe / Import Nodes")), api.url("node_list") .. "?tab=subscribe")
+			api.pcdata(translate("Subscribe / Import Nodes")), api.url("node_list") .. "?tab=overview")
 	end
 
-	-- 4-Stage Pipeline summary texts
+	-- 3-Stage Pipeline summary texts
 	local st1_sub = (lan_mode_cur == "whitelist")
 		and string.format(translate("Whitelist (%d) · %d shunt rules"), kernel_dev_count, device_rules)
 		or string.format(translate("%d kernel bypass · %d shunt rules"), kernel_dev_count, device_rules)
-	local is_hybrid = (current_node.simple_takeover == "0")
-	local cl_ui = simple_util.inspect_custom_rule_lists_ui and simple_util.inspect_custom_rule_lists_ui() or nil
-	local cl_total = cl_ui and (cl_ui.total_active or ((cl_ui.counts.direct_host or 0) + (cl_ui.counts.direct_ip or 0) + (cl_ui.counts.proxy_host or 0) + (cl_ui.counts.proxy_ip or 0) + (cl_ui.counts.block_host or 0) + (cl_ui.counts.block_ip or 0))) or 0
-	local st2_sub = is_hybrid
-		and translate("Hybrid Mode (Custom Lists Active)")
-		or string.format(translate("Core Native (%d entries active)"), cl_total)
 	local st3_title = translate("Custom & Scenario Shunt Rules")
 	local st3_sub = string.format(translate("%d / %d channels · Top-down match"), enabled_rules, total_rules)
 	local st4_sub
@@ -519,10 +522,10 @@ o_banner.cfgvalue = function()
 		for _, nic in ipairs(unex_nics) do
 			pills[#pills + 1] = string.format(
 				[[<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" data-cidr="%s" onclick="window.pwAddOverlayDirect(this)">+ %s (%s) → %s</button>]],
-				xml.pcdata(nic.cidr),
-				xml.pcdata(nic.ifname),
-				xml.pcdata(nic.cidr),
-				xml.pcdata(translate("Exempt from Proxy/TUN")))
+				api.pcdata(nic.cidr),
+				api.pcdata(nic.ifname),
+				api.pcdata(nic.cidr),
+				api.pcdata(translate("Exempt from Proxy/TUN")))
 		end
 		overlay_html = string.format([[
 			<div id="pw_overlay_nic_tip" style="margin-bottom:8px;padding:8px 12px;border-radius:8px;border:1px solid rgba(217,119,6,0.35);background:rgba(245,158,11,0.08);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
@@ -551,8 +554,8 @@ o_banner.cfgvalue = function()
 				};
 			</script>
 		]],
-		xml.pcdata(translate("Overlay / VPN Subnet Detected")),
-		xml.pcdata(translate("Custom virtual NIC subnet is not yet in LAN Direct Bypass list; add it so TUN / Transparent Proxy never hijacks peer traffic")),
+		api.pcdata(translate("Overlay / VPN Subnet Detected")),
+		api.pcdata(translate("Custom virtual NIC subnet is not yet in LAN Direct Bypass list; add it so TUN / Transparent Proxy never hijacks peer traffic")),
 		table.concat(pills, " "),
 		api.url("add_overlay_direct"),
 		translate("Added to Direct Bypass"))
@@ -958,8 +961,7 @@ o_banner.cfgvalue = function()
 				var protoSel = document.getElementById("pw_spl_try_proto");
 				var pParts = ((protoSel && protoSel.value) || "tcp:443").split(":");
 				var resChk = document.getElementById("pw_spl_try_resolve");
-				var traceBox = document.getElementById("pw_spl_try_trace_box");
-				var wantDetail = (window._pwTryTraceOpen || (resChk && resChk.checked)) ? "1" : "1";
+				var wantDetail = "1";
 				XHR.get('%s', {
 					target: q,
 					source: srcVal,
@@ -1141,14 +1143,13 @@ o_banner.cfgvalue = function()
 			@media screen and (max-width: 560px) {
 				.pw-shunt-stage-grid { grid-template-columns: 1fr; }
 				.pw-spl-try-bar > select.cbi-input-select {
-					flex: 1 1 100%% !important;
-					width: 100%% !important;
+					flex: 1 1 calc(50%% - 6px) !important;
+					min-width: 120px !important;
 					max-width: 100%% !important;
 				}
-				.pw-spl-try-bar > input.cbi-input-text {
-					flex: 1 1 140px !important;
-					min-width: 0 !important;
-					max-width: 100%% !important;
+				.pw-spl-try-inp-grp {
+					flex: 1 1 100%% !important;
+					width: 100%% !important;
 				}
 			}
 		</style>
@@ -1181,34 +1182,36 @@ o_banner.cfgvalue = function()
 			</div>
 			<div class="pw-spl-try-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">
 				<span style="font-weight:700;white-space:nowrap;">🔎 %s:</span>
-				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:205px;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 28px 2px 9px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
-				<select id="pw_spl_try_proto" class="cbi-input-select" style="width:auto !important;max-width:165px;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 26px 2px 8px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">
+				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:205px;margin:0 !important;height:32px !important;min-height:32px !important;padding-top:2px !important;padding-bottom:2px !important;padding-left:9px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
+				<select id="pw_spl_try_proto" class="cbi-input-select" style="width:auto !important;max-width:165px;margin:0 !important;height:32px !important;min-height:32px !important;padding-top:2px !important;padding-bottom:2px !important;padding-left:8px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">
 					<option value="tcp:443">TCP:443 (TLS)</option>
 					<option value="udp:443">UDP:443 (QUIC)</option>
 					<option value="tcp:80">TCP:80 (HTTP)</option>
 					<option value="udp:53">UDP:53 (DNS)</option>
 					<option value="udp:3478">UDP:3478 (STUN)</option>
 				</select>
-				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 230px;min-width:180px;max-width:390px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
-				<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;white-space:nowrap;opacity:0.88;" id="pw_spl_try_res_lbl">
-					<input type="checkbox" id="pw_spl_try_resolve" class="cbi-input-checkbox" style="margin:0;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();" />
-					<span id="pw_spl_try_res_txt">DNS→IP</span>
-				</label>
-				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 12px !important;font-size:12px;display:inline-flex;align-items:center;" onclick="window.pwRunShuntTry()">%s</button>
+				<div class="pw-spl-try-inp-grp" style="display:flex;align-items:center;gap:6px;flex:1 1 260px;min-width:0;">
+					<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 160px;min-width:0;max-width:390px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;box-sizing:border-box;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
+					<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;white-space:nowrap;opacity:0.88;flex-shrink:0;" id="pw_spl_try_res_lbl">
+						<input type="checkbox" id="pw_spl_try_resolve" class="cbi-input-checkbox" style="margin:0;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();" />
+						<span id="pw_spl_try_res_txt">DNS→IP</span>
+					</label>
+					<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:0 12px !important;font-size:12px;border-radius:7px !important;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;flex-shrink:0;" onclick="window.pwRunShuntTry()">%s</button>
+				</div>
 				<span id="pw_spl_try_res" style="display:none;align-items:center;flex-wrap:wrap;gap:6px;"></span>
 			</div>
 			<div id="pw_spl_try_trace_box" style="display:none;flex-direction:column;gap:5px;margin-top:7px;padding-top:7px;border-top:1px dotted rgba(127,127,127,0.22);"></div>
 			<script type="text/javascript">(function(){var t=window._pwTryTraceI18n||{};var l=document.getElementById("pw_spl_try_res_lbl");var s=document.getElementById("pw_spl_try_res_txt");if(l&&t.dns_ip_tip)l.title=t.dns_ip_tip;if(s&&t.dns_ip)s.textContent=t.dns_ip;})();</script>
 		</div>
 	]],
-	xml.pcdata(current_node_id),
+	api.pcdata(current_node_id),
 	api.url("shunt_dryrun"),
 	api.url("devices"),
-	xml.pcdata(translate("Device Access Control")),
+	api.pcdata(translate("Device Access Control")),
 	api.url("simple_shunt") .. "?tab=pin_lists",
-	xml.pcdata(translate("Custom Shunt Lists")),
+	api.pcdata(translate("Custom Shunt Lists")),
 	api.url("log"),
-	xml.pcdata(translate("Live Test")),
+	api.pcdata(translate("Live Test")),
 	api.jsonc.stringify(translate("Pin Direct")) or '"Pin Direct"',
 	api.jsonc.stringify(translate("Pin Proxy")) or '"Pin Proxy"',
 	api.jsonc.stringify(translate("Pin Block")) or '"Pin Block"',
@@ -1216,17 +1219,17 @@ o_banner.cfgvalue = function()
 	api.url("quick_pin_rule"),
 	api.jsonc.stringify(translate("Fast Hot-Reloaded")) or '"Fast Hot-Reloaded"',
 	api.url("undo_quick_pin"),
-	xml.pcdata(current_node_id),
-	pill_cls, xml.pcdata(pill_txt),
+	api.pcdata(current_node_id),
+	pill_cls, api.pcdata(pill_txt),
 	core_badge, out_badge, rule_badge,
 	desc_txt, act_html,
-	api.url("devices"), xml.pcdata(translate("Device Access Control")), xml.pcdata(st1_sub),
-	xml.pcdata(st3_title), xml.pcdata(st3_sub),
-	xml.pcdata(st4_sub), xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub),
-	xml.pcdata(translate("Try a Domain / IP")),
+	api.url("devices"), api.pcdata(translate("Device Access Control")), api.pcdata(st1_sub),
+	api.pcdata(st3_title), api.pcdata(st3_sub),
+	api.pcdata(st4_sub), api.pcdata(translate("Domestic Direct & Final Fallback")), api.pcdata(st4_sub),
+	api.pcdata(translate("Try a Domain / IP")),
 	try_dev_opts_html,
-	xml.pcdata(translate("e.g. api.openai.com or bilibili.com (zero network packets)")),
-	xml.pcdata(translate("Check Match")))
+	api.pcdata(translate("e.g. api.openai.com or bilibili.com (zero network packets)")),
+	api.pcdata(translate("Check Match")))
 end
 
 local rules_tab_opts = {

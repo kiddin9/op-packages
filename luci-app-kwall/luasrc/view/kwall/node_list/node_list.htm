@@ -68,9 +68,9 @@ end
 <% if need_sort then -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
 <% end -%>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r108"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r113"></script>
 <script src="<%=resource%>/view/<%=appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r108"></script>
+<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r113"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */
@@ -416,19 +416,31 @@ html[data-pw-dark="1"] .pw-lat-link.is-err {
 
 .pw-toolbar-btns > .cbi-button {
 	margin: 0 !important;
+	height: 30px !important;
+	min-height: 30px !important;
+	padding: 0 10px !important;
+	font-size: 12px !important;
+	line-height: 1 !important;
+	border-radius: 7px !important;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
 }
 
 .pw-nl-toggles {
 	display: inline-flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 12px;
-	padding: 4px 12px;
-	border-radius: 999px;
+	gap: 8px 12px;
+	padding: 4px 10px;
+	border-radius: 8px;
 	background: var(--pw-sub-surface, rgba(100, 116, 139, 0.08));
 	border: 1px solid var(--pw-sub-border, rgba(100, 116, 139, 0.2));
-	font-size: 12.5px;
+	font-size: 12px;
 	line-height: 1.4;
+	max-width: 100%;
+	box-sizing: border-box;
 }
 
 /* Sort headers & per-group filter bar (never overwrite select padding-right!) */
@@ -546,52 +558,126 @@ tr.pw-row-hidden {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px 10px;
+	gap: 6px 8px;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.2));
 	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.04));
-	font-size: 12.5px;
+	font-size: 12px;
 }
 
 .pw-filter label {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 5px;
 	white-space: nowrap;
 	margin: 0;
 }
 
 .pw-filter select.cbi-input-select {
 	width: auto !important;
-	min-width: 96px;
-	max-width: 240px;
+	min-width: 92px;
+	max-width: 210px;
+	height: 28px !important;
+	min-height: 28px !important;
+	padding-top: 0 !important;
+	padding-bottom: 0 !important;
+	font-size: 12px !important;
+	border-radius: 7px !important;
 	margin: 0 !important;
+	box-sizing: border-box !important;
+}
+
+.pw-filter-search-grp {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+	max-width: 100%;
+	box-sizing: border-box;
 }
 
 .pw-filter input[type="search"].cbi-input-text {
-	width: auto !important;
-	min-width: 140px;
-	max-width: 240px;
+	width: 175px !important;
+	min-width: 120px;
+	max-width: 220px;
+	height: 28px !important;
+	min-height: 28px !important;
+	padding: 0 9px !important;
+	font-size: 12px !important;
+	border-radius: 7px !important;
 	margin: 0 !important;
+	box-sizing: border-box !important;
 }
-@media screen and (max-width: 600px) {
-	.pw-filter > label:has(input[type="search"]) {
-		flex: 1 1 100%;
-	}
-	.pw-filter input[type="search"].cbi-input-text {
-		flex: 1 1 auto;
-		width: 100% !important;
-		min-width: 0;
-		max-width: 100%;
-	}
+
+.pw-filter .pw-regex-btn {
+	height: 28px !important;
+	min-height: 28px !important;
+	padding: 0 8px !important;
+	border-radius: 7px !important;
+	border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.30)) !important;
+	background: rgba(127, 127, 127, 0.06) !important;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+	font-size: 11.5px !important;
+	font-weight: 700;
+	display: inline-flex !important;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	opacity: 0.78;
+	box-sizing: border-box;
+	flex-shrink: 0;
+}
+.pw-filter .pw-regex-btn.is-on {
+	opacity: 1;
+	border-color: var(--pw-accent, #2563eb) !important;
+	background: color-mix(in srgb, var(--pw-accent, #2563eb) 14%, transparent) !important;
+	color: var(--pw-accent, #2563eb) !important;
+}
+
+.pw-filter .pw-filter-chip {
+	height: 26px;
+	padding: 0 9px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	white-space: nowrap;
 }
 
 .pw-filter .cbi-button {
 	margin: 0 !important;
+	height: 28px !important;
+	min-height: 28px !important;
+	padding: 0 10px !important;
+	font-size: 12px !important;
+	line-height: 1 !important;
+	border-radius: 7px !important;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	box-sizing: border-box;
 }
 
 .pw-filter .pw-filter-count {
 	opacity: 0.78;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+	font-size: 11.5px;
+}
+
+@media screen and (max-width: 720px) {
+	.pw-filter-search-grp {
+		flex: 1 1 100%;
+		width: 100%;
+		margin-left: 0;
+	}
+	.pw-filter input[type="search"].cbi-input-text {
+		flex: 1 1 auto;
+		width: auto !important;
+		min-width: 0;
+		max-width: none;
+	}
 }
 
 .pw-filter.pw-filter-on .pw-filter-count {
@@ -1099,7 +1185,24 @@ tr.pw-row-hidden {
 				break;
 			case "copy":
 				window.pwSaveNodeListReturnState && window.pwSaveNodeListReturnState(cbi_id);
-				window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
+				fetch('<%=api.url("copy_node")%>', {
+					method: "POST",
+					body: new URLSearchParams({ section: cbi_id, ajax: "1" })
+				}).then(function(r) { return r.json(); }).then(function(res) {
+					if (res && res.ok && res.id) {
+						if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+						if (window.pwToast) window.pwToast("<%:Node duplicated.%>", "ok");
+						if (typeof window.pwRefreshNodeListInPlace === "function") window.pwRefreshNodeListInPlace("default");
+						if (typeof window.pwLoadNodeOverview === "function") window.pwLoadNodeOverview(true);
+						if (typeof window.pwOpenNodeQuickDrawer === "function") {
+							setTimeout(function() { window.pwOpenNodeQuickDrawer(res.id); }, 220);
+						}
+					} else {
+						window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
+					}
+				}).catch(function() {
+					window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
+				});
 				break;
 			case "edit":
 				if (typeof window.pwOpenNodeQuickDrawer === "function") {
@@ -1276,13 +1379,35 @@ tr.pw-row-hidden {
 				return;
 			}
 			releaseBtn();
+			var affectedGroupEmpty = false;
 			ids.forEach(function(nid) {
 				var tr = document.getElementById("cbi-<%=appname%>-" + nid);
+				var secEl = tr && tr.closest ? tr.closest(".cbi-tabcontainer") : null;
 				if (tr) tr.remove();
 				if (window._pwNodeByIdMap) delete window._pwNodeByIdMap[nid];
+				if (secEl) {
+					var grpKey = (secEl.id || "").replace(/^cbi-<%=appname%>-nodes-/, "").replace(/_section$/, "");
+					var remRows = secEl.querySelectorAll("tr.cbi-section-table-row[id^='cbi-<%=appname%>-']").length;
+					var tabLi = grpKey ? document.querySelector('#node_list .cbi-tabmenu > li[group_name="' + grpKey.replace(/"/g, '\\"') + '"]') : null;
+					var bEl = tabLi ? tabLi.querySelector(".pw-nm-badge") : null;
+					if (bEl) bEl.textContent = String(remRows);
+					if (remRows === 0) affectedGroupEmpty = true;
+				}
 			});
+			var topNb = document.getElementById("pw_nm_node_badge");
+			if (topNb) {
+				var curTotal = parseInt(topNb.textContent, 10);
+				if (!isNaN(curTotal)) topNb.textContent = String(Math.max(0, curTotal - ids.length));
+			}
 			if (isBatch && window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
 			update_select_state();
+			if (window.pwNodeSort && typeof window.pwNodeSort.refreshAll === "function") {
+				window.pwNodeSort.refreshAll();
+			}
+			if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+			if (affectedGroupEmpty && typeof window.pwRefreshNodeListInPlace === "function") {
+				window.pwRefreshNodeListInPlace();
+			}
 			if (window.pwToast) {
 				window.pwToast(isBatch ? ("<%:Deleted%> (" + ids.length + ")") : "<%:Node deleted.%>", "ok");
 			}
@@ -2892,7 +3017,20 @@ tr.pw-row-hidden {
 								}
 							});
 						} else {
-							window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>';
+							dom.innerHTML = '';
+							dom.classList.remove('is-open');
+							add_link_div.close();
+							if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+							var impCnt = (res.data && typeof res.data.imported_count === "number") ? res.data.imported_count : 0;
+							if (window.pwToast) {
+								window.pwToast(impCnt > 0 ? ("<%:Imported%> " + impCnt) : "<%:Success%>", "ok");
+							}
+							if (typeof window.pwRefreshNodeListInPlace === "function") {
+								window.pwRefreshNodeListInPlace(group || undefined);
+								if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+							} else {
+								window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>';
+							}
 						}
 					})
 					.catch(function() {
@@ -3970,7 +4108,7 @@ tr.pw-row-hidden {
 			if (normalCount === 0) {
 				emptyGuideHtml = '<div class="cbi-section-node pw-pad-node" style="padding-bottom:0;"><div class="alert-message notice pw-inline-alert">' +
 					'<div class="pw-alert-body"><b><%:No proxy nodes imported yet%></b>：<%:Click "Add the node via the link" above to paste a subscription URL, share links, or Clash YAML, or go to%> ' +
-					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.</div>' +
+					'<a href="<%=api.url("node_list")%>?tab=overview" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.</div>' +
 					'</div></div>';
 			}
 

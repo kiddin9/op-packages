@@ -60,11 +60,6 @@ local function sanitize_zone(z)
 	return "wan"
 end
 
-local function stop_processes()
-	cmd(string.format("/bin/busybox pgrep -f '^%s/' | xargs -r kill -9 >/dev/null 2>&1", TMP_BIN_PATH))
-	cmd(string.format("busybox pgrep -af %s | awk '!/server_app\\.lua/{print $1}' | xargs -r kill -9 >/dev/null 2>&1", api.util.shellquote(CONFIG_PATH .. "/")))
-end
-
 -- Prepare configs & TSV manifest for procd multi-instance supervisor (zero /etc/config/firewall writes)
 local function prepare()
 	cleanup_legacy_uci_firewall_rules()
@@ -89,7 +84,7 @@ local function prepare()
 		local config = {}
 		local config_file = CONFIG_PATH .. "/" .. id .. ".json"
 		local stype = server.type or ""
-		local bin_dst, subcmd = nil, nil
+		local bin_dst = nil
 
 		if stype == "sing-box" or stype == "Hysteria2" then
 			local sb_ok, sb_ver = api.check_singbox_version()
@@ -109,7 +104,7 @@ local function prepare()
 					if _G.type(config.log) ~= "table" then config.log = {} end
 					config.log.timestamp = true
 					config.log.disabled = false
-					config.log.level = server.loglevel
+					config.log.level = (server.loglevel and server.loglevel ~= "") and server.loglevel or "info"
 					config.log.output = log_path
 				end
 			else
@@ -117,11 +112,10 @@ local function prepare()
 			end
 			if _G.type(config) == "table" and next(config) then
 				bin_dst = stage_bin(api.get_app_path("sing-box"), "sing-box")
-				subcmd = "run --disable-color -c " .. config_file
 			end
 		end
 
-		if _G.type(config) == "table" and next(config) and bin_dst and subcmd then
+		if _G.type(config) == "table" and next(config) and bin_dst then
 			local f, err = io.open(config_file, "w")
 			if f and err == nil then
 				f:write(api.json_stringify(config, 1))
@@ -139,7 +133,7 @@ local function prepare()
 			rows[#rows + 1] = table.concat({
 				id,
 				bin_dst,
-				subcmd,
+				config_file,
 				log_path,
 				fw_allow,
 				fw_src,
@@ -157,35 +151,9 @@ local function prepare()
 	end
 end
 
--- Legacy direct start/stop fallback compatibility
-local function start()
-	stop_processes()
-	prepare()
-	local mf = io.open(MANIFEST_FILE, "r")
-	if not mf then return end
-	for line in mf:lines() do
-		local id, bin_dst, subcmd, log_path = line:match("^([^|]+)|([^|]+)|([^|]+)|([^|]*)")
-		if id and bin_dst and subcmd then
-			local out = (log_path and log_path ~= "") and log_path or "/dev/null"
-			cmd(string.format("%s %s </dev/null >>%s 2>&1 &", api.util.shellquote(bin_dst), subcmd, api.util.shellquote(out)))
-		end
-	end
-	mf:close()
-end
-
-local function stop()
-	stop_processes()
-	cleanup_legacy_uci_firewall_rules()
-	api.remove(CONFIG_PATH, LOG_APP_FILE)
-end
-
 if action == "prepare" then
 	prepare()
 elseif action == "cleanup" then
 	cleanup_legacy_uci_firewall_rules()
 	api.remove(CONFIG_PATH)
-elseif action == "start" then
-	start()
-elseif action == "stop" then
-	stop()
 end

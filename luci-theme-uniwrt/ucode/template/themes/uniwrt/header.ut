@@ -91,7 +91,7 @@
   if (u_mode == 'light') dark_media = 'not all';
 -%}
 <!DOCTYPE html>
-<html lang="{{ dispatcher.lang }}" data-rail="{{ u_rail_collapsed == '1' ? 'collapsed' : 'expanded' }}" data-uniwrt-overview="{{ u_overview == '0' ? '0' : '1' }}" data-uniwrt-menu="{{ u_menu_expanded == '1' ? 'expanded' : 'current' }}" data-uniwrt-motion="{{ u_motion }}" data-uniwrt-inet="{{ u_inet }}" data-uniwrt-ota="{{ u_ota }}" data-uniwrt-devlog="{{ u_devlog }}" data-uniwrt-version="{{ uniwrt_version }}">
+<html lang="{{ dispatcher.lang }}" data-rail="{{ u_rail_collapsed == '1' ? 'collapsed' : 'expanded' }}" data-uniwrt-overview="{{ u_overview == '0' ? '0' : '1' }}" data-uniwrt-menu="{{ u_menu_expanded == '1' ? 'expanded' : 'current' }}" data-uniwrt-motion="{{ u_motion }}" data-uniwrt-inet="{{ u_inet }}" data-uniwrt-ota="{{ u_ota }}" data-uniwrt-devlog="{{ u_devlog }}" data-uniwrt-makers="{{ access('/www/luci-static/uniwrt/makers.bin.gz') ? '1' : '0' }}" data-uniwrt-version="{{ uniwrt_version }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

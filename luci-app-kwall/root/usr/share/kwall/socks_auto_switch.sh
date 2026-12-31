@@ -16,7 +16,7 @@ is_switch_daemon_enabled() {
 
 cleanup_switch_daemon_and_exit() {
 	busybox pgrep -af "${TMP_PATH}/test_node_${id}_" 2>/dev/null | awk '! /socks_auto_switch\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1 || true
-	rm -f "${TMP_PATH}/test_node_${id}_"*.* "${TMP_PATH}/socks_auto_switch_${id}.pid" 2>/dev/null || true
+	rm -f "${TMP_PATH}/test_node_${id}_"*.* "${TMP_PATH2}/singbox_test_node_${id}_"*.db "${TMP_PATH}/socks_auto_switch_${id}.pid" 2>/dev/null || true
 	exit 0
 }
 
@@ -419,7 +419,8 @@ refresh_active_node_loc_async() {
 	[ "$id" = "socks_failover" ] || return 0
 	[ -n "$nid" ] || return 0
 	is_returnhome_mode && return 0
-	local cache_file="${TMP_PATH}/node_loc.cache"
+	mkdir -p "${TMP_PATH2}" 2>/dev/null
+	local cache_file="${TMP_PATH2}/node_loc.cache"
 	local now_ts=$(now_epoch)
 	if [ -f "$cache_file" ]; then
 		local hit_ts=$(awk -F'|' -v n="$nid" '$1 == n { print ($3 + 0); exit }' "$cache_file" 2>/dev/null)
@@ -448,7 +449,7 @@ refresh_active_node_loc_async() {
 			fi
 			printf '%s|%s|%s\n' "$nid" "$loc" "$now_ts"
 		} > "$tmp_f" 2>/dev/null && mv -f "$tmp_f" "$cache_file" 2>/dev/null
-	) >/dev/null 2>&1 &
+	) </dev/null >/dev/null 2>&1 &
 }
 
 # Evening ISP UDP QoS anti-stall check (64KB micro-burst) for QUIC/Hysteria2/TUIC nodes
@@ -712,7 +713,7 @@ test_node_rtt() {
 			flock -x 8 || { printf '0'; exit 1; }
 			check_process
 			_tmp_port=$(get_new_port 48800 tcp,udp) || { printf '0'; exit 1; }
-			trap 'busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk "! /socks_auto_switch\\.sh/{print \$1}" | xargs -r kill -9 >/dev/null 2>&1; rm -f "$TMP_PATH/${test_flag}"*.*' EXIT INT TERM
+			trap 'busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk "! /socks_auto_switch\\.sh/{print \$1}" | xargs -r kill -9 >/dev/null 2>&1; rm -f "$TMP_PATH/${test_flag}"*.* "${TMP_PATH2}/singbox_${test_flag}.db" 2>/dev/null' EXIT INT TERM
 			NO_REC_PROCESS=1 "$APP_FILE" run_socks flag="$test_flag" node="$node_id" bind=127.0.0.1 socks_port="$_tmp_port" config_file="${test_flag}.json" 8>&- >/dev/null 2>&1
 			[ "$(get_cache_var "NFT_READY")" = "1" ] && [ -s "$TMP_PATH/direct_node_list" ] && "${APP_PATH}/nftables.sh" filter_direct_node_list >/dev/null 2>&1 8>&-
 			waited=0
@@ -724,6 +725,14 @@ test_node_rtt() {
 			if [ "$(check_port_exists "$_tmp_port" tcp)" -gt 0 ]; then
 				flock -u 8 2>/dev/null
 				exec 8>&-
+			else
+				busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk '! /socks_auto_switch\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
+				rm -f "$TMP_PATH/${test_flag}"*.* "${TMP_PATH2}/singbox_${test_flag}.db" 2>/dev/null
+				trap - EXIT INT TERM
+				flock -u 8 2>/dev/null || true
+				exec 8>&-
+				printf '0'
+				exit 1
 			fi
 			curlx="socks5h://127.0.0.1:${_tmp_port}"
 			/usr/bin/curl -skI -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 2)) -x "$curlx" "${probe_url}" >/dev/null 2>&1 8>&-
@@ -732,7 +741,7 @@ test_node_rtt() {
 				res2=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res2="000:0:0"
 			fi
 			busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk '! /socks_auto_switch\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
-			rm -f "$TMP_PATH/${test_flag}"*.*
+			rm -f "$TMP_PATH/${test_flag}"*.* "${TMP_PATH2}/singbox_${test_flag}.db" 2>/dev/null
 			trap - EXIT INT TERM
 		fi
 

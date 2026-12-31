@@ -48,7 +48,7 @@ echolog() {
 			} < "$state_f" 2>/dev/null || true
 			case "$prev_cnt" in ''|*[!0-9]*) prev_cnt=0 ;; esac
 			case "$prev_ts" in ''|*[!0-9]*) prev_ts=0 ;; esac
-			if [ "$msg" = "$prev_msg" ] && [ $((now_s - prev_ts)) -lt 120 ] 2>/dev/null; then
+			if [ "$msg" = "$prev_msg" ] && [ $((now_s - prev_ts)) -ge 0 ] && [ $((now_s - prev_ts)) -lt 120 ] 2>/dev/null; then
 				prev_cnt=$((prev_cnt + 1))
 				printf '%s|%s|%s\n' "$prev_cnt" "$prev_ts" "$msg" > "${state_f}.tmp.$$" 2>/dev/null \
 					&& mv -f "${state_f}.tmp.$$" "$state_f" 2>/dev/null || rm -f "${state_f}.tmp.$$" 2>/dev/null
@@ -412,6 +412,7 @@ del_cache_var() {
 	case "$key" in
 		""|[!a-zA-Z_]*|*[!a-zA-Z0-9_]*) return 0 ;;
 	esac
+	unset "${key}" 2>/dev/null || true
 	[ -f "${TMP_PATH}/var" ] || return 0
 	mkdir -p "$LOCK_PATH" 2>/dev/null
 	(
@@ -456,7 +457,9 @@ set_cache_var() {
 }
 
 get_cache_var() {
-	[ -n "$1" ] && [ -s "$TMP_PATH/var" ] && (
+	[ -n "$1" ] && [ -s "$TMP_PATH/var" ] || return 0
+	(
+		unset "$1" 2>/dev/null || true
 		. "$TMP_PATH/var"
 		eval "printf '%s' \"\${$1-}\""
 	)
@@ -526,10 +529,10 @@ parse_doh() {
 	[ "$__bootstrap" = "$__doh" ] && __bootstrap=""
 	local __host_port=$(KWALL_DOH_URL="$__url" lua -e "local api = require 'luci.kwall.api'; print(api.get_domain_from_url(os.getenv('KWALL_DOH_URL') or '') or '')" 2>/dev/null)
 	local __host __port
-	if echo "${__host_port}" | grep -q '^\[.*\]:[0-9]\+$'; then
+	if printf '%s' "${__host_port}" | grep -Eq '^\[.*\]:[0-9]+$'; then
 		__host=${__host_port%%]:*}]
 		__port=${__host_port##*:}
-	elif echo "${__host_port}" | grep -q ':[0-9]\+$'; then
+	elif printf '%s' "${__host_port}" | grep -Eq ':[0-9]+$'; then
 		__host=${__host_port%:*}
 		__port=${__host_port##*:}
 	else
@@ -658,19 +661,19 @@ check_port_exists() {
 	local result=0
 	if command -v netstat >/dev/null 2>&1; then
 		if [ "$protocol" = "tcp" ]; then
-			result=$(netstat -tln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+			result=$(netstat -tln 2>/dev/null | grep -Ec ":${port}[[:space:]]" || true)
 		elif [ "$protocol" = "udp" ]; then
-			result=$(netstat -uln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+			result=$(netstat -uln 2>/dev/null | grep -Ec ":${port}[[:space:]]" || true)
 		elif [ "$protocol" = "tcp,udp" ]; then
-			result=$(netstat -tuln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+			result=$(netstat -tuln 2>/dev/null | grep -Ec ":${port}[[:space:]]" || true)
 		fi
 	elif command -v ss >/dev/null 2>&1; then
 		if [ "$protocol" = "tcp" ]; then
-			result=$(ss -tlnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+			result=$(ss -tlnH 2>/dev/null | grep -Ec ":${port}[[:space:]]" || true)
 		elif [ "$protocol" = "udp" ]; then
-			result=$(ss -ulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+			result=$(ss -ulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]" || true)
 		elif [ "$protocol" = "tcp,udp" ]; then
-			result=$(ss -tulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+			result=$(ss -tulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]" || true)
 		fi
 	fi
 	echo "${result:-0}"
@@ -686,13 +689,17 @@ get_new_port() {
 	if [ "$port" = "auto" ]; then
 		is_auto=1
 		local last_get_new_port_auto=$(get_cache_var "last_get_new_port_auto")
-		if [ -n "$last_get_new_port_auto" ]; then
-			port=$(expr "$last_get_new_port_auto" + 1)
-		else
-			port=$default_start_port
-		fi
+		case "$last_get_new_port_auto" in
+			''|*[!0-9]*) port=$default_start_port ;;
+			*) port=$((last_get_new_port_auto + 1)) ;;
+		esac
 	fi
-	([ "$port" -lt "$min_port" ] || [ "$port" -gt "$max_port" ]) && port=$default_start_port
+	case "$port" in
+		''|*[!0-9]*) port=$default_start_port ;;
+	esac
+	if [ "$port" -lt "$min_port" ] || [ "$port" -gt "$max_port" ]; then
+		port=$default_start_port
+	fi
 	local start_port=$port
 	while :; do
 		local result=$(check_port_exists "$port" "$protocol")
@@ -705,8 +712,7 @@ get_new_port() {
 		fi
 		[ "$result" = "0" ] && break
 		if [ "$port" -lt "$max_port" ]; then
-			# If the port is smaller than the maximum port, increment by 1 and continue.
-			port=$(expr "$port" + 1)
+			port=$((port + 1))
 		else
 			port=$min_port
 		fi
@@ -767,10 +773,6 @@ shell_quote() {
 	printf "'"
 	printf '%s' "$1" | sed "s/'/'\\\\''/g"
 	printf "'"
-}
-
-get_process_start_time() {
-	sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $20}'
 }
 
 PROCD_STAGE_DIR="/var/run/${CONFIG}_procd"

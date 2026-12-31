@@ -8,7 +8,7 @@ local node_on = (api.uci_get_c("@global[0]", "log_node") ~= "0")
 local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 -%>
 <%+header%>
-<% local _pw_ver = pcdata(api.get_version()) .. ".r108" -%>
+<% local _pw_ver = pcdata(api.get_version()) .. ".r113" -%>
 <script type="text/javascript">
 	window.KW_GSEARCH_I18N = {
 		btn: "<%:Search Settings%>",
@@ -191,21 +191,71 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px 10px;
+		gap: 6px 8px;
 		font-size: 12.5px;
+		min-width: 0;
+	}
+	.pw-log-toolbar-left {
+		flex: 1 1 auto;
+	}
+	.pw-log-toolbar-right {
+		flex: 0 0 auto;
 	}
 	.pw-log-toolbar .cbi-button {
 		margin: 0 !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 10px !important;
+		font-size: 12px !important;
+		line-height: 1 !important;
+		border-radius: 7px !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		white-space: nowrap;
+		box-sizing: border-box !important;
+	}
+	.pw-log-toolbar select.cbi-input-select {
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 26px 0 9px !important;
+		font-size: 12px !important;
+		border-radius: 7px !important;
+		margin: 0 !important;
+		box-sizing: border-box !important;
+	}
+	.pw-log-toolbar input.cbi-input-text {
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 10px !important;
+		font-size: 12px !important;
+		border-radius: 7px !important;
+		margin: 0 !important;
+		box-sizing: border-box !important;
+	}
+	.pw-log-toolbar .pw-regex-btn {
+		height: 30px !important;
+		min-height: 30px !important;
+		border-radius: 7px !important;
+	}
+	.pw-log-toolbar .pw-inline-check {
+		white-space: nowrap;
 	}
 	#pw_loglevel_sel.cbi-input-select {
 		width: auto !important;
-		min-width: 96px;
+		min-width: 92px;
 		margin: 0;
 	}
 	#pw_log_filter_inp.cbi-input-text {
-		width: 175px !important;
-		min-width: 120px;
+		width: 165px !important;
+		min-width: 110px;
 		margin: 0;
+	}
+	#pw_rcfg_filter_inp.cbi-input-text {
+		width: 230px !important;
+		max-width: 100%;
+		flex: 0 1 230px;
+		margin: 0 !important;
 	}
 	.pw-log-path {
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -468,8 +518,18 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 		font-size: 11.5px;
 		line-height: 1.45;
 		cursor: pointer;
-		max-width: 260px;
+		max-width: min(260px, 100%);
+		min-width: 0;
+		overflow: hidden;
+		box-sizing: border-box;
 		transition: background-color 0.14s ease, border-color 0.14s ease;
+	}
+	.pw-hot-chip > span:first-of-type {
+		min-width: 0;
+		flex: 0 1 auto;
+	}
+	.pw-hot-chip > span:last-of-type {
+		flex-shrink: 0;
 	}
 	.pw-hot-chip:hover {
 		background: rgba(127, 127, 127, 0.14);
@@ -601,11 +661,12 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 	.pw-conn-search-box > input.cbi-input-text {
 		width: 100% !important;
 		max-width: 100% !important;
-		height: 32px !important;
-		min-height: 32px !important;
-		padding: 0 36px 0 10px !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 34px 0 10px !important;
 		margin: 0 !important;
 		font-size: 12.5px !important;
+		border-radius: 7px !important;
 		box-sizing: border-box !important;
 	}
 	.pw-conn-search-box > .pw-regex-btn {
@@ -621,10 +682,35 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 	}
 	.pw-conn-bar-sub .cbi-button {
 		margin: 0 !important;
-		height: 32px !important;
-		min-height: 32px !important;
+		height: 30px !important;
+		min-height: 30px !important;
 		padding: 0 11px !important;
 		font-size: 12px !important;
+		border-radius: 7px !important;
+		white-space: nowrap;
+	}
+	@media screen and (max-width: 600px) {
+		.pw-hot-row {
+			flex-direction: column;
+			gap: 4px;
+		}
+		.pw-hot-chip-list {
+			width: 100%;
+		}
+		.pw-conn-bar-sub > .pw-conn-bar-group:first-child {
+			width: 100%;
+			flex-wrap: nowrap;
+		}
+		.pw-conn-search-box {
+			flex: 1 1 0;
+			width: auto;
+			min-width: 0;
+		}
+		#pw_rcfg_filter_inp.cbi-input-text {
+			flex: 1 1 150px;
+			width: auto !important;
+			max-width: 100%;
+		}
 	}
 	.pw-proto-tag {
 		display: inline-flex;
@@ -745,6 +831,140 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 	.pw-pcap-row:last-child {
 		border-bottom: none;
 	}
+	.pw-diag-hero {
+		padding: 13px 15px;
+		border-radius: 9px;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24));
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.04));
+		margin-bottom: 12px;
+	}
+	.pw-diag-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px 12px;
+		padding-bottom: 10px;
+		margin-bottom: 11px;
+		border-bottom: 1px dashed var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+	}
+	.pw-diag-head-right {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.pw-diag-mode-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		margin-bottom: 7px;
+	}
+	#pw_diag_mode_seg {
+		height: 29px;
+		padding: 2px;
+		box-sizing: border-box;
+	}
+	#pw_diag_mode_seg > button.pw-bare-btn {
+		height: 23px !important;
+		padding: 0 10px !important;
+		font-size: 11.5px !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		white-space: nowrap;
+	}
+	.pw-diag-tbtn {
+		margin: 0 !important;
+		padding: 0 9px !important;
+		font-size: 11.5px !important;
+		line-height: 1 !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		border-radius: 7px !important;
+		white-space: nowrap !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
+	}
+	.pw-diag-bar {
+		display: flex;
+		flex-wrap: nowrap;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 9px;
+	}
+	input.cbi-input-text#pw_diag_inp {
+		flex: 1 1 240px !important;
+		min-width: 0 !important;
+		width: auto !important;
+		max-width: none !important;
+		height: 35px !important;
+		min-height: 35px !important;
+		padding: 0 12px !important;
+		margin: 0 !important;
+		font-size: 12.5px !important;
+		border-radius: 8px !important;
+		box-sizing: border-box !important;
+	}
+	input.btn.cbi-button#pw_diag_btn {
+		margin: 0 !important;
+		padding: 0 18px !important;
+		height: 35px !important;
+		min-height: 35px !important;
+		font-size: 12.5px !important;
+		font-weight: 600 !important;
+		line-height: 1 !important;
+		border-radius: 8px !important;
+		white-space: nowrap !important;
+		flex-shrink: 0;
+		box-sizing: border-box !important;
+	}
+	.pw-diag-quick-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+	}
+	a.pw-pill.pw-diag-qchip {
+		padding: 2px 10px;
+		font-size: 11.5px;
+		font-weight: 500;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24));
+		background: var(--pw-card-bg, rgba(255, 255, 255, 0.68));
+		color: inherit;
+		transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+	}
+	html[data-darkmode="true"] a.pw-pill.pw-diag-qchip,
+	html[data-pw-dark="1"] a.pw-pill.pw-diag-qchip {
+		background: rgba(30, 41, 59, 0.65);
+	}
+	a.pw-pill.pw-diag-qchip:hover {
+		border-color: var(--pw-accent, #2563eb);
+		color: var(--pw-accent, #2563eb);
+	}
+	a.pw-pill.pw-diag-qchip.is-primary {
+		border-color: rgba(37, 99, 235, 0.34);
+		background: rgba(37, 99, 235, 0.11);
+		color: #2563eb;
+		font-weight: 600;
+	}
+	html[data-darkmode="true"] a.pw-pill.pw-diag-qchip.is-primary,
+	html[data-pw-dark="1"] a.pw-pill.pw-diag-qchip.is-primary {
+		border-color: rgba(96, 165, 250, 0.38);
+		background: rgba(59, 130, 246, 0.20);
+		color: #93c5fd;
+	}
+	@media screen and (max-width: 600px) {
+		.pw-diag-bar {
+			flex-wrap: wrap;
+		}
+		input.btn.cbi-button#pw_diag_btn {
+			width: 100%;
+		}
+	}
 </style>
 
 <div class="cbi-map" id="cbi-<%=api.appname%>-log">
@@ -752,7 +972,7 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 		<li class="cbi-tab" data-log-type="logbook">
 			<a href="#" onclick="this.blur(); pwSwitchLogTab('logbook'); return false;">
 				<span><%:Event Logbook%></span>
-				<span id="pw_logbook_tab_cnt" class="pw-pill pw-pill-amber" style="display:none;margin-left:5px;font-size:10.5px;padding:0 5px;line-height:1.45;">0</span>
+				<span id="pw_logbook_tab_cnt" class="pw-pill pw-pill-amber" style="display:none;margin-left:4px;margin-right:2px;font-size:10.5px;padding:0 5px;line-height:1.4;">0</span>
 			</a>
 		</li>
 		<li class="cbi-tab-disabled" data-log-type="main">
@@ -856,19 +1076,21 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 					<button type="button" id="pw_log_freeze_pill" class="pw-bare-btn pw-pill pw-pill-amber" style="display:none;cursor:pointer;" onclick="pwResumeFrozenLog()">⏸ <%:Selection Paused%></button>
 					<span class="pw-log-path" id="pw_log_path_txt">/tmp/log/kwall.log</span>
 					<span class="pw-ver-chip" id="pw_log_lines_badge">0</span>
-					<span class="pw-inline-check">
-						<span class="cbi-checkbox">
-							<input class="cbi-input-checkbox" type="checkbox" id="pw_log_wrap_chk" checked="checked" onchange="var t=document.getElementById('log_textarea');if(t)t.classList.toggle('is-nowrap',!this.checked);" />
-							<label for="pw_log_wrap_chk"></label>
+					<span style="display:inline-flex;align-items:center;gap:10px;white-space:nowrap;">
+						<span class="pw-inline-check">
+							<span class="cbi-checkbox">
+								<input class="cbi-input-checkbox" type="checkbox" id="pw_log_wrap_chk" checked="checked" onchange="var t=document.getElementById('log_textarea');if(t)t.classList.toggle('is-nowrap',!this.checked);" />
+								<label for="pw_log_wrap_chk"></label>
+							</span>
+							<label for="pw_log_wrap_chk"><%:Auto Wrap%></label>
 						</span>
-						<label for="pw_log_wrap_chk"><%:Auto Wrap%></label>
-					</span>
-					<span class="pw-inline-check">
-						<span class="cbi-checkbox">
-							<input class="cbi-input-checkbox" type="checkbox" id="pw_autoscroll_chk" checked="checked" />
-							<label for="pw_autoscroll_chk"></label>
+						<span class="pw-inline-check">
+							<span class="cbi-checkbox">
+								<input class="cbi-input-checkbox" type="checkbox" id="pw_autoscroll_chk" checked="checked" />
+								<label for="pw_autoscroll_chk"></label>
+							</span>
+							<label for="pw_autoscroll_chk"><%:Auto Scroll%></label>
 						</span>
-						<label for="pw_autoscroll_chk"><%:Auto Scroll%></label>
 					</span>
 				</div>
 			</div>
@@ -974,40 +1196,40 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 			</div>
 
 			<div id="pw_diag_panel" style="display:none;">
-				<div style="padding:12px 14px;border-radius:9px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.04));margin-bottom:12px;">
-					<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:10px;">
-						<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-							<span style="font-weight:700;font-size:13.5px;">🧭 <%:Domain & Link Diagnostics%></span>
-							<span id="pw_diag_mode_seg" class="pw-hot-seg">
-								<button type="button" class="pw-bare-btn is-on" id="pw_dmode_domain" onclick="pwSwitchDiagUnifiedMode('domain')"><%:Domain Shunt%></button>
-								<button type="button" class="pw-bare-btn" id="pw_dmode_matrix" onclick="pwSwitchDiagUnifiedMode('matrix')"><%:Multi-Target Route Matrix%></button>
-								<button type="button" class="pw-bare-btn" id="pw_dmode_trace" onclick="pwSwitchDiagUnifiedMode('trace')"><%:Entry Route Trace%></button>
-							</span>
-						</div>
-						<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">
-							<button class="btn cbi-button cbi-button-action" type="button" id="pw_selfcheck_btn" style="margin:0 !important;" onclick="pwSwitchDiagUnifiedMode('health')">⚡ <%:Full-Link Self-Check%></button>
-							<button class="btn cbi-button cbi-button-neutral" type="button" id="pw_diag_special_btn" style="margin:0 !important;" onclick="pwOpenDiagSpecialMenu(this, event)">🔬 <%:Specialized Probes%> ▾</button>
-							<button class="btn cbi-button cbi-button-neutral" type="button" id="pw_diag_maint_btn" style="margin:0 !important;" onclick="pwOpenDiagMaintMenu(this, event)">🛠 <%:Maintenance & Export%> ▾</button>
+				<div class="pw-diag-hero">
+					<div class="pw-diag-head">
+						<span style="font-weight:700;font-size:13.5px;white-space:nowrap;">🧭 <%:Domain & Link Diagnostics%></span>
+						<div class="pw-diag-head-right">
+							<button class="btn cbi-button cbi-button-action pw-diag-tbtn" type="button" id="pw_selfcheck_btn" onclick="pwSwitchDiagUnifiedMode('health')">⚡ <%:Full-Link Self-Check%></button>
+							<button class="btn cbi-button cbi-button-neutral pw-diag-tbtn" type="button" id="pw_diag_special_btn" onclick="pwOpenDiagSpecialMenu(this, event)">🔬 <%:Specialized Probes%> ▾</button>
+							<button class="btn cbi-button cbi-button-neutral pw-diag-tbtn" type="button" id="pw_diag_maint_btn" onclick="pwOpenDiagMaintMenu(this, event)">🛠 <%:Maintenance & Export%> ▾</button>
 						</div>
 					</div>
-					<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;">
-						<input id="pw_diag_inp" class="cbi-input-text" style="flex:1 1 280px;max-width:560px;margin:0 !important;" type="text" placeholder="<%:Enter domain or IP to diagnose / trace (leave blank in Entry Trace mode to trace active first-hop entry)%>" onkeydown="if(event.key==='Enter'){event.preventDefault();pwRunUnifiedPrimaryAction();}" />
-						<input class="btn cbi-button cbi-button-apply" type="button" id="pw_diag_btn" style="margin:0 !important;" onclick="pwRunUnifiedPrimaryAction()" value="<%:Diagnose Now%>" />
+					<div class="pw-diag-mode-row">
+						<span id="pw_diag_mode_seg" class="pw-hot-seg">
+							<button type="button" class="pw-bare-btn is-on" id="pw_dmode_domain" onclick="pwSwitchDiagUnifiedMode('domain')"><%:Domain Shunt%></button>
+							<button type="button" class="pw-bare-btn" id="pw_dmode_matrix" onclick="pwSwitchDiagUnifiedMode('matrix')"><%:Multi-Target Route Matrix%></button>
+							<button type="button" class="pw-bare-btn" id="pw_dmode_trace" onclick="pwSwitchDiagUnifiedMode('trace')"><%:Entry Route Trace%></button>
+						</span>
 					</div>
-					<div id="pw_diag_quick_domain" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;">
+					<div class="pw-diag-bar">
+						<input id="pw_diag_inp" class="cbi-input-text" type="text" placeholder="<%:Enter domain or IP to diagnose / trace (leave blank in Entry Trace mode to trace active first-hop entry)%>" onkeydown="if(event.key==='Enter'){event.preventDefault();pwRunUnifiedPrimaryAction();}" />
+						<input class="btn cbi-button cbi-button-apply" type="button" id="pw_diag_btn" onclick="pwRunUnifiedPrimaryAction()" value="<%:Diagnose Now%>" />
+					</div>
+					<div id="pw_diag_quick_domain" class="pw-diag-quick-row">
 						<span style="opacity:0.72;"><%:Quick targets%>:</span>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickDiag('chatgpt.com');return false;">chatgpt.com</a>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickDiag('claude.ai');return false;">claude.ai</a>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickDiag('netflix.com');return false;">netflix.com</a>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickDiag('www.google.com');return false;">google.com</a>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickDiag('www.bilibili.com');return false;">bilibili.com</a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickDiag('chatgpt.com');return false;">chatgpt.com</a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickDiag('claude.ai');return false;">claude.ai</a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickDiag('netflix.com');return false;">netflix.com</a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickDiag('www.google.com');return false;">google.com</a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickDiag('www.bilibili.com');return false;">bilibili.com</a>
 					</div>
-					<div id="pw_diag_quick_trace" style="display:none;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;">
+					<div id="pw_diag_quick_trace" class="pw-diag-quick-row" style="display:none;">
 						<span style="opacity:0.72;"><%:Entry targets%>:</span>
-						<a href="#" class="pw-pill pw-pill-blue" onclick="pwQuickEntryTrace('entry');return false;">📡 <%:Active Node Entry%></a>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickEntryTrace('wan_ref');return false;">🏠 <%:AliDNS 223.5.5.5%></a>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickEntryTrace('119.29.29.29');return false;">🏠 <%:DNSPod 119.29.29.29%></a>
-						<a href="#" class="pw-pill pw-pill-slate" onclick="pwQuickEntryTrace('1.1.1.1');return false;">🌐 Cloudflare 1.1.1.1</a>
+						<a href="#" class="pw-pill pw-diag-qchip is-primary" onclick="pwQuickEntryTrace('entry');return false;">📡 <%:Active Node Entry%></a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickEntryTrace('wan_ref');return false;">🏠 <%:AliDNS 223.5.5.5%></a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickEntryTrace('119.29.29.29');return false;">🏠 <%:DNSPod 119.29.29.29%></a>
+						<a href="#" class="pw-pill pw-diag-qchip" onclick="pwQuickEntryTrace('1.1.1.1');return false;">🌐 Cloudflare 1.1.1.1</a>
 						<span style="opacity:0.64;font-size:11.5px;margin-left:2px;">· <%:Bypasses proxy tunnel to inspect physical broadband ISP hops%></span>
 					</div>
 				</div>
@@ -1018,7 +1240,7 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 					<div class="pw-log-toolbar-left">
 						<button type="button" class="btn cbi-button cbi-button-neutral" onclick="pwFetchRuntimeConfig(true)">↻ <%:Refresh%></button>
 						<button type="button" id="pw_rcfg_redact_btn" class="pw-bare-btn pw-pill pw-pill-green" style="cursor:pointer;padding:3px 10px;font-size:12px;" onclick="pwToggleRuntimeConfigRedact()">🔒 <%:AST Redacted (Safe to Share)%></button>
-						<input id="pw_rcfg_filter_inp" class="cbi-input-text" type="search" placeholder="<%:Search tag / domain / rule_set...%>" oninput="pwRenderRuntimeConfig()" autocomplete="off" style="min-width:190px;width:auto !important;margin:0 !important;" />
+						<input id="pw_rcfg_filter_inp" class="cbi-input-text" type="search" placeholder="<%:Search tag / domain / rule_set...%>" oninput="pwRenderRuntimeConfig()" autocomplete="off" />
 						<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:12px;" onclick="pwCopyRuntimeConfig()">📋 <%:Copy%></button>
 					</div>
 					<div class="pw-log-toolbar-right">
@@ -2306,8 +2528,8 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 					? "🧹 <%:DNS, FakeIP & dynamic routing caches flushed instantly.%>"
 					: "🧹 <%:DNS & FakeIP cache clear queued; reloading service...%>";
 				if (window.pwToast) window.pwToast(msg, "ok");
-				if (pwCurLogType === "diag" && (document.getElementById("pw_diag_inp")?.value || "").trim()) {
-					setTimeout(function() { pwRunDiag(true); }, res.mode === "hot" ? 200 : 2000);
+				if (pwCurLogType === "diag" && pwDiagUnifiedMode === "domain" && (document.getElementById("pw_diag_inp")?.value || "").trim()) {
+					setTimeout(function() { if (pwCurLogType === "diag" && pwDiagUnifiedMode === "domain") pwRunDiag(true); }, res.mode === "hot" ? 200 : 2000);
 				} else if (pwCurLogType === "conns") {
 					setTimeout(pwFetchConnections, 250);
 				}
@@ -3637,6 +3859,7 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 	};
 
 	window.pwRunUnifiedHealthCheck = function() {
+		var mySeq = ++pwDiagReqSeq;
 		var btn = document.getElementById("pw_selfcheck_btn");
 		var box = document.getElementById("pw_diag_result");
 		if (!box) return;
@@ -3650,18 +3873,20 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 			if (pending <= 0 && btn) btn.disabled = false;
 		};
 		XHR.get('<%=api.url("fault_selfcheck")%>', null, function(x, res) {
+			if (mySeq !== pwDiagReqSeq) { doneOne(); return; }
 			var fBox = document.getElementById("pw_uhc_fault_sec");
 			if (fBox) fBox.innerHTML = pwRenderFaultChecksHtml((x && x.status === 200) ? res : null);
 			doneOne();
 		});
 		if (typeof window.pwRunMatrixSelfCheck === "function") {
-			window.pwRunMatrixSelfCheck("pw_uhc_matrix_sec", doneOne);
+			window.pwRunMatrixSelfCheck("pw_uhc_matrix_sec", doneOne, mySeq);
 		} else {
 			doneOne();
 		}
 	};
 
 	var pwDiagUnifiedMode = "domain";
+	var pwDiagReqSeq = 0;
 
 	window.pwSyncDiagModeUI = function(mode) {
 		pwDiagUnifiedMode = mode || "domain";
@@ -3702,6 +3927,7 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 	};
 
 	window.pwSwitchDiagUnifiedMode = function(mode) {
+		pwDiagReqSeq++;
 		if (mode === "health") {
 			window.pwSyncDiagModeUI("matrix");
 			window.pwRunUnifiedHealthCheck();
@@ -3738,12 +3964,12 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 	window.pwOpenDiagSpecialMenu = function(btn, ev) {
 		if (!btn || typeof window.pwOpenFloatingMenu !== "function") return;
 		window.pwOpenFloatingMenu(btn, "pw_diag_special_menu", [
-			{ icon: "🛡", label: "<%:DNS / IPv6 / WebRTC Leak Test%>", onClick: function() { pwRunLeakShieldTest(); } },
-			{ icon: "🌐", label: "<%:ISP WAN & MTU Check%>", onClick: function() { pwRunUnderlayWanCheck(btn); } },
-			{ icon: "🎮", label: "<%:FullCone / NAT Type Check%>", onClick: function() { pwRunNatSelfCheck(); } },
-			{ icon: "🔍", label: "<%:Google Region / CN-Redirect Check%>", onClick: function() { pwRunGoogleAreaCheck(btn); } },
+			{ icon: "🛡", label: "<%:DNS / IPv6 / WebRTC Leak Test%>", onClick: function() { pwDiagReqSeq++; pwRunLeakShieldTest(); } },
+			{ icon: "🌐", label: "<%:ISP WAN & MTU Check%>", onClick: function() { pwDiagReqSeq++; pwRunUnderlayWanCheck(btn); } },
+			{ icon: "🎮", label: "<%:FullCone / NAT Type Check%>", onClick: function() { pwDiagReqSeq++; pwRunNatSelfCheck(); } },
+			{ icon: "🔍", label: "<%:Google Region / CN-Redirect Check%>", onClick: function() { pwDiagReqSeq++; pwRunGoogleAreaCheck(btn); } },
 			{ divider: true },
-			{ icon: "📡", label: "<%:Packet Capture (SSHDump / PCAP)%>", onClick: function() { pwOpenPacketCapturePanel(); } }
+			{ icon: "📡", label: "<%:Packet Capture (SSHDump / PCAP)%>", onClick: function() { pwDiagReqSeq++; pwOpenPacketCapturePanel(); } }
 		], ev);
 	};
 
@@ -3813,16 +4039,19 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 		if (!inp || !box) return;
 		var q = inp.value.trim();
 		if (!q) { inp.focus(); return; }
+		var mySeq = ++pwDiagReqSeq;
 		if (btn) { btn.disabled = true; btn.value = "<%:Check...%>"; }
 		box.style.display = "block";
 		box.innerHTML = '<div style="padding:12px;opacity:0.75;"><%:Triggering real browser probe, correlating /connections trace, and verifying DNS & outbound routing...%></div>';
 		pwTriggerBrowserProbe(q).then(function(clientProbed) {
+		if (mySeq !== pwDiagReqSeq) return;
 		XHR.get('<%=api.url("diag_domain")%>', { target: q, client_probed: clientProbed ? "1" : "0" }, function(x, res) {
+			if (mySeq !== pwDiagReqSeq) return;
 			if (allowReloadRetry && x && x.status === 200 && res && res.ok && res.running === false && res.verdict !== "block") {
-				setTimeout(function() { pwRunDiag(false); }, 1250);
+				setTimeout(function() { if (mySeq === pwDiagReqSeq) pwRunDiag(false); }, 1250);
 				return;
 			}
-			if (btn) { btn.disabled = false; btn.value = "<%:Diagnose Now%>"; }
+			if (btn) { btn.disabled = false; window.pwSyncDiagModeUI(pwDiagUnifiedMode); }
 			if (!x || x.status !== 200 || !res || !res.ok) {
 				box.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">' + pwEsc((res && res.message) || "<%:Error%>") + '</div></div>';
 				return;
@@ -4378,7 +4607,7 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 			var durStr = durMs >= 1000 ? ((durMs / 1000).toFixed(2) + " s") : (durMs + " ms");
 			var st = String(it.status || "ok");
 			var stCls = "pw-pill-green";
-			var stLbl = "<%:Updated%>";
+			var stLbl = "<%:Success%>";
 			if (st === "unchanged") { stCls = "pw-pill-slate"; stLbl = "304 / <%:Unchanged%>"; }
 			else if (st === "warn") { stCls = "pw-pill-amber"; stLbl = "<%:Partial%>"; }
 			else if (st === "error") { stCls = "pw-pill-red"; stLbl = "<%:Failed%>"; }
@@ -4900,13 +5129,15 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 				box.innerHTML = html;
 			});
 		};
-		window.pwRunMatrixSelfCheck = function(targetSubBoxId, onDoneCb) {
+		window.pwRunMatrixSelfCheck = function(targetSubBoxId, onDoneCb, parentSeq) {
+			var mySeq = (typeof parentSeq === "number") ? parentSeq : (++pwDiagReqSeq);
 			var box = document.getElementById(targetSubBoxId || "pw_diag_result");
 			if (!box) { if (typeof onDoneCb === "function") onDoneCb(); return; }
 			box.style.display = "block";
 			box.innerHTML = '<div style="padding:14px;border-radius:8px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.04);font-size:13px;">🧭 <%:Probing 7 representative domestic, global & AI endpoints through live proxy and verifying actual vs predicted shunt routes...%></div>';
 			XHR.get('<%=api.url("route_matrix_check")%>', null, function(x, res) {
 				if (typeof onDoneCb === "function") onDoneCb();
+				if (mySeq !== pwDiagReqSeq) return;
 				if (!x || x.status !== 200 || !res || !res.ok) {
 					var em = (res && res.message) || "<%:Shunt Matrix Check failed%>";
 					box.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">⚠ ' + pwEsc(em) + '</div></div>';
@@ -4961,7 +5192,7 @@ local dns_on = (api.uci_get_c("@global[0]", "log_chinadns_ng") == "1")
 					} else if (r.fix_action === "pin_proxy") {
 						fixBtn = ' <button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:1px 8px;font-size:11px;" data-kind="domain" data-val="' + pwEsc(rootDom) + '" data-pol="proxy" data-mode="suffix" onclick="pwExecQuickPinEl(this, false);setTimeout(window.pwRunMatrixSelfCheck,1100);">→ <%:Pin Proxy%></button>';
 					} else if (r.fix_action === "open_shunt") {
-						fixBtn = ' <a class="btn cbi-button cbi-button-action" href="<%=api.url("simple_shunt")%>" style="margin:0 !important;padding:1px 8px;font-size:11px;text-decoration:none;">⚡ <%:Open Simple Shunt%></a>';
+						fixBtn = ' <a class="btn cbi-button cbi-button-action" href="<%=api.url("simple_shunt")%>?tab=rules" style="margin:0 !important;padding:1px 8px;font-size:11px;text-decoration:none;">⚡ <%:Open Simple Shunt%></a>';
 					}
 
 					html += '<tr class="tr cbi-section-table-row cbi-rowstyle-' + (idx % 2 + 1) + '">'

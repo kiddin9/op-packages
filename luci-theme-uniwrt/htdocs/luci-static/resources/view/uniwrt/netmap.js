@@ -87,7 +87,7 @@ function icon(name, cls) {
 
 /* ------------------------------------------------------ device detection
  * Best guess, cheapest signal first, always explainable and overridable.
- * Order: user choice > ufp (if installed) > hostname > maker prefix >
+ * Order: user choice > ufp (if installed) > hostname > maker >
  * private (randomised) Wi-Fi MAC > connection type. */
 var NAME_RULES = [
 	[ 'console',   /playstation|\bps[345]\b|ps[345][-_ ]|xbox|nintendo|\bswitch[-_ ]?(oled|lite)?$|steam[-_ ]?deck/i ],
@@ -106,7 +106,7 @@ var NAME_RULES = [
 	[ 'network',   /access[-_ ]?point|\bap\b|router|\buap\b|openwrt|mesh|deco|eero|repeater|extender/i ],
 	[ 'desktop',   /^desktop-|^pc-|-pc$|imac|mac[-_ ]?mini|mac[-_ ]?studio|workstation|^win-/i ]
 ];
-/* A few high-confidence maker prefixes; a full OUI database would not fit. */
+/* A few high-confidence maker prefixes, for every edition. Full has the whole list (makers-uniwrt.js). */
 var OUI = {
 	iot:     [ '240AC4','246F28','30AEA4','3C71BF','7C9EBD','84F3EB','8CAAB5','A4CF12','BCDDC2','C82B96','CC50E3','DC4F22','ECFABC','483FDA','E8DB84','349454','441793','58BF25','083AF2','10521C','40225D','94B97E','A842E3','C44F33','E05A1B','001788','ECB5FA' ],
 	server:  [ 'B827EB','DCA632','E45F01','D83ADD','2CCF67','001132' ],
@@ -118,6 +118,21 @@ var OUI = {
 };
 var OUI_MAP = {};
 Object.keys(OUI).forEach(function(t) { OUI[t].forEach(function(p) { OUI_MAP[p] = t; }); });
+
+/* makers that make (nearly) one kind of thing; the names are those of scripts/make-makers.py */
+var MAKER_TYPES = [
+	[ 'camera',    /^(Hikvision|Dahua|EZVIZ|Reolink|Uniview|Axis|Arlo|Ring|Wyze)$/ ],
+	[ 'iot',       /^(Espressif|Tuya|Shelly|Philips Hue \(Signify\))$/ ],
+	[ 'speaker',   /^(Sonos|Bose)$/ ],
+	[ 'tv',        /^(Roku|VIZIO|Hisense)$/ ],
+	[ 'console',   /^(Sony PlayStation|Nintendo)$/ ],
+	[ 'server',    /^(Raspberry Pi|Synology|QNAP)$/ ],
+	[ 'printer',   /^(Epson|Brother|Canon|Kyocera|Lexmark)$/ ],
+	[ 'appliance', /^(iRobot|Roborock|Dreame|Ecovacs)$/ ],
+	[ 'watch',     /^(Garmin|Fitbit)$/ ],
+	[ 'network',   /^(MikroTik|eero|Ruckus Wireless|Cisco Meraki)$/ ],
+	[ 'phone',     /^(OPPO|OnePlus|vivo|realme|Honor|Motorola|Nokia \(HMD\)|Nothing)$/ ]
+];
 
 function isPrivateMac(mac) { return (parseInt(mac.substr(0, 2), 16) & 2) === 2; }
 
@@ -133,6 +148,8 @@ function classify(c, ufp) {
 			if (NAME_RULES[j][1].test(n)) return [ NAME_RULES[j][0], _('device name “%s”').format(n) ];
 	var oui = OUI_MAP[c.mac.replace(/:/g, '').substr(0, 6).toUpperCase()];
 	if (oui) return [ oui, _('hardware maker') ];
+	for (var k = 0; c.maker && k < MAKER_TYPES.length; k++)
+		if (MAKER_TYPES[k][1].test(c.maker) && (c.wifi || MAKER_TYPES[k][0] !== 'phone')) return [ MAKER_TYPES[k][0], _('hardware maker') ];
 	if (c.wifi && isPrivateMac(c.mac)) return [ 'phone', _('private Wi-Fi address (typical of phones)') ];
 	return c.wifi ? [ 'laptop', _('Wi-Fi device') ] : [ 'desktop', _('wired device') ];
 }
@@ -447,10 +464,10 @@ return view.extend({
 				c.host = us.name || h.name; c.ips = h.ips || []; c.ip6s = h.ip6s || [];
 				if (us.ip && !c.ips.length && us.ip.indexOf(':') < 0) c.ips = [ us.ip ];
 				if (!c.ips.length) self.noIp++;
-				var guess = classify({ mac: c.mac, name: c.host, wifi: c.wifi }, ufp[c.mac] || ufp[c.mac.toLowerCase()]);
-				c.auto = guess[0]; c.reason = guess[1];
-				c.type = o.icon && ICONS[o.icon] ? o.icon : c.auto;
+				c.ufp = ufp[c.mac] || ufp[c.mac.toLowerCase()];
+				c.icon = o.icon && ICONS[o.icon] ? o.icon : '';
 				c.custom = !!o.icon;
+				self.identify(c);
 				c.label = o.name || c.host || c.ips[0] || c.mac;
 				c.customName = o.name || '';
 				c.sid = o.sid;
@@ -463,6 +480,24 @@ return view.extend({
 		var use = wanDev && wanDev.stats ? { down: wanDev.stats.rx_bytes || 0, up: wanDev.stats.tx_bytes || 0,
 			since: !ap && /^ppp/.test(String(wan.l3_device || '')) ? wan.uptime : null } : null;
 		return { use: use, wan: wan, wanRate: wanRate, groups: groups, total: total, nwifi: nwifi, ap: ap, gw: gw, uplinkPort: uplinkPort };
+	},
+
+	/* the kind of device, and who made it (Full edition) */
+	identify: function(c) {
+		c.maker = this.makers ? this.makers.name(c.mac) : '';
+		var guess = classify({ mac: c.mac, name: c.host, wifi: c.wifi, maker: c.maker }, c.ufp);
+		c.auto = guess[0]; c.reason = guess[1];
+		c.type = c.icon || c.auto;
+	},
+
+	/* looks up the makers of new devices and shows them on the map that is there */
+	learnMakers: function(macs) {
+		var self = this;
+		return !this.makers ? Promise.resolve() : this.makers.learn(macs).then(function(any) {
+			if (!any || !self.last) return;
+			self.last.groups.forEach(function(g) { g.clients.forEach(function(c) { self.identify(c); }); });
+			self.update(self.last);
+		});
 	},
 
 	/* --------------------------------------------------------------- render */
@@ -514,9 +549,10 @@ return view.extend({
 				self.lastData = d; self.update(m);
 				m.groups.forEach(function(g) { g.clients.forEach(function(c) { macs.push(c.mac); }); });
 				slow.seen(d.devs, macs);
+				self.learnMakers(macs);
 			});
 		};
-		refresh();
+		(document.documentElement.getAttribute('data-uniwrt-makers') === '1' ? L.require('makers-uniwrt').then(function(m) { self.makers = m; }).catch(function() {}) : Promise.resolve()).then(refresh);
 		poll.add(refresh, this.interval);
 		this.replayBump();
 
@@ -541,7 +577,7 @@ return view.extend({
 		if (sum) sum.textContent = N_(m.total, '%d device', '%d devices').format(m.total) + ' · ' + _('%d Wi-Fi · %d wired').format(m.nwifi, m.total - m.nwifi)
 			+ (m.wanRate != null ? '  ·  ' + (m.ap ? _('Uplink %s') : _('Internet %s')).format(fmtRate(m.wanRate)) : '');
 
-		var sig = m.groups.map(function(g) { return g.id + ':' + (g.note ? 'n' : '') + (g.ports || []).map(function(p) { return p.name + (p.uplink ? '^' : ''); }).join('') + ':' + g.clients.map(function(c) { return c.mac + c.type + c.label + (c.port || ''); }).join(','); }).join('|')
+		var sig = m.groups.map(function(g) { return g.id + ':' + (g.note ? 'n' : '') + (g.ports || []).map(function(p) { return p.name + (p.uplink ? '^' : ''); }).join('') + ':' + g.clients.map(function(c) { return c.mac + c.type + c.label + (c.maker || '') + (c.port || ''); }).join(','); }).join('|')
 			+ (m.wan ? 'w' : '') + (m.ap ? 'a' + m.gw : '');
 		if (sig !== this.sig) { this.sig = sig; this.build(m); }
 		else this.refreshValues(m);
@@ -701,9 +737,11 @@ return view.extend({
 		   LAN port; a device known only by its MAC says why there is no IP */
 		var sub = c.ips[0] ? (c.ips[0] !== c.label ? c.ips[0] : c.mac)
 		        : c.label !== c.mac ? c.mac : (this.ap ? _('IP from main router') : _('No IP address'));
+		/* a device without a name: who made it says more than its address, which is one tap away */
+		if (c.maker && !c.customName && !c.host) sub = c.maker;
 		if (c.port) sub += ' · ' + c.port;
 		var b = E('button', { 'type': 'button', 'class': 'u-nm-client', 'data-mac': c.mac,
-			'title': c.label + ' — ' + (TYPE_NAME[c.type] || '') }, [
+			'title': c.label + ' — ' + (TYPE_NAME[c.type] || '') + (c.maker ? ' · ' + c.maker : '') }, [
 			icon(c.type),
 			E('span', { 'class': 'u-nm-client-text' }, [
 				E('span', { 'class': 'u-nm-client-name' }, [
@@ -823,6 +861,7 @@ return view.extend({
 					row(_('IPv4'), c.ips.join(', ') || (this.ap ? _('Assigned by your main router (not visible to this access point)') : '')),
 					row(_('IPv6'), c.ip6s.slice(0, 2).join(', ')),
 					row(_('MAC'), c.mac + (isPrivateMac(c.mac) ? ' · ' + _('private address') : '')),
+					row(_('Maker'), c.maker),
 					c.wifi ? row(_('Signal'), c.signal + ' dBm') : '',
 					c.wifi && c.txr ? row(_('Link rate'), fmtRate(c.txr * 1000) + ' ↓ / ' + fmtRate(c.rxr * 1000) + ' ↑') : '',
 					c.wifi ? row(_('Connected for'), fmtDur(c.conn)) : '',

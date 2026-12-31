@@ -18,14 +18,13 @@ local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
-local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, read_tail_text, detect_runtime_fault, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, BUILTIN_GEOSITE_HINTS, domain_matches_suffix, domain_in_list_file, match_custom_rule_lists, match_simple_rule_for_target = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.read_tail_text, _C.detect_runtime_fault, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.BUILTIN_GEOSITE_HINTS, _C.domain_matches_suffix, _C.domain_in_list_file, _C.match_custom_rule_lists, _C.match_simple_rule_for_target
+local http_write_json, get_node_short_remark, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, domain_in_list_file, match_custom_rule_lists, match_simple_rule_for_target = _C.http_write_json, _C.get_node_short_remark, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.domain_in_list_file, _C.match_custom_rule_lists, _C.match_simple_rule_for_target
 
 local M = {}
 
 local function copy_simple_shunt_rule()
 	local src_id = api.trim(http.formvalue("id") or "")
 	local from = http.formvalue("from") or ""
-	local src = http.formvalue("src") or ""
 	local from_q = "from=simple_shunt"
 	if from == "global" then
 		from_q = "from=global"
@@ -84,7 +83,16 @@ local function copy_simple_shunt_rule()
 		end)
 	end
 
-	uci_save(true, true)
+	uci_save(true, false)
+	if http.formvalue("ajax") == "1" then
+		http_write_json({
+			ok = true,
+			id = uid,
+			remarks = new_rmk,
+			redirect = api.url("simple_shunt_rules", uid) .. "?" .. from_q,
+		})
+		return
+	end
 	http.redirect(api.url("simple_shunt_rules", uid) .. "?" .. from_q)
 end
 
@@ -92,7 +100,6 @@ local function init_simple_shunt_presets()
 	local simple_util = require "luci.kwall.util_simple_shunt"
 	local mode = http.formvalue("mode") or ""
 	local from = http.formvalue("from") or ""
-	local src = http.formvalue("src") or ""
 
 	if mode == "add_gaming_split" then
 		simple_util.ensure_singleton_shunt()
@@ -267,6 +274,14 @@ local function init_simple_shunt_presets()
 	end
 	uci_save(true, true)
 
+	if http.formvalue("ajax") == "1" then
+		http_write_json({
+			ok = true,
+			redirect = (from == "global") and api.url("settings") or (api.url("simple_shunt") .. "?tab=rules"),
+		})
+		return
+	end
+
 	if from == "global" then
 		http.redirect(api.url("settings"))
 	else
@@ -308,15 +323,13 @@ end
 local function ensure_vps_firewall_bypass(nid)
 	if not nid or nid == "" or nid:find("^_") then return end
 	if api.get_cache_var("NFT_READY") ~= "1" then return end
-	local nhost = uci_get(nid, "address") or ""
-	local ndhost = uci_get(nid, "download_address") or ""
-	if nhost ~= "" or ndhost ~= "" then
-		local cmd = string.format(
-			"(/usr/share/kwall/nftables.sh filter_vps_addr %s %s) </dev/null >/dev/null 2>&1 &",
-			nhost ~= "" and util.shellquote(nhost) or "",
-			ndhost ~= "" and util.shellquote(ndhost) or ""
-		)
-		luci.sys.call(cmd)
+	local fargs = {}
+	for _, k in ipairs({ "address", "download_address", "override_address" }) do
+		local v = api.trim(uci_get(nid, k) or "")
+		if v ~= "" then fargs[#fargs + 1] = util.shellquote(v) end
+	end
+	if #fargs > 0 then
+		luci.sys.call("(/usr/share/kwall/nftables.sh filter_vps_addr " .. table.concat(fargs, " ") .. ") </dev/null >/dev/null 2>&1 &")
 	end
 end
 
@@ -624,8 +637,12 @@ local function live_switch_outbound()
 	local shunt_id = simple_util.ensure_singleton_shunt()
 	local prev_val = ""
 	local selector_tag = nil
+	local had_mo = (api.read_mode_override and api.read_mode_override().active) and true or false
 
 	if scope == "global" then
+		if had_mo and api.set_mode_override then
+			pcall(api.set_mode_override, "restore")
+		end
 		if allowed_special[target] then
 			http_write_json({ ok = false, message = "Global node requires a concrete node or Simple Shunt" })
 			return
@@ -682,13 +699,18 @@ local function live_switch_outbound()
 		return
 	end
 
+	if had_mo then
+		selector_tag = nil
+	end
+
 	-- Smart Optimal integration when switching global or shunt_default
-	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_active = (not had_mo) and default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
 	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
 	if g_enabled and default_acl_on and fo_active and not target:find("^_") and uci_get(target, "protocol") ~= "_shunt" then
 		if (scope == "global" and fo_target == "global") or (scope == "shunt_default" and fo_target == "shunt") then
 			local rem_changes = persist_uci_without_procd_reload()
 			pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
+			local prev_fo_node = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or prev_val or ""))
 			api.set_cache_var("socks_failover", target)
 			api.set_cache_var("FAILOVER_MAIN_NODE", target)
 			if scope == "global" and api.get_cache_var("ACL_GLOBAL_node") ~= "socks_failover" then
@@ -696,8 +718,9 @@ local function live_switch_outbound()
 			end
 			ensure_vps_firewall_bypass(target)
 			local cmd = string.format(
-				"( NO_REC_PROCESS=1 /usr/share/kwall/app.sh socks_node_switch flag=socks_failover new_node=%s manual=1 ) </dev/null >/dev/null 2>&1 &",
-				util.shellquote(target)
+				"( NO_REC_PROCESS=1 /usr/share/kwall/app.sh socks_node_switch flag=socks_failover new_node=%s prev_node=%s manual=1 ) </dev/null >/dev/null 2>&1 &",
+				util.shellquote(target),
+				util.shellquote(prev_fo_node)
 			)
 			luci.sys.call(cmd)
 			local lbl, is_sh = format_active_status_label()
@@ -1238,7 +1261,11 @@ local function lan_device_save()
 		if a.source and alias_low[a.source:lower()] and a.enabled ~= "0" then
 			if a.policy == "game_mode" or a.game_mode == "1" then
 				prev_game_mode = true
-				if a.no_fakeip ~= "0" then prev_no_fakeip = true else prev_no_fakeip = false end
+				if a.no_fakeip_user == "1" then
+					prev_no_fakeip = true
+				elseif a.no_fakeip == "0" or a.no_fakeip_user == "0" then
+					prev_no_fakeip = false
+				end
 			elseif a.no_fakeip == "1" then
 				prev_no_fakeip = true
 			elseif a.no_fakeip == "0" then
@@ -1266,7 +1293,13 @@ local function lan_device_save()
 	local function apply_preserved_nofake(target_pol)
 		if target_pol == "bypass" then return end
 		if target_pol == "game_mode" then
-			uci_set(kid, "no_fakeip", (prev_no_fakeip == false) and "0" or "1")
+			if prev_no_fakeip == false then
+				uci_set(kid, "no_fakeip", "0")
+				uci_set(kid, "no_fakeip_user", "0")
+			elseif prev_no_fakeip == true then
+				uci_set(kid, "no_fakeip", "1")
+				uci_set(kid, "no_fakeip_user", "1")
+			end
 			return
 		end
 		if prev_no_fakeip ~= true then return end
@@ -1278,6 +1311,7 @@ local function lan_device_save()
 			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 		end
 		uci_set(kid, "no_fakeip", "1")
+		uci_set(kid, "no_fakeip_user", "1")
 	end
 
 	local function clear_existing_shunt_dev_entries()
@@ -1316,8 +1350,10 @@ local function lan_device_save()
 			if eff_pol ~= "bypass" then
 				if want_nf then
 					uci_set(kid, "no_fakeip", "1")
+					uci_set(kid, "no_fakeip_user", "1")
 				elseif is_gm then
 					uci_set(kid, "no_fakeip", "0")
+					uci_set(kid, "no_fakeip_user", "0")
 				end
 			end
 			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
@@ -1341,7 +1377,7 @@ local function lan_device_save()
 			uci_set(kid, "enabled", "1")
 			uci_set(kid, "source", norm_src)
 			uci_set(kid, "policy", "game_mode")
-			uci_set(kid, "no_fakeip", (prev_no_fakeip == false) and "0" or "1")
+			apply_preserved_nofake("game_mode")
 			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 		else
 			local fb_pol = (lan_mode == "whitelist") and "whitelist" or "none"
@@ -1350,7 +1386,10 @@ local function lan_device_save()
 				uci_set(kid, "enabled", "1")
 				uci_set(kid, "source", norm_src)
 				uci_set(kid, "policy", fb_pol)
-				if prev_no_fakeip == true then uci_set(kid, "no_fakeip", "1") end
+				if prev_no_fakeip == true then
+					uci_set(kid, "no_fakeip", "1")
+					uci_set(kid, "no_fakeip_user", "1")
+				end
 				if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 			end
 		end
@@ -1399,7 +1438,7 @@ local function lan_device_save()
 		uci_set(kid, "enabled", "1")
 		uci_set(kid, "source", norm_src)
 		uci_set(kid, "policy", "game_mode")
-		uci_set(kid, "no_fakeip", (prev_no_fakeip == false) and "0" or "1")
+		apply_preserved_nofake("game_mode")
 		if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 		summary = disp .. " → " .. i18n.translate("Game Console Acceleration (Full-Port 1:65535 + Real DNS)")
 	elseif policy == "kernel_port_exempt" then
@@ -1907,41 +1946,12 @@ local function shunt_rule_delete()
 end
 
 
-local function modify_rule_list_file(filepath, entry, should_add)
-	entry = api.trim(tostring(entry or "")):lower()
-	if entry == "" then return end
-	local entry_norm = entry:gsub("^domain:", ""):gsub("^full:", ""):gsub("^%*%.", "")
-	fs.mkdirr("/etc/kwall/rules")
-	local raw = fs.readfile(filepath) or ""
-	local lines = {}
-	local found = false
-	for line in raw:gsub("\r\n", "\n"):gmatch("[^\n]*") do
-		local clean = api.trim(line:gsub("#.*$", "")):lower()
-		local norm = clean:gsub("^domain:", ""):gsub("^full:", ""):gsub("^%*%.", "")
-		if clean ~= "" and (clean == entry or norm == entry_norm) then
-			found = true
-			if should_add then
-				lines[#lines + 1] = line
-			end
-		else
-			lines[#lines + 1] = line
-		end
-	end
-	while #lines > 0 and lines[#lines] == "" do
-		table.remove(lines)
-	end
-	if should_add and not found then
-		lines[#lines + 1] = entry
-	end
-	fs.writefile(filepath, (#lines > 0) and (table.concat(lines, "\n") .. "\n") or "")
-end
+local UNDO_PIN_META = api.CACHE_PATH .. "/undo_pin_meta.json"
 
-local UNDO_PIN_META = api.TMP_PATH .. "/undo_pin_meta.json"
-
-local UNDO_PIN_UCI_BAK = api.TMP_PATH .. "/undo_pin_uci.bak"
+local UNDO_PIN_UCI_BAK = api.CACHE_PATH .. "/undo_pin_uci.bak"
 
 local function save_quick_pin_undo_snapshot()
-	fs.mkdirr(api.TMP_PATH)
+	fs.mkdirr(api.CACHE_PATH)
 	local token = api.gen_random_char(12)
 	if fs.access("/etc/config/kwall") then
 		luci.sys.call("cp -f /etc/config/kwall " .. util.shellquote(UNDO_PIN_UCI_BAK) .. " 2>/dev/null")
@@ -2225,7 +2235,7 @@ local function apply_single_quick_pin_item(item, simple_util, reorder_queue)
 	end
 
 	simple_util.ensure_singleton_shunt()
-	if true then
+	do
 		local field = is_ip and "ip_cidrs" or "domains"
 		local target_rid, target_rmk
 		if policy:find("^rule:") then
@@ -2390,27 +2400,6 @@ local function apply_single_quick_pin_item(item, simple_util, reorder_queue)
 			summary = sum_txt,
 		}
 	end
-
-	local sfx = is_ip and "_ip" or "_host"
-	local f_direct = "/etc/kwall/rules/direct" .. sfx
-	local f_proxy = "/etc/kwall/rules/proxy" .. sfx
-	local f_block = "/etc/kwall/rules/block" .. sfx
-	modify_rule_list_file(f_direct, pin_entry, policy == "direct")
-	modify_rule_list_file(f_block, pin_entry, policy == "block")
-	modify_rule_list_file(f_proxy, pin_entry, policy ~= "direct" and policy ~= "block")
-	if policy == "direct" then
-		uci_set("@global[0]", "use_direct_list", "1")
-	elseif policy == "block" then
-		uci_set("@global[0]", "use_block_list", "1")
-	else
-		uci_set("@global[0]", "use_proxy_list", "1")
-	end
-	local pol_lbl = (policy == "direct") and i18n.translate("Direct List")
-		or ((policy == "block") and i18n.translate("Block List") or i18n.translate("Proxy List"))
-	return true, {
-		need_service_reload = true,
-		summary = pin_entry .. " → " .. pol_lbl,
-	}
 end
 
 local function finalize_quick_pin_commit(reorder_queue, any_kernel_acl, only_kernel_acl)
@@ -2636,7 +2625,7 @@ local function shunt_dryrun()
 				outbound = i18n.translate("Kernel Direct Bypass (FlowOffload / NAT1)"),
 			})
 			return
-		elseif lan_mode == "whitelist" and kpol ~= "whitelist" and kpol ~= "port_exempt" then
+		elseif lan_mode == "whitelist" and kpol ~= "whitelist" and kpol ~= "port_exempt" and kpol ~= "game_mode" and hit_krule.game_mode ~= "1" then
 			http_write_json({
 				ok = true,
 				target = clean_target,
@@ -3058,7 +3047,18 @@ local function topology_data()
 			local rec = rtt_map[v.id]
 			local srec = score_map[v.id]
 			local ms = (rec and rec.stage ~= "fail" and tonumber(rec.rtt)) or (srec and tonumber(srec.rtt)) or 0
-			local sc = (srec and srec.score and srec.score > 0) and srec.score or api.compute_fallback_smart_score(ms, (rec and rec.stage) or "http")
+			local s_loss = srec and tonumber(srec.loss_pct) or 0
+			local sc
+			if srec and (srec.degraded or s_loss >= 100 or (srec.score ~= nil and srec.score <= 0 and s_loss > 0)) then
+				sc = (s_loss >= 100 or not srec.score or srec.score <= 0) and 0 or srec.score
+			elseif srec and srec.score and srec.score > 0 and (not rec or rec.stage ~= "tcp") then
+				sc = srec.score
+			else
+				sc = api.compute_fallback_smart_score(ms, (rec and rec.stage) or "http")
+				if srec and srec.score and srec.score > 0 and s_loss > 0 and sc > srec.score then
+					sc = srec.score
+				end
+			end
 			local nobj = {
 				id = v.id,
 				remark = v.remarks or v.remark or v.id,

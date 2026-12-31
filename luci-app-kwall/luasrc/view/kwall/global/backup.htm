@@ -39,6 +39,32 @@ local api = map.api
 		border: 1px solid rgba(127, 127, 127, 0.22);
 		background: rgba(127, 127, 127, 0.04);
 		font-size: 12.5px;
+		min-width: 0;
+	}
+	.pw-snap-item > div:first-child {
+		min-width: 0;
+		flex: 1 1 auto;
+		overflow-wrap: anywhere;
+	}
+	#pw_maintain_backup_sec .cbi-value-field .cbi-button {
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 11px !important;
+		font-size: 12.5px !important;
+		line-height: 1 !important;
+		border-radius: 7px !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		white-space: nowrap;
+		box-sizing: border-box;
+	}
+	#pw_maintain_backup_sec .pw-snap-item .cbi-button {
+		height: 26px !important;
+		min-height: 26px !important;
+		padding: 0 9px !important;
+		font-size: 12px !important;
+		border-radius: 6px !important;
 	}
 </style>
 

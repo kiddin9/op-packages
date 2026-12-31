@@ -52,7 +52,6 @@ local req_tab = http.formvalue("tab") or ""
 			init_sft = "rules"
 		end
 	end
-	if true then
 -%>
 <style>
 	/* Hide inner duplicate section cbi-tabmenu since all shunt & device tabs are flattened into one bar */
@@ -189,6 +188,4 @@ local req_tab = http.formvalue("tab") or ""
 		};
 	})();
 </script>
-<%
-	end
-end -%>
+<% end -%>

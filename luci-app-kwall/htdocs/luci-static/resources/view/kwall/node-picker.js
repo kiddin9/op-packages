@@ -1208,11 +1208,6 @@
 		var styleMain = window.getComputedStyle(mainDiv);
 		var styleSelect = window.getComputedStyle(hiddenRef);
 		var styleOption = window.getComputedStyle(elOption);
-		var hasExplicitW = npIsExplicitSize(styleSelect.width);
-		var isPercentW = hasExplicitW && styleSelect.width.endsWith("%");
-		var hasExplicitMinW = npIsExplicitSize(styleSelect.minWidth);
-		var hasExplicitMaxW = npIsExplicitSize(styleSelect.maxWidth) && styleSelect.maxWidth !== "100%";
-		var resolvedMaxW = hasExplicitMaxW ? ("min(100%, " + styleSelect.maxWidth + ")") : "100%";
 
 		var styleNode = document.head.querySelector('style[data-mv-adaptive="' + CSS.escape(cbid) + '"]');
 		if (!styleNode) {

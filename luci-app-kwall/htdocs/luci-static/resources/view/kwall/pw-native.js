@@ -354,6 +354,10 @@
 		syncThemeMetrics();
 		var kind = (type === 'ok' || type === 'warn' || type === 'err') ? type : 'info';
 		var icon = kind === 'ok' ? '✓' : (kind === 'err' ? '✕' : (kind === 'warn' ? '⚠' : 'ℹ'));
+		var cleanMsg = String(msg);
+		if (kind === 'ok') cleanMsg = cleanMsg.replace(/^\s*[✓✔]\s*(?:·\s*)?/, '');
+		else if (kind === 'err') cleanMsg = cleanMsg.replace(/^\s*[✕✖]\s*(?:·\s*)?/, '');
+		else if (kind === 'warn') cleanMsg = cleanMsg.replace(/^\s*⚠\ufe0f?\s*(?:·\s*)?/, '');
 		var item = document.createElement('div');
 		item.className = 'pw-toast is-' + kind;
 		var icSpan = document.createElement('span');
@@ -361,7 +365,7 @@
 		icSpan.textContent = icon;
 		var txtSpan = document.createElement('span');
 		txtSpan.style.flex = '1';
-		buildSmartToastContent(txtSpan, msg, opts);
+		buildSmartToastContent(txtSpan, cleanMsg, opts);
 		item.appendChild(icSpan);
 		item.appendChild(txtSpan);
 		toastStack.appendChild(item);
@@ -392,34 +396,6 @@
 		});
 	};
 
-	window.pwConfirmInline = function (btn, confirmLabel, onConfirm) {
-		if (!btn || typeof onConfirm !== 'function') return;
-		if (btn.getAttribute('data-pw-confirming') === '1') {
-			clearTimeout(btn.__pwConfirmTimer);
-			btn.removeAttribute('data-pw-confirming');
-			btn.classList.remove('pw-inline-confirming');
-			if (btn.__pwOrigText != null) {
-				if (btn.tagName === 'INPUT') btn.value = btn.__pwOrigText;
-				else btn.textContent = btn.__pwOrigText;
-			}
-			onConfirm();
-			return;
-		}
-		btn.__pwOrigText = (btn.tagName === 'INPUT') ? btn.value : btn.textContent;
-		btn.setAttribute('data-pw-confirming', '1');
-		btn.classList.add('pw-inline-confirming');
-		var lbl = pwDecodePcdata(confirmLabel || '确认？');
-		if (btn.tagName === 'INPUT') btn.value = lbl;
-		else btn.textContent = lbl;
-		btn.__pwConfirmTimer = setTimeout(function () {
-			btn.removeAttribute('data-pw-confirming');
-			btn.classList.remove('pw-inline-confirming');
-			if (btn.__pwOrigText != null) {
-				if (btn.tagName === 'INPUT') btn.value = btn.__pwOrigText;
-				else btn.textContent = btn.__pwOrigText;
-			}
-		}, 3200);
-	};
 
 	window.pwConfirmModal = function (opts) {
 		opts = opts || {};
@@ -451,7 +427,18 @@
 		bOk.className = 'btn cbi-button ' + (opts.danger ? 'cbi-button-remove' : 'cbi-button-apply');
 		bOk.textContent = pwDecodePcdata(opts.confirmText || '确认');
 
-		var close = function () { mask.remove(); };
+		var onKey = function (ev) {
+			if (ev.key === 'Escape') {
+				ev.preventDefault();
+				ev.stopPropagation();
+				close();
+			}
+		};
+		var close = function () {
+			document.removeEventListener('keydown', onKey, true);
+			mask.remove();
+		};
+		document.addEventListener('keydown', onKey, true);
 		bCancel.onclick = close;
 		mask.onclick = function (ev) { if (ev.target === mask) close(); };
 		bOk.onclick = function () {
@@ -784,8 +771,8 @@
 
 	var KWALL_SETTINGS_CATALOG = [
 		{ cat: '概览与基础', title: '主开关与运行场景 (出国代理 / 回国模式)', desc: '总开关、运行模式预设与全局主节点切换', kw: 'main switch enabled outbound returnhome 主开关 出国 回国 运行场景 全局节点', path: '/settings', hl: 'enabled' },
-		{ cat: '概览与基础', title: '零重载实时切换台、定向清流与隐藏超时节点', desc: '毫秒级热切主节点、按调用链定向排空旧连接、隐藏超时节点、一键快切全局/分流/直连模式', kw: 'live switchboard hot switch drain old connections hide timeout degraded self heal sparkline route mode quick switch 实时切换 热切换 秒切 定向清流 重连旧连接 隐藏超时 零重载 亚健康', path: '/settings', hl: 'pw_ls_toggle_btn' },
-		{ cat: '节点与订阅', title: '单订阅协议过滤白名单与节点名称幂等前缀', desc: '按 VLESS / Hysteria2 / TUIC / AnyTLS 协议类型筛选订阅节点并自动冠以机场专属前缀', kw: 'subscription protocol filter whitelist blacklist remark prefix 订阅 协议过滤 白名单 黑名单 节点前缀 幂等前缀', path: '/node_list?tab=subscribe', hl: '' },
+		{ cat: '概览与基础', title: '零重载实时切换台与隐藏超时节点', desc: '毫秒级热切主节点、按调用链自动定向排空旧连接、隐藏超时节点、一键快切全局/分流/直连模式', kw: 'live switchboard hot switch drain old connections hide timeout degraded self heal sparkline route mode quick switch 实时切换 热切换 秒切 定向清流 隐藏超时 零重载 亚健康', path: '/settings', hl: 'pw_ls_toggle_btn' },
+		{ cat: '节点与订阅', title: '单订阅协议过滤白名单与节点名称幂等前缀', desc: '按 VLESS / Hysteria2 / TUIC / AnyTLS 协议类型筛选订阅节点并自动冠以机场专属前缀', kw: 'subscription protocol filter whitelist blacklist remark prefix 订阅 协议过滤 白名单 黑名单 节点前缀 幂等前缀', path: '/node_list?tab=overview', tab: 'overview', hl: 'pw_nm_overview_panel' },
 		{ cat: '连接与诊断', title: '定时更新结构化执行台账与事件日志簿 (Logbook)', desc: '查看订阅与分流规则集定时更新起止耗时、304 状态、节点变更数及系统自愈台账', kw: 'cron ledger scheduled task execution history logbook 定时任务 执行台账 历史 耗时 304 订阅日志 规则更新台账', path: '/log?type=logbook', hl: '' },
 		{ cat: '概览与基础', title: '基础 DNS / 一键智能测速调优', desc: '直连 DNS、远程 DoH/DoH3 与自动测速择优（默认常驻展开）', kw: 'base dns auto tune doh doh3 基础dns 智能测速 自动调优 223.5.5.5 8.8.8.8 1.1.1.1', path: '/settings', hl: 'v2ray_dns_mode' },
 		{ cat: '高级 DNS', title: 'FakeDNS 总开关与真实 IP 场景豁免', desc: '统一总开关：为所有代理域名与分流代理通道返回虚拟 FakeIP，并为游戏/银行/STUN 自动保留真实 IP', kw: 'fakedns fakeip bypass presets remote_fakedns 虚拟ip 秒开 游戏 网银 stun', path: '/other?tab=adv', tab: 'adv', hl: 'remote_fakedns' },
@@ -810,6 +797,7 @@
 		{ cat: '透明转发', title: 'TCP/UDP 转发端口、不转发豁免与 DSCP/FWMark 标记', desc: '统一管理透明代理拦截端口、PT 下载豁免端口及 DSCP/fwmark 免代理标记', kw: 'redir ports no redir ports bypass dscp fwmark mwan3 转发端口 不转发端口 端口豁免 标记', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'tcp_redir_ports' },
 		{ cat: '核心与抗封锁', title: '本地 Socks5 / HTTP 混合代理监听', desc: '开启局域网显式代理端口 (Socks5 / HTTP Mixed Port)', kw: 'socks5 http mixed port 本地代理 混合端口 显式代理', path: '/other?tab=Socks', tab: 'Socks', hl: 'socks_enabled' },
 		{ cat: '核心与抗封锁', title: '抗 SNI 分片与伪装 (TLS Fragment / SNI Spoof)', desc: '切分 TLS ClientHello 握手报文对抗极端环境下的 SNI 嗅探阻断', kw: 'tls record tcp fragment sni spoof 抗封锁 分片 伪装 阻断', path: '/other?tab=core', tab: 'core', hl: '_tls_fragment_mode' },
+		{ cat: '核心与抗封锁', title: '全局 Cloudflare WARP 洁净出口 (防 Google 送中 / 验证码)', desc: '为代理出站套一层免配置 Cloudflare WARP 洁净落地出口，治愈 Google 送中、频繁验证码与机房 IP 封禁', kw: 'warp clean exit cloudflare 送中 验证码 洁净出口 洗白 落地', path: '/other?tab=core', tab: 'core', hl: '_warp_clean_exit' },
 		{ cat: '系统维护', title: '配置备份、快照回滚、WebDAV 云同步与开机延迟启动', desc: '本地备份恢复、WebDAV 云盘一键同步回滚、进程守护与开机延迟', kw: 'backup restore snapshot webdav cloud nas jianguoyun alist nextcloud reset start delay 备份 恢复 快照 云备份 云盘 坚果云 群晖 重置 开机延迟', path: '/other?tab=maintain', tab: 'maintain', hl: '_webdav_cloud_div' },
 		{ cat: '系统维护', title: '核心组件版本与 OpenWrt 软件包在线更新', desc: '查看 KWall / Sing-Box / ChinaDNS-NG 版本并通过 opkg / apk 检查与更新软件包', kw: 'app update pkg opkg apk sing-box chinadns-ng version 组件状态 核心版本 软件包更新 升级', path: '/other?tab=maintain', tab: 'maintain', hl: 'app_version' },
 		{ cat: '连接与诊断', title: '实时连接监控、直连域名嗅探与一键分流固定', desc: '查看当前局域网所有活跃连接、展开完整路由链路、过滤正则并一键改分流', kw: 'live connections sniff direct pin rule regex 实时连接 活跃连接 嗅探 一键分流 正则', path: '/log?type=conns', tab: 'conns', hl: 'pw_conn_filter_inp' },
@@ -1104,7 +1092,12 @@
 
 		var footHint = document.createElement('div');
 		footHint.style.cssText = 'margin-top:8px;font-size:11.5px;opacity:0.68;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;';
-		footHint.innerHTML = '<span>↑↓ ' + gsT('nav_hint', '选择 · Enter 执行命令或直达设置 · 输入 ">" 仅看快捷命令') + '</span><span>Ctrl+K / /</span>';
+		var fhLeft = document.createElement('span');
+		fhLeft.textContent = '↑↓ ' + gsT('nav_hint', '选择 · Enter 执行命令或直达设置 · 输入 ">" 仅看快捷命令');
+		var fhRight = document.createElement('span');
+		fhRight.textContent = 'Ctrl+K / /';
+		footHint.appendChild(fhLeft);
+		footHint.appendChild(fhRight);
 
 		headRow.appendChild(h3);
 		headRow.appendChild(headRight);
@@ -1460,7 +1453,12 @@
 		btn.id = 'pw_gsearch_open_btn';
 		btn.className = 'pw-bare-btn pw-gsearch-trigger';
 		btn.title = gsT('btn_tip', '快速搜索并跳转至任意 KWall 设置项 (Ctrl+K 或按 /)');
-		btn.innerHTML = '<span>⚡ ' + gsT('btn', '命令 / 搜设置') + '</span><kbd>Ctrl+K</kbd>';
+		var btnLbl = document.createElement('span');
+		btnLbl.textContent = '⚡ ' + gsT('btn', '命令 / 搜设置');
+		var btnKbd = document.createElement('kbd');
+		btnKbd.textContent = 'Ctrl+K';
+		btn.appendChild(btnLbl);
+		btn.appendChild(btnKbd);
 		btn.onclick = function (ev) {
 			ev.preventDefault();
 			window.pwOpenSettingsSearch();
@@ -1615,7 +1613,7 @@
 			if (document.querySelector('.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open')) {
 				return;
 			}
-			var localInputs = document.querySelectorAll('.cbi-tabcontainer:not([style*="none"]) .pw-filter input[type="search"], #pw_conn_filter_inp, #pw_log_filter_inp, #kw_dev_search, #pw_cl_search_inp, #pw_srs_q');
+			var localInputs = document.querySelectorAll('.cbi-tabcontainer:not([style*="none"]) .pw-filter input[type="search"], #pw_conn_filter_inp, #pw_log_filter_inp, #kw_dev_search, #pw_sri_lookup_inp, #pw_sri_filter_inp, #pw_cl_search_inp');
 			for (var li = 0; li < localInputs.length; li++) {
 				if (localInputs[li] && localInputs[li].offsetParent !== null) {
 					ev.preventDefault();

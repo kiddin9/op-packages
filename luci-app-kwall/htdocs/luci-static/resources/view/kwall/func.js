@@ -41,6 +41,19 @@ function waitForElement(selector, callback) {
 	observer.observe(document.body, { childList: true, subtree: true });
 }
 
+function pwPreview(params) {
+	const url = new URL(window.location.href);
+	["node", "type", "protocol", "shunt_group"].forEach(function(key) {
+		url.searchParams.delete("pw_" + key);
+	});
+	Object.keys(params || {}).forEach(function(key) {
+		if (params[key] !== undefined && params[key] !== null) {
+			url.searchParams.set("pw_" + key, params[key]);
+		}
+	});
+	window.location.replace(url.toString());
+}
+
 function getOption(config, section, opt) {
 	let obj = null;
 	const id = `cbid.${config}.${section}.${opt}`;

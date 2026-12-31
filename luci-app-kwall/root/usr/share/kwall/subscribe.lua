@@ -3,8 +3,6 @@
 ------------------------------------------------
 -- @author William Chan <root@williamchan.me>
 ------------------------------------------------
-require 'luci.util'
-require 'luci.jsonc'
 require 'luci.sys'
 local api = require "luci.kwall.api"
 local c_config = api.c_config
@@ -19,10 +17,7 @@ local UrlEncode, UrlDecode = api.UrlEncode, api.UrlDecode
 local fs = api.fs
 local uci, uci_get, uci_set, uci_del, uci_foreach, uci_save = api.uci, api.uci_get_c, api.uci_set_c, api.uci_del_c, api.uci_foreach_c, api.uci_save_c
 
--- these global functions are accessed all the time by the event handler
--- so caching them is worth the effort
 local tinsert = table.insert
-local ssub, slen, schar, sbyte, sformat, sgsub = string.sub, string.len, string.char, string.byte, string.format, string.gsub
 
 -- [[ 逻辑锁 Start ]] --
 if not arg[1] then os.exit(0) end
@@ -605,15 +600,14 @@ do
 			}
 		else
 			--前置代理节点
-			local currentNode = uci_get(node_id) or nil
-			if currentNode and currentNode.preproxy_node then
-				local section = uci_get(currentNode.preproxy_node) or {}
-				if section[".type"] == "nodes" then
+			if node.preproxy_node then
+				local section = uci_get(node.preproxy_node)
+				if section and section[".type"] == "nodes" then
 					CONFIG[#CONFIG + 1] = {
 						log = true,
 						id = node_id,
 						remarks = "节点[" .. node_id .. "]前置代理节点",
-						currentNode = uci_get(currentNode.preproxy_node) or nil,
+						currentNode = section,
 						set = function(o, server)
 							uci_set(node_id, "preproxy_node", server)
 							o.newNodeId = server
@@ -625,15 +619,14 @@ do
 				end
 			end
 			--落地节点
-			local currentNode = uci_get(node_id) or nil
-			if currentNode and currentNode.to_node then
-				local section = uci_get(currentNode.to_node) or {}
-				if section[".type"] == "nodes" then
+			if node.to_node then
+				local section = uci_get(node.to_node)
+				if section and section[".type"] == "nodes" then
 					CONFIG[#CONFIG + 1] = {
 						log = true,
 						id = node_id,
 						remarks = "节点[" .. node_id .. "]落地节点",
-						currentNode = uci_get(currentNode.to_node) or nil,
+						currentNode = section,
 						set = function(o, server)
 							uci_set(node_id, "to_node", server)
 							o.newNodeId = server
@@ -757,11 +750,22 @@ end
 local function split_uri_userinfo_host_query(raw_part)
 	local s = tostring(raw_part or "")
 	local qpos = s:find("?", 1, true)
-	local main_part = (qpos and s:sub(1, qpos - 1) or s):gsub("/+$", "")
+	local before_q = qpos and s:sub(1, qpos - 1) or s
 	local query_part = qpos and s:sub(qpos + 1) or ""
-	-- Split at the LAST '@' in main_part so passwords containing '@' are preserved intact
-	local user_part, host_part = main_part:match("^(.*)@([^@]+)$")
-	return user_part, (host_part or main_part), query_part
+	-- Match first '@' (so unencoded '/' in Base64 keys is preserved), then advance across any extra unencoded '@' before the host's '/' path
+	local user_part, endpoint = before_q:match("^([^@]*)@(.*)$")
+	if user_part then
+		while true do
+			local more = endpoint:match("^([^/?#]*)@")
+			if not more then break end
+			user_part = user_part .. "@" .. more
+			endpoint = endpoint:sub(#more + 2)
+		end
+		local host_part = (endpoint:match("^([^/]*)") or endpoint)
+		return user_part, host_part, query_part
+	end
+	local host_only = (before_q:match("^([^/]*)") or before_q)
+	return nil, host_only, query_part
 end
 
 local function decode_xhttp_extra_json(raw_extra)
@@ -885,24 +889,22 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 		end
 		if not info then
-			-- vmess://base64(auto:uuid@host:port)?tfo=1&remark=xxx&&alterId=0&obfs=websocket&path=%2F&obfsParam=host (obfs ~= ws obfsParam={})
+			-- Payload: auto:uuid@host:port; vmess://<base64>?tfo=1&remark=xxx&alterId=0&obfs=websocket&path=%2F&obfsParam=host
 			if content:find("?", 1, true) then
 				info = {}
-				local Info = split(content:gsub("/%?", "?"), "%?")
-				local sp = split(base64Decode(Info[1]), "@")
-				local id_info = split(sp[1], ":")
+				local norm_c = content:gsub("/%?", "?")
+				local qpos = norm_c:find("?", 1, true)
+				local b64_part = norm_c:sub(1, qpos - 1)
+				local q_part = norm_c:sub(qpos + 1)
+				local dec_main = base64Decode(b64_part) or ""
+				local u_part, hp_part = dec_main:match("^(.*)@([^@]+)$")
+				local id_info = split(u_part or "", ":")
 				info.security = (#id_info > 1 and id_info[1] ~= "") and id_info[1] or "auto"
 				info.id = id_info[#id_info]
 
-				info.add, info.port = parse_host_port(sp[2], "443")
+				info.add, info.port = parse_host_port(hp_part or dec_main, "443")
 
-				local params = {}
-				for _, v in pairs(split(Info[2], '&')) do
-					local s = v:find("=", 1, true)
-					if s and s > 1 then
-						params[v:sub(1, s - 1)] = UrlDecode(v:sub(s + 1))
-					end
-				end
+				local params = parse_uri_query_params(q_part, false)
 				info.ps = params.remark or params.remarks
 				info.net = (params.obfs == "websocket") and "ws" or (params.obfs or "tcp")
 				info.path = params.path
@@ -1035,13 +1037,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		--ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTp0ZXN0@xxxxxx.com:443?type=ws&path=%2Ftestpath&host=xxxxxx.com&security=tls&fp=&alpn=h3%2Ch2%2Chttp%2F1.1&sni=xxxxxx.com#test-1%40ss
 		--ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTp4eHh4eHhAeHh4eC54eHh4eC5jb206NTYwMDE#Hong%20Kong-01
 
-		local idx_sp = content:find("#") or 0
-		local alias = ""
-		if idx_sp > 0 then
-			alias = content:sub(idx_sp + 1, -1)
-		end
+		local idx_sp = content:find("#", 1, true)
+		local alias = idx_sp and content:sub(idx_sp + 1) or ""
 		result.remarks = UrlDecode(alias)
-		local info = content:sub(1, idx_sp - 1):gsub("/%?", "?")
+		local info = (idx_sp and content:sub(1, idx_sp - 1) or content):gsub("/%?", "?")
 		local params = {}
 		local raw_sip003_plugin, raw_sip003_opts = nil, nil
 		if info:find("?", 1, true) then
@@ -1181,7 +1180,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
 		if content:find("@", 1, true) then
@@ -1311,7 +1310,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
 		if content:find("@", 1, true) then
@@ -1422,7 +1421,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
 		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
@@ -1477,20 +1476,23 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
 		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
 		if u_part then
 			local auth = u_part
 			local idx = auth:find(":", 1, true)
-			if not idx then --修正某些链接会把uuid和password之间的:进行编码
-				auth = UrlDecode(auth:gsub("%+", "%%2B"))
-				idx = auth:find(":", 1, true)
-			end
 			if idx then
 				result.uuid = UrlDecode(auth:sub(1, idx - 1):gsub("%+", "%%2B"))
 				result.password = UrlDecode(auth:sub(idx + 1):gsub("%+", "%%2B"))
+			else --修正某些链接会把uuid和password之间的:进行编码，避免二次UrlDecode破坏密码中的%xx
+				auth = UrlDecode(auth:gsub("%+", "%%2B"))
+				idx = auth:find(":", 1, true)
+				if idx then
+					result.uuid = auth:sub(1, idx - 1)
+					result.password = auth:sub(idx + 1)
+				end
 			end
 		end
 		local params = parse_uri_query_params(q_part, true)
@@ -1503,6 +1505,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.tuic_congestion_control = params.congestion_control or "cubic"
 		result.tuic_udp_relay_mode = params.udp_relay_mode or "native"
 		result.tls_pubkeySHA256 = params.spki
+		if params.ech and params.ech ~= "" then
+			result.ech = "1"
+			result.ech_config = params.ech
+		end
 		local insecure = params.allowinsecure or params.insecure or params.allow_insecure
 		result.tls_allowInsecure = resolve_tls_insecure(insecure, sub_allowinsecure)
 	elseif szType == "anytls" then
@@ -1518,7 +1524,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
 		if content:find("@", 1, true) then
@@ -1573,7 +1579,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
 		local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
@@ -1615,7 +1621,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
 		if not content:find("@", 1, true) then
@@ -1659,20 +1665,21 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		local query = split(content, "%?")
-		local Info = query[1]
+		local qpos = content:find("?", 1, true)
+		local Info = (qpos and content:sub(1, qpos - 1) or content):gsub("/+$", "")
+		local q_part = qpos and content:sub(qpos + 1) or ""
 		local base64_auth = false
 		if result.protocol == "socks" and not Info:find("@", 1, true) and not Info:find(":", 1, true) then
 			Info = base64Decode(UrlDecode(Info:gsub("%+", "%%2B")))
 			base64_auth = true
 		end
-		local auth, host_port = Info:match("^(.*)@(.*)$")
+		local auth, host_port, _ = split_uri_userinfo_host_query(Info)
 		host_port = host_port or Info
 		auth = auth or ""
-		if result.protocol == "socks" and not auth:find(":", 1, true) then
+		if result.protocol == "socks" and auth ~= "" and not auth:find(":", 1, true) then
 			auth = base64Decode(UrlDecode(auth:gsub("%+", "%%2B")))
 			base64_auth = true
 		end
@@ -1683,13 +1690,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.username = UrlDecode(result.username:gsub("%+", "%%2B"))
 			result.password = UrlDecode(result.password:gsub("%+", "%%2B"))
 		end
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
-			end
-		end
+		local params = parse_uri_query_params(q_part, true)
 		local port = result.protocol == "socks" and "1080" or (szType == "https" and "443" or "80")
 		result.address, result.port = parse_host_port(host_port, port)
 		result.transport = "tcp"
@@ -1721,20 +1722,12 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		local query = split(content, "%?")
-		local auth, host_port = query[1]:match("^(.-)@(.*)$")
-		host_port = host_port or query[1]
+		local auth, host_port, q_part = split_uri_userinfo_host_query(content)
 		auth = auth or ""
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
-			end
-		end
+		local params = parse_uri_query_params(q_part, true)
 		local sb_ext = api.is_singbox_extended()
 		local sb_tags_cur = has_singbox and (api.get_singbox_tags() or "") or ""
 		local public_key = params.publickey or params['public-key'] or params.public_key
@@ -1799,20 +1792,12 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if content:find("#") then
 			local idx_sp = content:find("#")
 			alias = content:sub(idx_sp + 1, -1)
-			content = content:sub(0, idx_sp - 1)
+			content = content:sub(1, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		local query = split(content, "%?")
-		local auth, host_port = (query[1] or ""):match("^(.-)@(.*)$")
-		host_port = (host_port or query[1] or ""):gsub("/+$", "")
+		local auth, host_port, q_part = split_uri_userinfo_host_query(content)
 		auth = auth or ""
-		local params = {}
-		for _, v in pairs(split(query[2], '&')) do
-			local s = v:find("=", 1, true)
-			if s and s > 1 then
-				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
-			end
-		end
+		local params = parse_uri_query_params(q_part, true)
 		if host_port ~= "" and host_port:lower() ~= "auto" and not host_port:lower():find("^auto:") then
 			result.address, result.port = parse_host_port(host_port, "2408")
 		end
@@ -1834,15 +1819,20 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		log("暂时不支持 " .. szType .. " 类型的节点订阅，跳过此节点。")
 		return nil
 	end
-	-- Universal query fallback for detour= (chain proxy) and no_udp=1 (Surfboard udp-relay=false)
+	-- Universal query fallback for detour= (chain proxy), iface= (outbound interface), and no_udp=1 (Surfboard udp-relay=false)
 	if szType ~= "vmess" and type(content) == "string" and content:find("?", 1, true) then
 		local q_raw = content:match("%?([^#]*)") or ""
 		if q_raw ~= "" then
+			local q_wrapped = "&" .. q_raw .. "&"
 			if not result._preproxy_tag then
-				local d_val = q_raw:match("[%?&]detour=([^&#]+)") or q_raw:match("^detour=([^&#]+)")
+				local d_val = q_wrapped:match("&detour=([^&#]+)&")
 				if d_val and d_val ~= "" then result._preproxy_tag = UrlDecode(d_val) end
 			end
-			if q_raw:find("no_udp=1", 1, true) or q_raw:find("udp=0", 1, true) or q_raw:find("udp=false", 1, true) then
+			if not result._bind_iface then
+				local if_val = q_wrapped:match("&iface=([^&#]+)&")
+				if if_val and if_val ~= "" then result._bind_iface = UrlDecode(if_val) end
+			end
+			if q_wrapped:find("&no_udp=1&", 1, true) or q_wrapped:find("&udp=0&", 1, true) or q_wrapped:find("&udp=false&", 1, true) then
 				result.udp_disabled = "1"
 			end
 		end
@@ -2638,9 +2628,9 @@ local function update_node(manual)
 			removed_cnt = removed_cnt + 1
 			if active_set[stale_id] then active_touched = true end
 		end
-		-- Persist bounded Reconcile Diff exclusively to /tmp RAM (zero Flash wear)
-		fs.mkdirr("/tmp/etc/kwall")
-		local diff_path = api.SUB_DIFF_FILE or "/tmp/etc/kwall/sub_diff.json"
+		-- Persist bounded Reconcile Diff exclusively to /tmp RAM (survives service restart, zero Flash wear)
+		fs.mkdirr(api.CACHE_PATH)
+		local diff_path = api.SUB_DIFF_FILE or (api.CACHE_PATH .. "/sub_diff.json")
 		local all_diffs = (api.read_sub_diff_cache and api.read_sub_diff_cache()) or {}
 		local now_d_ts = os.time()
 		for grp_low, _ in pairs(group) do
@@ -2715,17 +2705,21 @@ local function update_node(manual)
 end
 
 local SUB_SKIPPED_FILE = "/etc/kwall/sub_skipped.json"
-local SUB_DIAG_RAM_FILE = api.TMP_PATH .. "/sub_diag.json"
+local SUB_DIAG_RAM_FILE = api.SUB_DIAG_FILE or (api.CACHE_PATH .. "/sub_diag.json")
 
 local function load_sub_diag_map()
-	if not fs.access(SUB_DIAG_RAM_FILE) then return {} end
-	local ok, tbl = pcall(jsonParse, fs.readfile(SUB_DIAG_RAM_FILE) or "")
+	local f = SUB_DIAG_RAM_FILE
+	if not fs.access(f) then
+		f = api.TMP_PATH .. "/sub_diag.json"
+		if not fs.access(f) then return {} end
+	end
+	local ok, tbl = pcall(jsonParse, fs.readfile(f) or "")
 	return (ok and type(tbl) == "table") and tbl or {}
 end
 
 local function save_sub_diag_entry(cfgid, diag_obj)
 	if not cfgid or cfgid == "" then return end
-	fs.mkdirr(api.TMP_PATH)
+	fs.mkdirr(api.CACHE_PATH)
 	local all = load_sub_diag_map()
 	if not diag_obj then
 		if all[cfgid] == nil then return end
@@ -2815,18 +2809,23 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 			end
 			nodes = servers
 		else
-			-- ssd 外的格式
-			if add_mode == "1" then
-				if not raw:find("://") then
-					local ok_b64, dec = pcall(base64Decode, raw)
-					if ok_b64 and dec and dec:find("://") then
-						raw = dec:gsub("\r\n", "\n")
+			-- ssd 外的格式（兼容头部携带 #profile-title: / // 注释行的 Base64 订阅体）
+			local candidate = raw
+			if not candidate:find("://", 1, true) then
+				local body_lines = {}
+				for line in candidate:gmatch("[^\r\n]+") do
+					local tl = line:match("^%s*(.-)%s*$")
+					if tl ~= "" and tl:sub(1, 1) ~= "#" and tl:sub(1, 2) ~= "//" then
+						body_lines[#body_lines + 1] = tl
 					end
 				end
-				nodes = split(raw, "\n")
-			else
-				nodes = split(base64Decode(raw):gsub("\r\n", "\n"), "\n")
+				local stripped = (#body_lines > 0) and table.concat(body_lines, "") or candidate
+				local ok_b64, dec = pcall(base64Decode, stripped)
+				if ok_b64 and type(dec) == "string" and (add_mode ~= "1" or dec:find("://", 1, true)) then
+					candidate = dec
+				end
 			end
+			nodes = split(candidate:gsub("\r\n", "\n"), "\n")
 		end
 
 		for _, v in ipairs(nodes) do
@@ -2919,7 +2918,7 @@ end
 
 local execute = function()
 	do
-		local exec_t0_ms = (api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)
+		local exec_t0_ms = (api.read_monotonic_ms and api.read_monotonic_ms()) or ((os.time() or 0) * 1000)
 		local sub_unchanged_cnt = 0
 		local total_parsed_nodes = 0
 		if api.invalidate_sub_prefix_cache then api.invalidate_sub_prefix_cache() end
@@ -3065,12 +3064,6 @@ local execute = function()
 				local hmeta = sync_remark_from_sub_meta(headers)
 
 				local function read_and_parse_sub_file()
-					if not url_is_local then
-						local qtmp = api.util.shellquote(tmp_file)
-						if luci.sys.call("[ -f " .. qtmp .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. qtmp) ~= 0 then
-							return nil, nil
-						end
-					end
 					local f = io.open(tmp_file, "r")
 					if not f then return nil, nil end
 					local stdout = f:read("*all")
@@ -3297,7 +3290,7 @@ local execute = function()
 			uci_set(result.sub_cfg[".name"], "md5", result.md5)
 		end
 		if api.append_cron_ledger and #subscribe_list > 0 then
-			local dur_ms = math.max(1, ((api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)) - exec_t0_ms)
+			local dur_ms = math.max(1, ((api.read_monotonic_ms and api.read_monotonic_ms()) or ((os.time() or 0) * 1000)) - exec_t0_ms)
 			local tgt_lbl = (#subscribe_list == 1)
 				and tostring(subscribe_list[1].remark or subscribe_list[1][".name"] or "subscription")
 				or string.format("全部订阅 (%d)", #subscribe_list)
@@ -3363,7 +3356,6 @@ local execute = function()
 			end
 		end
 
-		local quick_start_ready = false
 		if quick_start then
 			if sub_ok_cnt > 0 then
 				local imported_groups = {}
@@ -3413,7 +3405,6 @@ local execute = function()
 						ts = os.time() or 0,
 					})
 					uci_save(true)
-					quick_start_ready = true
 					restart_required = true
 				else
 					sub_ok_cnt = 0

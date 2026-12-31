@@ -1,14 +1,16 @@
-api = require "luci.kwall.api"
-datatypes = api.datatypes
+local api = require "luci.kwall.api"
+local datatypes = api.datatypes
 local fs = api.fs
-has_singbox = api.finded_com("sing-box")
+local has_singbox = api.finded_com("sing-box")
 local has_gfwlist = fs.access("/usr/share/kwall/rules/gfwlist")
 local has_chnlist = fs.access("/usr/share/kwall/rules/chnlist")
 local has_chnroute = fs.access("/usr/share/kwall/rules/chnroute")
 
 api.set_default_cbi()
+local HideValue = require("luci.cbi").HideValue
+local s, o
 
-m = Map()
+local m = Map()
 
 m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "overview", ws_active = "basic" })
 m:appendTemplate("/cbi/nodes_listvalue_com")
@@ -294,6 +296,9 @@ function m.on_before_save(self)
 			end
 		end
 	end
+	if api.set_mode_override then
+		pcall(api.set_mode_override, "restore")
+	end
 	local is_shunt = (nid ~= "" and self:get(nid, "protocol") == "_shunt")
 
 	-- Synchronize DNS direction & routing defaults automatically when scenario flips
@@ -347,8 +352,8 @@ function m.on_before_save(self)
 			end)
 			self:set(gsec, "flush_set", "1")
 		end
-	elseif prev_network_mode == "returnhome" then
-		if not is_shunt then
+	else
+		if prev_network_mode == "returnhome" and not is_shunt then
 			local obp_f = s and s.fields and s.fields["_proxy_preset"]
 			local obp_v = obp_f and obp_f:formvalue(gsec) or nil
 			self:set(gsec, "use_direct_list", "1")
@@ -393,32 +398,11 @@ function m.on_before_save(self)
 		if d_doh ~= "" and (is_overseas_doh(d_doh) or (ddm == "http3" and is_doh3_unsupported(d_doh))) then
 			self:set(gsec, "direct_dns_doh", "https://223.5.5.5/dns-query")
 		end
-		pcall(function()
-			require("luci.kwall.util_simple_shunt").sync_presets_for_scenario("outbound", false)
-		end)
-		self:set(gsec, "flush_set", "1")
-	else
-		local r_dns = (self:get(gsec, "remote_dns") or ""):match("^([^,:#]+)")
-		if not r_dns or DOMESTIC_DNS_IPS[r_dns] or is_domestic_endpoint(r_dns) then
-			self:set(gsec, "remote_dns", "1.1.1.1")
-		end
-		local v2p = self:get(gsec, "v2ray_dns_mode") or "doh"
-		local r_dot = self:get(gsec, "remote_dns_dot") or ""
-		if r_dot ~= "" and ((v2p == "quic" and is_doq_unsupported(r_dot, false)) or (v2p ~= "quic" and is_dot_unsupported(r_dot, false))) then
-			self:set(gsec, "remote_dns_dot", (v2p == "quic") and "dns.adguard-dns.com,94.140.14.14" or "1.1.1.1")
-		end
-		local r_doh = trim_doh(self:get(gsec, "remote_dns_doh") or "")
-		if r_doh == "" or is_domestic_doh(r_doh) or (v2p == "http3" and is_doh3_unsupported(r_doh)) then
-			self:set(gsec, "remote_dns_doh", "https://cloudflare-dns.com/dns-query,1.1.1.1")
-		end
-		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^,:#]+)")
-		if d_dns and (OVERSEAS_REMOTE_DNS[d_dns] or is_overseas_endpoint(d_dns)) then
-			self:set(gsec, "direct_dns", "223.5.5.5")
-		end
-		local ddm = self:get(gsec, "direct_dns_mode") or ""
-		local d_doh = trim_doh(self:get(gsec, "direct_dns_doh") or "")
-		if d_doh ~= "" and (is_overseas_doh(d_doh) or (ddm == "http3" and is_doh3_unsupported(d_doh))) then
-			self:set(gsec, "direct_dns_doh", "https://223.5.5.5/dns-query")
+		if prev_network_mode == "returnhome" then
+			pcall(function()
+				require("luci.kwall.util_simple_shunt").sync_presets_for_scenario("outbound", false)
+			end)
+			self:set(gsec, "flush_set", "1")
 		end
 	end
 
@@ -552,9 +536,8 @@ o:depends({ node = "__always__" })
 o = s:option(DummyValue, "_simple_mode_tip", translate("Proxy Routing Preset"))
 o.rawhtml = true
 o.cfgvalue = function()
-	local xml = require "luci.xml"
 	local simple_util = require "luci.kwall.util_simple_shunt"
-	local spl_href = api.url("simple_shunt")
+	local spl_href = api.url("simple_shunt") .. "?tab=rules"
 	local live_url = api.url("live_switch_outbound")
 	local is_rh = api.is_returnhome_mode()
 	local shunt_id = (m:get("simpleshunt") and "simpleshunt") or simple_util.ensure_singleton_shunt()
@@ -606,10 +589,10 @@ o.cfgvalue = function()
 	local slots_html = {}
 	local def_lbl, def_tone = resolve_lbl_and_tone(eff_def)
 	slots_html[#slots_html + 1] = table.concat({
-		'<button type="button" class="pw-bare-btn pw-gs-chip is-def" data-scope="shunt_default" data-rid="" data-cur="', xml.pcdata(eff_def),
-		'" data-title="', xml.pcdata(translate("Default Outbound")), '" onclick="window.pwOpenGsSlotPicker(this)">',
-		'<span class="pw-gs-slot-name">🛡 ', xml.pcdata(translate("Default Outbound")), '</span>',
-		'<span class="pw-gs-slot-val tone-', def_tone, '">', xml.pcdata(def_lbl), ' ▾</span>',
+		'<button type="button" class="pw-bare-btn pw-gs-chip is-def" data-scope="shunt_default" data-rid="" data-cur="', api.pcdata(eff_def),
+		'" data-title="', api.pcdata(translate("Default Outbound")), '" onclick="window.pwOpenGsSlotPicker(this)">',
+		'<span class="pw-gs-slot-name">🛡 ', api.pcdata(translate("Default Outbound")), '</span>',
+		'<span class="pw-gs-slot-val tone-', def_tone, '">', api.pcdata(def_lbl), ' ▾</span>',
 		'</button>'
 	})
 
@@ -620,10 +603,10 @@ o.cfgvalue = function()
 			local rlbl, rtone = resolve_lbl_and_tone(rnode)
 			local rmk = r.remarks or rid
 			slots_html[#slots_html + 1] = table.concat({
-				'<button type="button" class="pw-bare-btn pw-gs-chip" data-scope="shunt_rule" data-rid="', xml.pcdata(rid),
-				'" data-cur="', xml.pcdata(rnode), '" data-title="', xml.pcdata(rmk), '" onclick="window.pwOpenGsSlotPicker(this)">',
-				'<span class="pw-gs-slot-name">', xml.pcdata(rmk), '</span>',
-				'<span class="pw-gs-slot-val tone-', rtone, '">', xml.pcdata(rlbl), ' ▾</span>',
+				'<button type="button" class="pw-bare-btn pw-gs-chip" data-scope="shunt_rule" data-rid="', api.pcdata(rid),
+				'" data-cur="', api.pcdata(rnode), '" data-title="', api.pcdata(rmk), '" onclick="window.pwOpenGsSlotPicker(this)">',
+				'<span class="pw-gs-slot-name">', api.pcdata(rmk), '</span>',
+				'<span class="pw-gs-slot-val tone-', rtone, '">', api.pcdata(rlbl), ' ▾</span>',
 				'</button>'
 			})
 		end
@@ -659,10 +642,10 @@ o.cfgvalue = function()
 			.pw-gs-pop-item.is-sel { background: #2563eb; color: #ffffff; font-weight: 700; }
 		</style>]],
 		'<div class="pw-gs-card">',
-		'<div class="pw-gs-head"><div><b>', xml.pcdata(translate("Simple Shunt Takeover Active")), '</b>：',
-		xml.pcdata(translate("Click any shunt slot below to hot-switch its outbound immediately without leaving Basic Settings.")),
+		'<div class="pw-gs-head"><div><b>', api.pcdata(translate("Simple Shunt Takeover Active")), '</b>：',
+		api.pcdata(translate("Click any shunt slot below to hot-switch its outbound immediately without leaving Basic Settings.")),
 		' <span id="pw_gs_live_toast" class="pw-pill pw-pill-green" style="display:none;font-size:11px;margin-left:4px;"></span></div>',
-		'<a href="', spl_href, '" style="font-weight:600;text-decoration:underline;white-space:nowrap;">', xml.pcdata(translate("Open Simple Shunt")), ' →</a></div>',
+		'<a href="', spl_href, '" style="font-weight:600;text-decoration:underline;white-space:nowrap;">', api.pcdata(translate("Open Simple Shunt")), ' →</a></div>',
 		'<div class="pw-gs-grid">', table.concat(slots_html, ""), '</div>',
 		'</div>',
 		'<script type="text/javascript">(function(){',
@@ -685,7 +668,7 @@ o.cfgvalue = function()
 		'  var tSpan = document.createElement("span"); tSpan.textContent = title;',
 		'  var xBtn = document.createElement("button"); xBtn.type = "button"; xBtn.className = "pw-bare-btn"; xBtn.style.cssText = "cursor:pointer;opacity:0.7;padding:0 4px;"; xBtn.textContent = "✕"; xBtn.onclick = closePop;',
 		'  topRow.appendChild(tSpan); topRow.appendChild(xBtn); hdr.appendChild(topRow);',
-		'  var inp = document.createElement("input"); inp.type = "search"; inp.className = "cbi-input-text"; inp.style.cssText = "width:100%!important;margin:0!important;padding:4px 8px;font-size:12px;box-sizing:border-box;"; inp.placeholder = "🔍 ', xml.pcdata(translate("Filter outbound or node...")), '";',
+		'  var inp = document.createElement("input"); inp.type = "search"; inp.className = "cbi-input-text"; inp.style.cssText = "width:100%!important;margin:0!important;padding:4px 8px;font-size:12px;box-sizing:border-box;"; inp.placeholder = "🔍 ', api.pcdata(translate("Filter outbound or node...")), '";',
 		'  hdr.appendChild(inp); pop.appendChild(hdr);',
 		'  var listEl = document.createElement("div"); listEl.className = "pw-gs-pop-list"; pop.appendChild(listEl);',
 		'  function renderList(q){',
@@ -880,7 +863,7 @@ local function get_active_direct_proto_class(sec)
 		return "l4"
 	elseif dp == "http3" and has_singbox then
 		return "http3"
-	elseif (dp == "doh" or dp == "http3") and has_singbox then
+	elseif dp == "doh" and has_singbox then
 		return "doh"
 	end
 	return ""
@@ -1253,8 +1236,6 @@ o:value("udp", translatef("Requery DNS By %s", "UDP"))
 o:value("tcp", translatef("Requery DNS By %s", "TCP"))
 if has_singbox then
 	o:value("doh", translatef("Requery DNS By %s", "DoH"))
-end
-if has_singbox then
 	o:value("http3", translatef("Requery DNS By %s", "HTTP3(DoH3)"))
 end
 
@@ -1371,9 +1352,7 @@ o.forcewrite = true
 		m:set(section, "direct_dns_doh", value)
 	end
 	o.remove = function() end
-end
 
-if has_singbox then
 	-- 8A. Outbound Direct DNS: HTTP3 / DoH3 (AliDNS Native H3 Only)
 	o = s:option(Value, "_direct_doh3_ob", translate("Direct DNS DoH"))
 o.forcewrite = true

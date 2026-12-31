@@ -305,46 +305,59 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 		document.addEventListener("input", schedulePreviewRefresh);
 		document.addEventListener("change", schedulePreviewRefresh);
 
-		waitForElement('select[name*="<%=config%>"][name*="type"]', function(el) {
-			let o_val = el.value;
-			el.addEventListener("change", () => {
-				el.blur();
-				if (o_val != el.value) {
-					let save = true;
-					if (save) {
-						update_config(node_id, {
-							remarks: getOption("<%=config%>", "<%=sid%>", "remarks").value,
-							group: getOption("<%=config%>", "<%=sid%>", "group").value,
-							type: el.value,
-						}, node_config_url);
+		const draftMetaKey = "kwall:draftMeta:<%=sid%>";
+		try {
+			const rawMeta = sessionStorage.getItem(draftMetaKey);
+			if (rawMeta) {
+				sessionStorage.removeItem(draftMetaKey);
+				const meta = JSON.parse(rawMeta);
+				if (meta && (Date.now() - (meta.timestamp || 0)) < 15000) {
+					const rEl = getOption("<%=config%>", "<%=sid%>", "remarks");
+					const gEl = getOption("<%=config%>", "<%=sid%>", "group");
+					if (rEl && typeof meta.remarks === "string") rEl.value = meta.remarks;
+					if (gEl && typeof meta.group === "string") {
+						gEl.value = meta.group;
+						if (gEl.combobox) gEl.combobox.value = meta.group;
 					}
 				}
-			});
-			const fromUrlCache = JSON.parse(sessionStorage.getItem("kwl_fromUrl"));
-			if (fromUrlCache && fromUrlCache.savetime && (Date.now() - fromUrlCache.timestamp) < fromUrlCache.savetime) {
-				fromUrl(fromUrlCache.link, true);
-				setTimeout(schedulePreviewRefresh, 350);
-			} else {
-				sessionStorage.removeItem("kwl_fromUrl");
 			}
-		});
-		waitForElement('select[name*="<%=config%>"][name*="protocol"]', function(el) {
+		} catch (e) {}
+
+		const fromUrlKey = "kwall:fromUrl:<%=sid%>";
+		try {
+			sessionStorage.removeItem("kwl_fromUrl");
+			const cached = sessionStorage.getItem(fromUrlKey);
+			if (cached) {
+				sessionStorage.removeItem(fromUrlKey);
+				const data = JSON.parse(cached);
+				if (data && data.link && (Date.now() - (data.timestamp || 0)) < (data.savetime || 60000)) {
+					if (typeof fromUrl === "function") {
+						fromUrl(data.link, true);
+						setTimeout(schedulePreviewRefresh, 350);
+					}
+				}
+			}
+		} catch (e) {}
+
+		const isLayoutSplitProto = function(v) {
+			return !!v && (v.startsWith("_") || v === "custom_json");
+		};
+
+		waitForElement('select[name*="<%=config%>"][name$="_protocol"]', function(el) {
 			let o_val = el.value;
-			el.addEventListener("change", () => {
+			el.addEventListener("change", function() {
 				el.blur();
-				if (el.value.startsWith("_") || (o_val.startsWith("_") && !el.value.startsWith("_"))) {
-					if (el.value.startsWith("_")) {
-						const map = document.getElementById("cbi-<%=config%>");
-						const hiddenInput = document.createElement('input');
-						hiddenInput.type = 'hidden';
-						hiddenInput.name = 'load' + el.value;
-						hiddenInput.value = '1';
-						map.appendChild(hiddenInput);
-					}
-					const saveBtn = document.getElementsByClassName('cbi-button-save');
-					if (saveBtn && saveBtn.length > 0) {
-						saveBtn[saveBtn.length - 1].click();
-					}
+				if (o_val !== el.value && (isLayoutSplitProto(el.value) || isLayoutSplitProto(o_val))) {
+					try {
+						const rEl = getOption("<%=config%>", "<%=sid%>", "remarks");
+						const gEl = getOption("<%=config%>", "<%=sid%>", "group");
+						sessionStorage.setItem(draftMetaKey, JSON.stringify({
+							remarks: rEl ? rEl.value : undefined,
+							group: gEl ? gEl.value : undefined,
+							timestamp: Date.now()
+						}));
+					} catch (e) {}
+					pwPreview({ protocol: el.value });
 				}
 			});
 		});

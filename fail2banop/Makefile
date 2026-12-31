@@ -12,7 +12,7 @@ PKG_ARCH_FAIL2BANOP:=$(ARCH)
 PKG_NAME:=fail2banop
 # use PKG_SOURCE_DATE instead of PKG_VERSION for compitable
 PKG_SOURCE_DATE:=1.0.1
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 ARCH_HEXCODE:=
 ifeq ($(ARCH),x86_64)
 ARCH_HEXCODE=8664
@@ -23,7 +23,7 @@ ARCH_HEXCODE=aa32
 else ifeq ($(ARCH),mipsel)
 ARCH_HEXCODE=1b0c
 endif
-PKG_SOURCE_VERSION:=f20ec4f5cbd5d070e4c52d00558a9b8ec33051a0
+PKG_SOURCE_VERSION:=ae0b8b71c8540a9ca412f39df8bbf25f7aa7bfe9
 PKG_SOURCE:=$(PKG_NAME)-binary-$(PKG_SOURCE_DATE).tar.gz
 PKG_SOURCE_URL:=https://github.com/linkease/fail2ban-openwrt/releases/download/v${PKG_SOURCE_DATE}/
 PKG_HASH:=skip

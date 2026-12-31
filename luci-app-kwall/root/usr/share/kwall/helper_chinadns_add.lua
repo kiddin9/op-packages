@@ -1,7 +1,7 @@
 local api = require "luci.kwall.api"
 
 local var = api.get_args(arg)
-local FLAG = var["-FLAG"]
+local FLAG = var["-FLAG"] or "default"
 local LISTEN_PORT = var["-LISTEN_PORT"]
 local DNS_LOCAL = var["-DNS_LOCAL"]
 local DNS_TRUST = var["-DNS_TRUST"]
@@ -301,7 +301,7 @@ local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out
 							if is_file_nonzero(builtin_srs) then srs_path = builtin_srs end
 						end
 						if is_file_nonzero(srs_path) then
-							local tmp_json = TMP_PATH .. "/srs_dec_" .. cname .. "_" .. tostring(os.time()) .. ".json"
+							local tmp_json = TMP_PATH .. "/srs_dec_" .. cname .. "_" .. tostring(os.time()) .. "_" .. api.gen_random_char(4) .. ".json"
 							local rc = sys.call(string.format("%s rule-set decompile %s -o %s >/dev/null 2>&1", api.util.shellquote(sb_bin), api.util.shellquote(srs_path), api.util.shellquote(tmp_json)))
 							if rc == 0 and is_file_nonzero(tmp_json) then
 								local parsed = jsonc.parse(fs.readfile(tmp_json) or "")
@@ -474,6 +474,7 @@ if not is_file_nonzero(file_vpslist) then
 		api.uci_foreach_c("nodes", function(t)
 			process_address(t.address)
 			process_address(t.download_address)
+			process_address(t.override_address)
 		end)
 		f_out:close()
 	end

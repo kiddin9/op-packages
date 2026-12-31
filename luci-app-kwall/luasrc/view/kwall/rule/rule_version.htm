@@ -218,11 +218,24 @@ end
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 6px;
-		opacity: 0.86;
+		opacity: 0.9;
 	}
 	.pw-rule-sel-tools a {
+		display: inline-flex;
+		align-items: center;
+		padding: 2px 9px;
+		border-radius: 999px;
+		border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.26));
+		background: var(--pw-sub-surface, rgba(128, 128, 128, 0.06));
+		font-size: 11.5px;
 		font-weight: 600;
-		text-decoration: underline;
+		color: inherit;
+		text-decoration: none !important;
+		transition: border-color 0.14s ease, color 0.14s ease;
+	}
+	.pw-rule-sel-tools a:hover {
+		border-color: var(--pw-accent, #2563eb);
+		color: var(--pw-accent, #2563eb);
 	}
 	.pw-rule-grid {
 		display: grid;
@@ -282,6 +295,15 @@ end
 	.pw-rule-item .pw-rule-single-btn {
 		flex: 0 0 auto;
 		margin: 0 !important;
+		height: 28px !important;
+		min-height: 28px !important;
+		padding: 0 10px !important;
+		font-size: 12px !important;
+		line-height: 1 !important;
+		border-radius: 7px !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 	}
 	.pw-rule-actions {
 		display: flex;
@@ -303,9 +325,8 @@ end
 				<span id="pw_rule_sync_badge" class="<%=sync_pill_cls%>"><%=pcdata(sync_pill_txt)%></span>
 			</span>
 			<span class="pw-rule-sel-tools">
-				<span><%:Checked items participate in scheduled & batch updates:%></span>
+				<span style="opacity:0.76;"><%:Checked items participate in scheduled & batch updates:%></span>
 				<a href="javascript:void(0)" onclick="return window.pwSelectAllRules(true);"><%:Select All%></a>
-				<span>·</span>
 				<a href="javascript:void(0)" onclick="return window.pwSelectAllRules(false);"><%:Clear%></a>
 			</span>
 		</div>

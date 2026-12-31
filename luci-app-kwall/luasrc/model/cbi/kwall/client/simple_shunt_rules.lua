@@ -5,18 +5,18 @@ api.set_default_cbi()
 local datatypes = api.datatypes
 local http = require "luci.http"
 
-m = Map()
+local m = Map()
 
 local from = http.formvalue("from") or ""
 if from == "global" then
 	m.redirect = api.url("settings")
 else
-	m.redirect = api.url("simple_shunt")
+	m.redirect = api.url("simple_shunt") .. "?tab=rules"
 end
 
 if not arg[1] or not m:get(arg[1]) then
 	http.redirect(m.redirect)
-	return
+	return m
 end
 
 m:appendTemplate("/cbi/nodes_dynamiclist_com")
@@ -65,7 +65,7 @@ end)
 
 local node_list = api.get_node_list()
 
-s = m:section(NamedSection, arg[1], "simple_shunt_rule", translate("Simple Shunt Rule"))
+local s = m:section(NamedSection, arg[1], "simple_shunt_rule", translate("Simple Shunt Rule"))
 s.addremove = false
 s.dynamic = false
 
@@ -417,6 +417,14 @@ local r_pre = s:option(ListValue, "proxy_tag", translate("Preproxy"),
 r_pre.template = m:template_path("/cbi/nodes_listvalue")
 r_pre.group = { "" }
 r_pre:value("", translate("Close (Not use)"))
+local orig_r_pre_write = r_pre.write
+r_pre.write = function(self, section, value)
+	local primary = r_node:formvalue(section) or m:get(section, "node")
+	if not value or value == "" or value == primary or primary == "_direct" or primary == "_blackhole" or primary == "" then
+		return self:remove(section)
+	end
+	return orig_r_pre_write(self, section, value)
+end
 
 for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do

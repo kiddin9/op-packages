@@ -1113,41 +1113,10 @@ function convert_clash_ruleset_to_singbox(raw_text)
 end
 
 
-function validate_ruleset_file_integrity(fpath, expected_fmt)
-	if type(fpath) ~= "string" or fpath == "" or not api.fs.access(fpath) then
-		return false, "missing"
-	end
-	local sz = tonumber(api.fs.stat(fpath, "size") or 0) or 0
-	if sz < 8 then
-		return false, "too_small"
-	end
-	local f = io.open(fpath, "rb")
-	if not f then return false, "open_failed" end
-	local head = f:read(512) or ""
-	f:close()
-	local head_low = head:lower()
-	if head_low:find("<!doctype html", 1, true) or head_low:find("<html", 1, true) or head_low:find("<head>", 1, true) then
-		return false, "html_error_page"
-	end
-	local is_srs = (expected_fmt == "binary") or (fpath:sub(-4):lower() == ".srs")
-	if is_srs then
-		-- Sing-Box compiled rule-set magic header is strictly 3 ASCII bytes "SRS" (0x53 0x52 0x53) + version byte (1..16)
-		if head:sub(1, 3) ~= "SRS" then
-			return false, "invalid_srs_magic"
-		end
-		local ver = head:byte(4) or 0
-		if ver < 1 or ver > 32 then
-			return false, "invalid_srs_version"
-		end
-		return true, "srs_v" .. tostring(ver)
-	else
-		local raw = api.fs.readfile(fpath) or ""
-		local ok, tbl = pcall(api.jsonc.parse, raw)
-		if not ok or type(tbl) ~= "table" or type(tbl.rules) ~= "table" then
-			return false, "invalid_json_rules"
-		end
-		return true, "json_rules_" .. tostring(#tbl.rules)
-	end
+validate_ruleset_file_integrity = api.validate_srs_or_json_ruleset
+
+local function ruleset_tmp_suffix()
+	return ".tmp." .. tostring((api.nixio and api.nixio.getpid and api.nixio.getpid()) or math.random(10000, 99999)) .. "_" .. tostring(math.random(1000, 9999))
 end
 
 local function try_compile_ruleset_srs(json_path, srs_path)
@@ -1158,7 +1127,7 @@ local function try_compile_ruleset_srs(json_path, srs_path)
 	if not sb_bin or sb_bin == "" then
 		return false
 	end
-	local tmp_srs = srs_path .. ".tmp"
+	local tmp_srs = srs_path .. ruleset_tmp_suffix()
 	local cmd = string.format("%s rule-set compile -o %s %s >/dev/null 2>&1",
 		api.util.shellquote(sb_bin), api.util.shellquote(tmp_srs), api.util.shellquote(json_path))
 	local rc = api.sys.call(cmd)
@@ -1209,7 +1178,8 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 	end
 
 	api.fs.mkdirr(CLASH_RULESET_CACHE_DIR)
-	local tmp_dl = "/tmp/kwl_clash_rs_" .. digest:sub(1, 12) .. ".tmp"
+	local tmp_sfx = ruleset_tmp_suffix()
+	local tmp_dl = "/tmp/kwl_clash_rs_" .. digest:sub(1, 12) .. tmp_sfx
 	local dl_u = (fetch_url and fetch_url ~= "") and fetch_url or clean_u
 	local target_existing = has_srs and srs_path or ((exists and not is_offline_dummy) and cache_path or nil)
 	local dl_args = { "-skfL", "--connect-timeout 3", "--max-time 8", "--dump-header -", "-w '\n%{http_code}'" }
@@ -1235,7 +1205,7 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 		local ok_bin_srs = validate_ruleset_file_integrity(tmp_dl, "binary")
 		if ok_bin_srs then
 			-- Atomic swap of verified .srs binary rule-set (never overwrites cache with HTML error pages!)
-			local tmp_srs = srs_path .. ".tmp"
+			local tmp_srs = srs_path .. tmp_sfx
 			api.fs.writefile(tmp_srs, api.fs.readfile(tmp_dl) or "")
 			os.rename(tmp_srs, srs_path)
 			has_srs = true
@@ -1254,7 +1224,7 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 			local body = api.fs.readfile(tmp_dl)
 			local json_str, cat, err = convert_clash_ruleset_to_singbox(body)
 			if json_str and json_str ~= "" then
-				local tmp_js = cache_path .. ".tmp"
+				local tmp_js = cache_path .. tmp_sfx
 				api.fs.writefile(tmp_js, json_str)
 				if validate_ruleset_file_integrity(tmp_js, "source") then
 					os.rename(tmp_js, cache_path)
@@ -1449,7 +1419,7 @@ SIMPLE_RULE_SETS = {
 	{ key = "geoip/fi", label = "GeoIP · fi", group = "GeoIP · Regions" },
 	{ key = "geoip/id", label = "GeoIP · id", group = "GeoIP · Regions" },
 	{ key = "geoip/ie", label = "GeoIP · ie", group = "GeoIP · Regions" },
-	{ key = "geoip/il", label = "GeoSite/IP · il", group = "GeoIP · Regions" },
+	{ key = "geoip/il", label = "GeoIP · il", group = "GeoIP · Regions" },
 	{ key = "geoip/in", label = "GeoIP · in", group = "GeoIP · Regions" },
 	{ key = "geoip/it", label = "GeoIP · it", group = "GeoIP · Regions" },
 	{ key = "geoip/mx", label = "GeoIP · mx", group = "GeoIP · Regions" },
@@ -1467,10 +1437,7 @@ SIMPLE_RULE_SETS = {
 	{ key = "geoip/vn", label = "GeoIP · vn", group = "GeoIP · Regions" },
 	{ key = "geoip/za", label = "GeoIP · za", group = "GeoIP · Regions" },
 }
--- Fix label typo if any
-for _, item in ipairs(SIMPLE_RULE_SETS) do
-	if item.key == "geoip/il" then item.label = "GeoIP · il" end
-end
+
 
 DEFAULT_PRESETS = {
 	{
@@ -3430,9 +3397,17 @@ function build_singbox_simple(ctx)
 
 		local network = nil
 		if r.network and r.network ~= "" and r.network ~= "tcp,udp" then
+			local net_seen = {}
 			network = {}
 			for w in tostring(r.network):gmatch("[^,]+") do
-				network[#network + 1] = w
+				w = api.trim(w):lower()
+				if (w == "tcp" or w == "udp") and not net_seen[w] then
+					net_seen[w] = true
+					network[#network + 1] = w
+				end
+			end
+			if #network == 0 or (net_seen.tcp and net_seen.udp) then
+				network = nil
 			end
 		end
 
@@ -3441,11 +3416,17 @@ function build_singbox_simple(ctx)
 			port_list, port_ranges = {}, {}
 			for w in api.trim(r.port):gmatch("[^,]+") do
 				w = api.trim(w):gsub("%-", ":")
-				local n = tonumber(w)
-				if n and n >= 1 and n <= 65535 then
-					port_list[#port_list + 1] = n
-				elseif w ~= "" then
-					port_ranges[#port_ranges + 1] = w
+				if w ~= "" then
+					local n = w:match("^%d+$") and tonumber(w) or nil
+					if n and n >= 1 and n <= 65535 then
+						port_list[#port_list + 1] = n
+					else
+						local a, b = w:match("^(%d+):(%d+)$")
+						a, b = tonumber(a), tonumber(b)
+						if a and b and a >= 1 and b <= 65535 and a <= b then
+							port_ranges[#port_ranges + 1] = tostring(a) .. ":" .. tostring(b)
+						end
+					end
 				end
 			end
 			if #port_list == 0 then port_list = nil end

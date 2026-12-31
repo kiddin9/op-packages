@@ -123,10 +123,12 @@ local menu_changed = map.pw_menu_changed and true or false
 		var initialQueryTab = "";
 		try { initialQueryTab = new URLSearchParams(window.location.search).get("tab") || ""; } catch (e) {}
 
+		var QUERY_TAB_ALIASES = { socks: "Socks", app_update: "maintain" };
 		function switchQueryTab() {
 			try {
 				var qTab = new URLSearchParams(window.location.search).get("tab") || initialQueryTab;
 				if (!qTab) return false;
+				if (QUERY_TAB_ALIASES[qTab]) qTab = QUERY_TAB_ALIASES[qTab];
 				var li = document.querySelector(
 					'ul.cbi-tabmenu:not(#pw_shunt_flat_tabs):not(#pw_nodemgr_tabs) > li[id$=".' + qTab + '"], ' +
 					'ul.cbi-tabmenu:not(#pw_shunt_flat_tabs):not(#pw_nodemgr_tabs) > li[data-tab="' + qTab + '"]'
@@ -142,6 +144,7 @@ local menu_changed = map.pw_menu_changed and true or false
 								}
 							}
 						});
+						return true;
 					}
 					return false;
 				}

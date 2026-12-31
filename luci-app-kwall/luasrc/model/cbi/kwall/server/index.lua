@@ -1,7 +1,8 @@
 local api = require "luci.kwall.api"
 api.set_default_cbi()
 
-m = Map(api.s_config, translate("Server-Side"))
+local t, s_server, s_user, e
+local m = Map(api.s_config, translate("Server-Side"))
 
 t = m:section(NamedSection, "global", "global", translate("Server-Side"),
 	(api.get_singbox_version_alert_html() or "") ..

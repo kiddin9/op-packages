@@ -1,7 +1,7 @@
 local api = require "luci.kwall.api"
 api.set_default_cbi()
 
-m = Map(api.appname)
+local m = Map(api.appname)
 m.pageaction = false
 m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "shunt", ws_active = "devices" })
 m:appendTemplate("/global/lan_devices")

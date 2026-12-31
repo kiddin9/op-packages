@@ -1,7 +1,6 @@
 <%
 local map = self.map
 local api = map.api
-local xml = require "luci.xml"
 local free_kb = tonumber(api.trim(api.sys.exec("df -Pk /overlay / 2>/dev/null | awk 'NR==2{print $4}'")) or "") or 0
 local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) or ""
 
@@ -44,9 +43,26 @@ local pm_name = (api.detect_pkg_manager and api.detect_pkg_manager()) or "opkg"
 		align-items: center;
 		gap: 8px;
 	}
+	.pw-pkg-head-actions > .cbi-button {
+		margin: 0 !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 11px !important;
+		font-size: 12px !important;
+		line-height: 1 !important;
+		border-radius: 7px !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		white-space: nowrap;
+		box-sizing: border-box;
+	}
+	.pw-pkg-head-actions > .cbi-button:empty {
+		display: none !important;
+	}
 	.pw-pkg-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 		gap: 10px;
 	}
 	.pw-pkg-card {
@@ -79,7 +95,7 @@ local pm_name = (api.detect_pkg_manager and api.detect_pkg_manager()) or "opkg"
 		min-width: 0;
 	}
 	.pw-pkg-mini-btn {
-		display: inline-flex !important;
+		display: inline-flex;
 		align-items: center;
 		gap: 3px;
 		padding: 1px 8px !important;
@@ -142,9 +158,9 @@ local pm_name = (api.detect_pkg_manager and api.detect_pkg_manager()) or "opkg"
 	<div class="cbi-section-node pw-pad-node">
 		<div class="pw-pkg-headbar">
 			<div class="pw-pkg-head-left">
-				<span><%:Check and upgrade core packages directly via OpenWrt software feeds%> (<code><%=xml.pcdata(pm_name)%></code>).</span>
+				<span><%:Check and upgrade core packages directly via OpenWrt software feeds%> (<code><%=api.pcdata(pm_name)%></code>).</span>
 				<% if free_mb_str ~= "" then %>
-				<span class="pw-pill <%=free_kb < 15360 and 'pw-pill-amber' or 'pw-pill-green'%>"><%:Available Flash Space%>: <%=xml.pcdata(free_mb_str)%></span>
+				<span class="pw-pill <%=free_kb < 15360 and 'pw-pill-amber' or 'pw-pill-green'%>"><%:Available Flash Space%>: <%=api.pcdata(free_mb_str)%></span>
 				<% end %>
 			</div>
 			<div class="pw-pkg-head-actions">
@@ -157,7 +173,7 @@ local pm_name = (api.detect_pkg_manager and api.detect_pkg_manager()) or "opkg"
 			<div class="pw-pkg-card" data-pkg-card="kwall">
 				<div class="pw-pkg-row">
 					<b style="font-size:13px;">KWall (LuCI)</b>
-					<span id="pw_ver_pill_kwall" class="pw-pill pw-pill-green" style="font-size:11.5px;"><%=xml.pcdata(kwall_ver ~= "" and kwall_ver or "-")%></span>
+					<span id="pw_ver_pill_kwall" class="pw-pill pw-pill-green" style="font-size:11.5px;"><%=api.pcdata(kwall_ver ~= "" and kwall_ver or "-")%></span>
 				</div>
 				<div class="pw-pkg-row">
 					<div class="pw-pkg-sub"><%:Package%>: <code id="pw_pkg_name_kwall">luci-app-kwall</code></div>
@@ -170,10 +186,10 @@ local pm_name = (api.detect_pkg_manager and api.detect_pkg_manager()) or "opkg"
 			<div class="pw-pkg-card" data-pkg-card="sing-box">
 				<div class="pw-pkg-row">
 					<b style="font-size:13px;">Sing-Box</b>
-					<span id="pw_ver_pill_sing-box" class="pw-pill <%=sb_ver ~= '' and 'pw-pill-blue' or 'pw-pill-red'%>" style="font-size:11.5px;"><%=xml.pcdata(sb_ver ~= "" and sb_ver or translate("Not Installed"))%></span>
+					<span id="pw_ver_pill_sing-box" class="pw-pill <%=sb_ver ~= '' and 'pw-pill-blue' or 'pw-pill-red'%>" style="font-size:11.5px;"><%=api.pcdata(sb_ver ~= "" and sb_ver or translate("Not Installed"))%></span>
 				</div>
 				<div class="pw-pkg-row">
-					<div class="pw-pkg-sub" title="<%:Path%>: <%=xml.pcdata(sb_path)%>"><%:Package%>: <code id="pw_pkg_name_sing-box"><%=xml.pcdata(sb_pkg)%></code></div>
+					<div class="pw-pkg-sub" title="<%:Path%>: <%=api.pcdata(sb_path)%>"><%:Package%>: <code id="pw_pkg_name_sing-box"><%=api.pcdata(sb_pkg)%></code></div>
 					<span id="pw_pkg_slot_sing-box">
 						<% if sb_ver == "" then %>
 						<button type="button" class="pw-bare-btn pw-pkg-mini-btn is-upg" onclick="window.pwUpgradeOpenWrtPkgs('sing-box')">⬇ <%:Install%></button>
@@ -187,7 +203,7 @@ local pm_name = (api.detect_pkg_manager and api.detect_pkg_manager()) or "opkg"
 			<div class="pw-pkg-card" data-pkg-card="chinadns-ng">
 				<div class="pw-pkg-row">
 					<b style="font-size:13px;">ChinaDNS-NG</b>
-					<span id="pw_ver_pill_chinadns-ng" class="pw-pill <%=cdns_ver ~= '' and 'pw-pill-green' or 'pw-pill-red'%>" style="font-size:11.5px;"><%=xml.pcdata(cdns_ver ~= "" and cdns_ver or translate("Not Installed"))%></span>
+					<span id="pw_ver_pill_chinadns-ng" class="pw-pill <%=cdns_ver ~= '' and 'pw-pill-green' or 'pw-pill-red'%>" style="font-size:11.5px;"><%=api.pcdata(cdns_ver ~= "" and cdns_ver or translate("Not Installed"))%></span>
 				</div>
 				<div class="pw-pkg-row">
 					<div class="pw-pkg-sub" title="<%:Required Smart DNS Shunting Component%>"><%:Package%>: <code id="pw_pkg_name_chinadns-ng">chinadns-ng</code></div>
@@ -204,10 +220,10 @@ local pm_name = (api.detect_pkg_manager and api.detect_pkg_manager()) or "opkg"
 			<div class="pw-pkg-card">
 				<div class="pw-pkg-row">
 					<b style="font-size:13px;">Dnsmasq &amp; Nftables</b>
-					<span class="pw-pill <%=dnsmasq_has_nft and 'pw-pill-green' or 'pw-pill-amber'%>" style="font-size:11.5px;"><%=dnsmasq_has_nft and "nftset ✓" or xml.pcdata(dnsmasq_ver ~= "" and dnsmasq_ver or "-")%></span>
+					<span class="pw-pill <%=dnsmasq_has_nft and 'pw-pill-green' or 'pw-pill-amber'%>" style="font-size:11.5px;"><%=dnsmasq_has_nft and "nftset ✓" or api.pcdata(dnsmasq_ver ~= "" and dnsmasq_ver or "-")%></span>
 				</div>
 				<div class="pw-pkg-row">
-					<div class="pw-pkg-sub">Dnsmasq <%=xml.pcdata(dnsmasq_ver ~= "" and dnsmasq_ver or "-")%> · nft <%=xml.pcdata(nft_ver ~= "" and nft_ver or "-")%></div>
+					<div class="pw-pkg-sub">Dnsmasq <%=api.pcdata(dnsmasq_ver ~= "" and dnsmasq_ver or "-")%> · nft <%=api.pcdata(nft_ver ~= "" and nft_ver or "-")%></div>
 				</div>
 			</div>
 		</div>

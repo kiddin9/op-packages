@@ -254,6 +254,9 @@ msgstr "Iniciar sesión"
 msgid "Logout"
 msgstr "Cerrar sesión"
 
+msgid "Maker"
+msgstr "Fabricante"
+
 msgid "MAC"
 msgstr "MAC"
 

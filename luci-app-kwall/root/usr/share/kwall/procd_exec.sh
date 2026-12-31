@@ -30,19 +30,25 @@ if [ "$INST_ID" = "sing-box_global" ] && [ -r "${TMP_PATH}/var" ]; then
 		_now_s=$(date +%s 2>/dev/null || echo 0)
 		_prev_ts=0
 		_prev_cnt=0
+		_win_ts=0
 		if [ -r "$_rs_file" ]; then
-			read -r _prev_ts _prev_cnt < "$_rs_file" 2>/dev/null || true
+			read -r _prev_ts _prev_cnt _win_ts < "$_rs_file" 2>/dev/null || true
 		fi
 		case "$_prev_ts:$_prev_cnt" in
 			[0-9]*:[0-9]*) ;;
-			*) _prev_ts=0; _prev_cnt=0 ;;
+			*) _prev_ts=0; _prev_cnt=0; _win_ts=0 ;;
 		esac
-		if [ "${_now_s:-0}" -gt 0 ] && [ "${_prev_ts:-0}" -gt 0 ] && [ $((_now_s - _prev_ts)) -lt 3600 ] 2>/dev/null; then
+		case "${_win_ts:-0}" in
+			''|*[!0-9]*) _win_ts=0 ;;
+		esac
+		[ "${_win_ts:-0}" -gt 0 ] 2>/dev/null || _win_ts="$_prev_ts"
+		if [ "${_now_s:-0}" -gt 0 ] && [ "${_win_ts:-0}" -gt 0 ] && [ $((_now_s - _win_ts)) -ge 0 ] && [ $((_now_s - _win_ts)) -lt 3600 ] 2>/dev/null; then
 			_cur_cnt=$((_prev_cnt + 1))
 		else
 			_cur_cnt=1
+			_win_ts="${_now_s:-0}"
 		fi
-		printf '%s %s\n' "${_now_s:-0}" "$_cur_cnt" > "$_rs_file" 2>/dev/null || true
+		printf '%s %s %s\n' "${_now_s:-0}" "$_cur_cnt" "${_win_ts:-0}" > "$_rs_file" 2>/dev/null || true
 		if [ "$_cur_cnt" -ge 4 ] 2>/dev/null; then
 			_app_sh="/usr/share/${CONFIG}/app.sh"
 			if [ ! -f "$_app_sh" ]; then

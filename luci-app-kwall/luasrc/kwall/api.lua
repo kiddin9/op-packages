@@ -13,6 +13,38 @@ datatypes = require "luci.cbi.datatypes"
 jsonc = require "luci.jsonc"
 i18n = require "luci.i18n"
 
+if not os.getenv("REQUEST_METHOD") then
+	local _ok_cfg, _lcfg = pcall(require, "luci.config")
+	local _lang = uci:get("luci", "main", "lang") or "auto"
+	if _lang == "auto" and _ok_cfg and _lcfg and _lcfg.main and _lcfg.main.auto_lang then
+		_lang = _lcfg.main.auto_lang
+	end
+	if _lang == "auto" then
+		_lang = i18n.default or "en"
+		for k in util.kspairs(uci:get_all("luci", "languages") or {}) do
+			if k:sub(1, 1) ~= "." and k ~= "en" then
+				_lang = k
+				break
+			end
+		end
+	end
+	if i18n.setlanguage then
+		pcall(i18n.setlanguage, _lang)
+	end
+end
+
+local _ok_xml, _luci_xml = pcall(require, "luci.xml")
+local _raw_pcdata = (_ok_xml and _luci_xml and _luci_xml.pcdata) or (util and util.pcdata)
+function pcdata(val)
+	if val == nil then return "" end
+	local s = tostring(val)
+	if _raw_pcdata then
+		local r = _raw_pcdata(s)
+		if r ~= nil then return r end
+	end
+	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&#34;"):gsub("'", "&#39;"))
+end
+
 -- Guard against OpenWrt luci.jsonc.stringify emitting `null` when a non-cyclic Lua table is referenced in two places (e.g. dns.rules & route.rules)
 local function _unshare_json_tables(v, active, visited)
 	if type(v) ~= "table" then return v end
@@ -442,12 +474,6 @@ local function exec_locked_uci_batch(cmds_tbl)
 	return exec_call(string.format("( %s\n%s ) 9>%s", flock_sh, table.concat(cmds_tbl, "\n"), q_lock))
 end
 
-function sh_uci_get(config, section, option)
-	local target = string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
-	local _, val = exec_call("uci -q get " .. util.shellquote(target))
-	return val
-end
-
 function sh_uci_set(config, section, option, val, commit)
 	local cmds = {}
 	if option == nil or option == "" then
@@ -469,17 +495,6 @@ function sh_uci_set(config, section, option, val, commit)
 	exec_locked_uci_batch(cmds)
 end
 
-function sh_uci_del(config, section, option, commit)
-	local target = (option ~= nil and option ~= "")
-		and string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
-		or string.format("%s.%s", tostring(config), tostring(section))
-	local cmds = { "uci -q delete " .. util.shellquote(target) }
-	if commit then
-		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(config))
-	end
-	exec_locked_uci_batch(cmds)
-end
-
 function sh_uci_reorder(config, section, index, commit)
 	local expr = string.format("%s.%s=%d", tostring(config), tostring(section), tonumber(index) or 0)
 	local cmds = { "uci -q reorder " .. util.shellquote(expr) }
@@ -487,19 +502,6 @@ function sh_uci_reorder(config, section, index, commit)
 		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(config))
 	end
 	exec_locked_uci_batch(cmds)
-end
-
-function sh_uci_add(config, stype, commit)
-	local cmds = { "uci -q add " .. util.shellquote(tostring(config)) .. " " .. util.shellquote(tostring(stype)) }
-	if commit then
-		cmds[#cmds + 1] = "uci -q commit " .. util.shellquote(tostring(config))
-	end
-	local _, sid = exec_locked_uci_batch(cmds)
-	return trim(sid or "")
-end
-
-function sh_uci_commit(config)
-	exec_locked_uci_batch({ "uci -q commit " .. util.shellquote(tostring(config)) })
 end
 
 function ensure_singleton_sections(types_list)
@@ -1789,11 +1791,11 @@ function get_valid_nodes()
 			local type_name = (e.type == "sing-box") and "Sing-Box" or e.type
 			if e.protocol and (e.protocol == "_shunt" or e.protocol == "_iface" or e.protocol == "_urltest") then
 				if e.protocol == "_shunt" then
-					e["remark"] = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
+					e["remark"] = trim(string.format("%s：[%s]", type_name, i18n.translate("Simple Shunt")))
 				elseif e.protocol == "_urltest" and sb_ext and e.urltest_group_type == "fallback" then
-					e["remark"] = trim("%s：[%s]" % {type_name .. " " .. i18n.translate("Fallback"), e.remarks})
+					e["remark"] = trim(string.format("%s：[%s]", type_name .. " " .. i18n.translate("Fallback"), e.remarks))
 				else
-					e["remark"] = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(e.protocol), e.remarks})
+					e["remark"] = trim(string.format("%s：[%s]", type_name .. " " .. i18n.translatef(e.protocol), e.remarks))
 				end
 				e["node_type"] = "special"
 				if not e.group or e.group == "" then
@@ -1803,12 +1805,10 @@ function get_valid_nodes()
 				end
 			elseif not (e.protocol and e.protocol:find("^_")) then
 				if has_valid_node_endpoint(e) then
-					local address = e.address or ""
 					if e.type == "sing-box" and e.protocol then
 						type_name = type_name .. " " .. format_singbox_proto_label(e)
 					end
-					if address ~= "" and is_ipv6(address) then address = get_ipv6_full(address) end
-					e["remark"] = trim("%s：[%s]" % {type_name, e.remarks})
+						e["remark"] = trim(string.format("%s：[%s]", type_name, e.remarks))
 					e.node_type = "normal"
 					if not e.group or e.group == "" then
 						default_nodes[#default_nodes + 1] = e
@@ -2061,7 +2061,7 @@ function get_bin_version_cache(file, cmd, sb_tags)
 			version = output:match("^sing%-box%s+version%s+(%S+)") or ""
 			tags = trim(output:match("\nTags:[ \t]*([^\r\n]*)"))
 		else
-			version = sys.exec(string.format("echo -n $(%s %s)", util.shellquote(file), cmd))
+			version = trim(sys.exec(string.format("%s %s 2>/dev/null", util.shellquote(file), cmd)) or "")
 		end
 		if version and version ~= "" then
 			if cache_file then
@@ -2141,17 +2141,16 @@ function get_singbox_version_alert_html()
 	if ok then
 		return nil
 	end
-	local xml = require "luci.xml"
-	local disp_ver = xml.pcdata((cur_ver and cur_ver ~= "") and cur_ver or i18n.translate("Unknown"))
+	local disp_ver = (cur_ver and cur_ver ~= "") and cur_ver or i18n.translate("Unknown")
 	return string.format(
 		'<div class="alert-message danger pw-inline-alert">' ..
 		'<div class="pw-alert-body"><b>%s</b>：%s</div>' ..
 		'<div class="pw-alert-actions"><a class="btn cbi-button cbi-button-action important" href="%s" style="text-decoration:none;">%s →</a></div>' ..
 		'</div>',
-		xml.pcdata(i18n.translate("Sing-Box Version Too Low")),
-		xml.pcdata(i18n.translatef("Current Sing-Box version (%s) is below the minimum supported baseline (%s+). Sing-Box startup will abort with an error until upgraded.", disp_ver, SINGBOX_MIN_VERSION)),
+		pcdata(i18n.translate("Sing-Box Version Too Low")),
+		pcdata(i18n.translatef("Current Sing-Box version (%s) is below the minimum supported baseline (%s+). Sing-Box startup will abort with an error until upgraded.", disp_ver, SINGBOX_MIN_VERSION)),
 		url("other") .. "?tab=maintain",
-		xml.pcdata(i18n.translate("System & Maintain"))
+		pcdata(i18n.translate("System & Maintain"))
 	)
 end
 
@@ -2784,13 +2783,11 @@ function run_bg_pkg_batch_worker()
 
 		clear_bin_version_caches()
 		del_cache_var("SINGBOX_CLASH_API")
+		pcall(fs.remove, TMP_PATH .. "/hot_reload_snap.json")
 
 		if updated_self then
 			if fs.access("/etc/uci-defaults/luci-app-kwall") then
 				sys.call("sh /etc/uci-defaults/luci-app-kwall >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall")
-			end
-			if fs.access("/etc/uci-defaults/luci-app-kwall_server") then
-				sys.call("sh /etc/uci-defaults/luci-app-kwall_server >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall_server")
 			end
 			sys.call("rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* >/dev/null 2>&1; rm -rf /tmp/luci-modulecache/ >/dev/null 2>&1; /etc/init.d/rpcd reload >/dev/null 2>&1")
 		end
@@ -2813,9 +2810,9 @@ function run_bg_pkg_batch_worker()
 		end
 
 		local restart_delay = updated_self and "sleep 2; " or ""
-		if client_running or uci_get_c("@global[0]", "enabled") == "1" then
+		if client_running or uci_get_c("@global[0]", "enabled") == "1" or uci_get_c("@global[0]", "socks_enabled") == "1" then
 			append_log("正在平滑重启 KWall 服务加载最新组件...")
-			sys.call("(" .. restart_delay .. "/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+			sys.call("(" .. restart_delay .. "/etc/init.d/kwall restart pkg_upgrade) </dev/null >/dev/null 2>&1 &")
 		end
 		if server_running then
 			sys.call("(" .. restart_delay .. "/etc/init.d/kwall_server restart) </dev/null >/dev/null 2>&1 &")
@@ -2844,7 +2841,6 @@ end
 function get_version()
 	local version
 	local version_file = CACHE_PATH .. "/kwall_version"
-	sys.call("mkdir -p " .. CACHE_PATH)
 	if fs.access(version_file) then
 		version = fs.readfile(version_file)
 	else
@@ -2868,6 +2864,7 @@ function get_version()
 			end
 		end
 		if version ~= "" then
+			fs.mkdirr(CACHE_PATH)
 			fs.writefile(version_file, version)
 		end
 	end
@@ -2880,117 +2877,137 @@ function is_js_luci()
 	return fs.stat("/www/luci-static/resources/uci.js", "type") == "reg"
 end
 
+function has_nonempty_list(val)
+	if type(val) == "table" then
+		for _, item in ipairs(val) do
+			if trim(tostring(item or "")) ~= "" then return true end
+		end
+		return false
+	elseif type(val) == "string" then
+		return trim(val) ~= ""
+	end
+	return false
+end
+
+function compute_sub_filter_mode(discard_val, keep_val)
+	local has_d = has_nonempty_list(discard_val)
+	local has_k = has_nonempty_list(keep_val)
+	if has_d and has_k then
+		return "4"
+	elseif has_d then
+		return "1"
+	elseif has_k then
+		return "2"
+	end
+	return "0"
+end
+
 function set_default_cbi()
 	local cbi = require "luci.cbi"
-	if true then
-		--Map
-		local Map = cbi.Map
-		local default_init = Map.__init__
-		local default_get = Map.get
-		local default_set = Map.set
-		local default_del = Map.del
-		function Map.__init__(self, config, ...)
-			if not config then config = c_config end
-			if config == c_config and finded_com("sing-box") and not uci_get_c("simpleshunt") then
-				local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
-				if ok_su and su and su.ensure_singleton_shunt then
-					pcall(su.ensure_singleton_shunt)
-				end
-			end
-			default_init(self, config, ...)
-			self.api = require "luci.kwall.api"
-			if is_js_luci() == true then
-				self.apply_on_parse = false
-				self.is_js_luci = true
+	--Map
+	local Map = cbi.Map
+	local default_init = Map.__init__
+	local default_get = Map.get
+	local default_set = Map.set
+	local default_del = Map.del
+	function Map.__init__(self, config, ...)
+		if not config then config = c_config end
+		if config == c_config and finded_com("sing-box") and not uci_get_c("simpleshunt") then
+			local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
+			if ok_su and su and su.ensure_singleton_shunt then
+				pcall(su.ensure_singleton_shunt)
 			end
 		end
-		function Map.get(self, section, option)
-			local real_sec = section and resolve_uci_section(self.uci, self.config, section, false) or section
-			return default_get(self, real_sec, option)
-		end
-		function Map.set(self, section, option, value)
-			local real_sec = section and resolve_uci_section(self.uci, self.config, section, true) or section
-			return default_set(self, real_sec, option, value)
-		end
-		function Map.del(self, section, option)
-			local real_sec = section and resolve_uci_section(self.uci, self.config, section, false) or section
-			return default_del(self, real_sec, option)
-		end
-		function Map.foreach(self, stype, func)
-			self.uci:foreach(self.config, stype, func)
-		end
-		function Map.template_path(self, template)
-			return appname .. template
-		end
-		function Map.appendTemplate(self, template, data)
-			local obj = cbi.Template(self:template_path(template))
-			obj.map = self
-			if data and next(data) then
-				for k, v in pairs(data) do
-					obj[k] = v
-				end
-			end
-			self:append(obj)
-			return obj
+		default_init(self, config, ...)
+		self.api = require "luci.kwall.api"
+		if is_js_luci() == true then
+			self.apply_on_parse = false
+			self.is_js_luci = true
 		end
 	end
-	if true then
-		--AbstractSection
-		local AbstractSection = cbi.AbstractSection
-		function AbstractSection.appendTemplate(self, template, data)
-			local obj = cbi.Template(self.map:template_path(template))
-			obj.map = self.map
-			obj.section = self
-			if data and next(data) then
-				for k, v in pairs(data) do
-					obj[k] = v
-				end
+	function Map.get(self, section, option)
+		local real_sec = section and resolve_uci_section(self.uci, self.config, section, false) or section
+		return default_get(self, real_sec, option)
+	end
+	function Map.set(self, section, option, value)
+		local real_sec = section and resolve_uci_section(self.uci, self.config, section, true) or section
+		return default_set(self, real_sec, option, value)
+	end
+	function Map.del(self, section, option)
+		local real_sec = section and resolve_uci_section(self.uci, self.config, section, false) or section
+		return default_del(self, real_sec, option)
+	end
+	function Map.foreach(self, stype, func)
+		self.uci:foreach(self.config, stype, func)
+	end
+	function Map.template_path(self, template)
+		return appname .. template
+	end
+	function Map.appendTemplate(self, template, data)
+		local obj = cbi.Template(self:template_path(template))
+		obj.map = self
+		if data and next(data) then
+			for k, v in pairs(data) do
+				obj[k] = v
 			end
-			self:append(obj)
-			return obj
 		end
+		self:append(obj)
+		return obj
 	end
-	if true then
-		--Table
-		local Table = cbi.Table
-		local default_init = Table.__init__
-		function Table.__init__(self, form, ...)
-			default_init(self, form, ...)
-			-- Table 的 map 是独立数据源，需要从所属表单传递 API
-			self.map.api = form.api
-		end
-	end
-	if true then
-		--TextValue
-		local TextValue = cbi.TextValue
-		local default_init = TextValue.__init__
-		function TextValue.__init__(self, ...)
-			default_init(self, ...)
-			self.template  = appname .. "/cbi/tvalue"
-		end
-	end
-	if true then
-		--DynamicList
-		local DynamicList = cbi.DynamicList
-		function DynamicList.write(self, section, value)
-			local new_t = {}
-			if type(value) == "table" then
-				new_t = table_remove_duplicates(value)
-			else
-				new_t = { value }
+
+	--AbstractSection
+	local AbstractSection = cbi.AbstractSection
+	function AbstractSection.appendTemplate(self, template, data)
+		local obj = cbi.Template(self.map:template_path(template))
+		obj.map = self.map
+		obj.section = self
+		if data and next(data) then
+			for k, v in pairs(data) do
+				obj[k] = v
 			end
-			local new_val
-			if self.cast == "string" then
-				new_val = table.concat(new_t, " ")
-			else
-				new_val = new_t
-			end
-			return cbi.AbstractValue.write(self, section, new_val)
 		end
+		self:append(obj)
+		return obj
 	end
-	if true then
-		--HideValue
-		local HideValue = util.class(cbi.DummyValue)
+
+	--Table
+	local Table = cbi.Table
+	local default_table_init = Table.__init__
+	function Table.__init__(self, form, ...)
+		default_table_init(self, form, ...)
+		self.map.api = form.api
+	end
+
+	--TextValue
+	local TextValue = cbi.TextValue
+	local default_tval_init = TextValue.__init__
+	function TextValue.__init__(self, ...)
+		default_tval_init(self, ...)
+		self.template = appname .. "/cbi/tvalue"
+	end
+
+	--DynamicList
+	local DynamicList = cbi.DynamicList
+	function DynamicList.write(self, section, value)
+		local new_t = {}
+		if type(value) == "table" then
+			new_t = table_remove_duplicates(value)
+		else
+			new_t = { value }
+		end
+		local new_val
+		if self.cast == "string" then
+			new_val = table.concat(new_t, " ")
+		else
+			new_val = new_t
+		end
+		return cbi.AbstractValue.write(self, section, new_val)
+	end
+
+	--HideValue (injected into both luci.cbi and caller CBI fenv to prevent cold-start nil crash)
+	local HideValue = cbi.HideValue
+	if not HideValue then
+		HideValue = util.class(cbi.DummyValue)
 		function HideValue.__init__(self, ...)
 			cbi.DummyValue.__init__(self, ...)
 			self.template = self.map:template_path("/cbi/hidevalue")
@@ -2998,6 +3015,37 @@ function set_default_cbi()
 		end
 		cbi.HideValue = HideValue
 	end
+	local ok_env, caller_env = pcall(getfenv, 2)
+	if ok_env and type(caller_env) == "table" and caller_env ~= _G then
+		rawset(caller_env, "HideValue", HideValue)
+	end
+end
+
+-- Preview overrides cfgvalue only for the current GET render; POST rebuilds controls against real UCI values.
+function cbi_preview(option, key, choices)
+	local http = require "luci.http"
+	local section = option.section.section
+	if http.getenv("REQUEST_METHOD") ~= "GET" or http.formvalue("cbi.submit") then
+		return option:formvalue(section) or option:cfgvalue(section)
+	end
+	local value = http.formvalue("pw_" .. key)
+	if type(value) == "string" and (not choices or choices[value]) then
+		option.cfgvalue = function() return value end
+		return value, true
+	end
+	return option:cfgvalue(section)
+end
+
+function cbi_preview_protocol(s, parent)
+	local option = s.fields.protocol
+	local choices = {}
+	for _, key in ipairs(option.keylist or {}) do choices[key] = true end
+	local protocol, preview = cbi_preview(option, "protocol", choices)
+	if not choices[protocol] then protocol = option.keylist and option.keylist[1] or protocol end
+	if parent and type(parent.val) == "table" then
+		parent.val.protocol = protocol
+	end
+	return protocol, preview
 end
 
 function set_type_cbi(s)
@@ -3106,6 +3154,16 @@ function set_type_cbi(s)
 end
 
 function type_cbi_section(s, s2)
+	if not s2.fields.protocol and s.fields and s.fields.type and type(s.fields.type.write) == "function" then
+		local type_option = s.fields.type
+		local write_type = type_option.write
+		function type_option.write(self, section, value)
+			if value == s2.type_name then
+				self.map:del(section, "protocol")
+			end
+			return write_type(self, section, value)
+		end
+	end
 	for i, v in ipairs(s2.children) do
 		local o = s2.children[i]
 		o.section = s
@@ -3116,18 +3174,12 @@ end
 
 function return_map(map)
 	local cbi = require "luci.cbi"
-	if true then
-		-- header
-		local header = cbi.Template(appname .. "/cbi/header")
-		header.map = map
-		table.insert(map.children, 1, header)
-	end
-	if true then
-		-- footer
-		local footer = cbi.Template(appname .. "/cbi/footer")
-		footer.map = map
-		map:append(footer)
-	end
+	local header = cbi.Template(appname .. "/cbi/header")
+	header.map = map
+	table.insert(map.children, 1, header)
+	local footer = cbi.Template(appname .. "/cbi/footer")
+	footer.map = map
+	map:append(footer)
 	return map
 end
 
@@ -4690,7 +4742,10 @@ function infer_remark_country_code(remarks)
 end
 
 function read_node_loc_cache()
-	local cache_file = TMP_PATH .. "/node_loc.cache"
+	local cache_file = CACHE_PATH .. "/node_loc.cache"
+	if not fs.access(cache_file) then
+		cache_file = TMP_PATH .. "/node_loc.cache"
+	end
 	local map = {}
 	if not fs.access(cache_file) then return map end
 	local now = os.time() or 0
@@ -4971,27 +5026,19 @@ function clash_api_batch_delete_connections(conn_ids)
 	return #clean_ids
 end
 
-function read_monotonic_uptime_ms()
-	local f = io.open("/proc/uptime", "r")
-	if f then
-		local line = f:read("*l") or ""
-		f:close()
-		local sec = tonumber(line:match("^([0-9%.]+)"))
-		if sec and sec >= 0 then
-			return math.floor(sec * 1000 + 0.5)
-		end
-	end
-	return (os.time() or 0) * 1000
-end
+
 
 local CRON_LEDGER_MAX = 40
 local function cron_ledger_path()
-	return TMP_PATH .. "/cron_ledger.json"
+	return CACHE_PATH .. "/cron_ledger.json"
 end
 
 function read_cron_ledger()
 	local p = cron_ledger_path()
-	if not fs.access(p) then return {} end
+	if not fs.access(p) then
+		p = TMP_PATH .. "/cron_ledger.json"
+		if not fs.access(p) then return {} end
+	end
 	local raw = fs.readfile(p) or ""
 	if raw == "" then return {} end
 	local ok, tbl = pcall(jsonc.parse, raw)
@@ -5003,7 +5050,7 @@ end
 
 function append_cron_ledger(entry)
 	if type(entry) ~= "table" then return false end
-	pcall(fs.mkdirr, TMP_PATH)
+	pcall(fs.mkdirr, CACHE_PATH)
 	local list = read_cron_ledger()
 	local rec = {
 		ts = tonumber(entry.ts) or (os.time() or 0),
@@ -5030,6 +5077,7 @@ end
 
 function clear_cron_ledger()
 	pcall(fs.remove, cron_ledger_path())
+	pcall(fs.remove, TMP_PATH .. "/cron_ledger.json")
 	return true
 end
 
@@ -6508,24 +6556,6 @@ function get_socks_backup_nodes(id)
 	return table.concat(backup_nodes, " ")
 end
 
-function get_core(field, candidates)
-	local v = uci_get_c("@global_subscribe[0]", field)
-	if not v or v == "" then
-		v = uci_get_c("@global_subscribe[0]", "default_core_type")
-	end
-	if v and v ~= "" then
-		for _, c in ipairs(candidates) do
-			if c[2] == v and c[1] then
-				return v
-			end
-		end
-	end
-	for _, c in ipairs(candidates) do
-		if c[1] then return c[2] end
-	end
-	return nil
-end
-
 function fetch_cert_details(host, port, sni, timeout, http3)
 	if not host or host == "" then return nil end
 	port = tonumber(port) or 443
@@ -6614,7 +6644,6 @@ function fetch_cert_sha256(host, port, sni, timeout, http3)
 	port = tonumber(port) or 443
 	local raw_host = get_ipv6_only(host)
 	if raw_host == "" then raw_host = host end
-	local addr_host = is_ipv6(host) and get_ipv6_full(host) or host
 	sni = trim(tostring(sni or ""))
 	if sni == "" then sni = raw_host end
 	timeout = tonumber(timeout) or 5
@@ -6622,7 +6651,7 @@ function fetch_cert_sha256(host, port, sni, timeout, http3)
 	if info and type(info.cert_sha256) == "string" and info.cert_sha256 ~= "" then
 		return info.cert_sha256:upper()
 	end
-	return 
+	return ""
 end
 
 function sha256_to_base64(str)
@@ -6761,9 +6790,9 @@ function table_remove_duplicates(t)
 end
 
 function gen_wireguard_key()
-	if sys.call("command -v wg >/dev/null") == 0 then
-		local private_key = sys.exec('echo -n $(wg genkey)')
-		local public_key = sys.exec('echo -n $(echo "%s" | wg pubkey)' % private_key)
+	if sys.call("command -v wg >/dev/null 2>&1") == 0 then
+		local private_key = trim(sys.exec("wg genkey 2>/dev/null") or "")
+		local public_key = (private_key ~= "") and trim(sys.exec("printf '%s\n' " .. util.shellquote(private_key) .. " | wg pubkey 2>/dev/null") or "") or ""
 		return {
 			private_key = private_key,
 			public_key = public_key
@@ -6902,17 +6931,22 @@ end
 
 -- 3-Tier Zero-Friction Reload Engine (Tier 1: Clash API Hot-Switch, Tier 2: Fast Core Reload, Tier 3: Full Firewall Reload)
 local HOT_RELOAD_SNAP_FILE = TMP_PATH .. "/hot_reload_snap.json"
-local LAST_RELOAD_FILE = TMP_PATH .. "/last_reload.json"
+local LAST_RELOAD_FILE = CACHE_PATH .. "/last_reload.json"
 
 local FW_SECTION_TYPES = {
 	global = true,
 	global_forwarding = true,
 	global_other = true,
-	global_delay = true,
 	global_app = true,
-	global_singbox = true,
 	lan_acl = true,
 	socks = true,
+}
+
+local NODE_META_TOPO_SKIP_KEYS = {
+	user_edited = true,
+	sub_orig = true,
+	add_mode = true,
+	add_from = true,
 }
 
 local CRON_OPT_KEYS = {
@@ -6938,6 +6972,9 @@ local GLOBAL_FW_SKIP_KEYS = {
 local GLOBAL_TOPO_SKIP_KEYS = {
 	node = true,
 	flush_set = true,
+	log_node = true,
+	loglevel = true,
+	log_chinadns_ng = true,
 	lan_access_mode = true,
 	lan_ifaces = true,
 	local_bypass_svcs = true,
@@ -6990,7 +7027,7 @@ end
 
 function record_reload_telemetry(mode)
 	if not mode or mode == "" then return false end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	fs.writefile(LAST_RELOAD_FILE, jsonc.stringify({
 		ts = os.time(),
 		mode = tostring(mode),
@@ -6999,8 +7036,12 @@ function record_reload_telemetry(mode)
 end
 
 function get_last_reload_info()
-	if not fs.access(LAST_RELOAD_FILE) then return nil end
-	local d = jsonc.parse(fs.readfile(LAST_RELOAD_FILE) or "")
+	local f = LAST_RELOAD_FILE
+	if not fs.access(f) then
+		f = TMP_PATH .. "/last_reload.json"
+		if not fs.access(f) then return nil end
+	end
+	local d = jsonc.parse(fs.readfile(f) or "")
 	if type(d) ~= "table" then return nil end
 	return {
 		ts = tonumber(d.ts) or 0,
@@ -7025,14 +7066,18 @@ function build_hot_reload_state(custom_uci)
 
 	-- Iterate explicit section types deterministically across all libuci builds
 	local sections = {}
+	local has_fav_weighted_urltest = false
 	for _, st in ipairs({
 		"global", "global_forwarding", "global_singbox",
-		"global_other", "global_delay", "global_rules", "global_app",
+		"global_other", "global_rules", "global_app",
 		"global_subscribe", "subscribe_list", "nodes", "simple_shunt_rule",
 		"lan_acl", "socks"
 	}) do
 		cur_uci:foreach(c_config, st, function(s)
 			sections[#sections + 1] = s
+			if st == "nodes" and s.protocol == "_urltest" and (tonumber(s.urltest_keep_top) or 0) > 0 then
+				has_fav_weighted_urltest = true
+			end
 		end)
 	end
 
@@ -7050,7 +7095,7 @@ function build_hot_reload_state(custom_uci)
 			end
 		end
 
-		-- 1) Core & DNS topology digest (excludes pure kernel lan_acl & volatile metadata)
+		-- 1) Core & DNS topology digest (excludes pure kernel lan_acl, UI preferences & volatile metadata)
 		if stype ~= "lan_acl" then
 			local tkeys = {}
 			for k, _ in pairs(s) do
@@ -7058,8 +7103,14 @@ function build_hot_reload_state(custom_uci)
 					local skip = false
 					if stype == "global" and GLOBAL_TOPO_SKIP_KEYS[k] then
 						skip = true
-					elseif stype == "nodes" and s.protocol == "_shunt" and (k == "default_node" or k == "default_node_auto") then
+					elseif stype == "global_other" and k ~= "bypass_node" then
 						skip = true
+					elseif stype == "nodes" then
+						if NODE_META_TOPO_SKIP_KEYS[k] or (k == "is_fav" and not has_fav_weighted_urltest) then
+							skip = true
+						elseif s.protocol == "_shunt" and (k == "default_node" or k == "default_node_auto") then
+							skip = true
+						end
 					elseif stype == "simple_shunt_rule" and k == "node" then
 						skip = true
 					elseif stype == "global_rules" and (k == "last_mod" or k:match("_url$") or k:match("_update$")) then
@@ -7092,6 +7143,8 @@ function build_hot_reload_state(custom_uci)
 				if k:sub(1, 1) ~= "." then
 					local keep = true
 					if stype == "global" and GLOBAL_FW_SKIP_KEYS[k] then
+						keep = false
+					elseif stype == "global_other" and k ~= "bypass_node" then
 						keep = false
 					elseif (stype == "global_rules" or stype == "subscribe_list") and not CRON_OPT_KEYS[k] then
 						keep = false
@@ -7220,6 +7273,11 @@ function build_hot_reload_state(custom_uci)
 		fw_parts[#fw_parts + 1] = "fw_lan:" .. lf .. ":" .. (md5_string(raw_lf) or tostring(#raw_lf))
 	end
 
+	local mo = (type(read_mode_override) == "function") and read_mode_override() or { active = false }
+	local mo_sig = (mo and mo.active) and (tostring(mo.mode or "") .. ":" .. tostring(mo.leaf_node or "")) or "off"
+	topo_parts[#topo_parts + 1] = "mode_override:" .. mo_sig
+	fw_parts[#fw_parts + 1] = "mode_override:" .. mo_sig
+
 	local flush_flag = tostring(cur_uci:get(c_config, "@global[0]", "flush_set") or "0")
 	local g_enabled_flag = tostring(cur_uci:get(c_config, "@global[0]", "enabled") or "0")
 	local normal_node_cnt = 0
@@ -7241,8 +7299,10 @@ function build_hot_reload_state(custom_uci)
 		global_runner_kind = global_runner_kind,
 		global_enabled = g_enabled_flag,
 		failover_enable = g_fo_en,
-		failover_should_run = (g_enabled_flag == "1" and g_fo_en == "1" and fo_eligible_target and normal_node_cnt >= 2),
+		failover_should_run = (not (mo and mo.active)) and (g_enabled_flag == "1" and g_fo_en == "1" and fo_eligible_target and normal_node_cnt >= 2),
 		mode = is_shunt and "shunt" or "global",
+		mode_override_active = (mo and mo.active == true) or false,
+		mode_override_sig = mo_sig,
 		global_node = g_node,
 		shunt_default = shunt_def,
 		shunt_rules = shunt_rules,
@@ -7351,6 +7411,9 @@ function can_hot_reload_cursor(custom_uci)
 
 	local ok, cur = pcall(build_hot_reload_state, custom_uci)
 	if not ok or not cur or cur.flush_set == "1" then return false end
+	if cur.mode_override_active or snap.mode_override_active or (cur.mode_override_sig or "off") ~= (snap.mode_override_sig or "off") then
+		return false
+	end
 	if cur.topology_hash ~= snap.topology_hash or cur.mode ~= snap.mode then
 		return false
 	end
@@ -7401,6 +7464,7 @@ end
 local function check_fast_core_reload_eligibility(snap, cur, allow_same_hash)
 	if type(snap) ~= "table" or type(cur) ~= "table" then return false end
 	if cur.global_enabled and cur.global_enabled ~= "1" then return false end
+	if cur.mode_override_active or snap.mode_override_active or (cur.mode_override_sig or "off") ~= (snap.mode_override_sig or "off") then return false end
 	if not snap.firewall_hash or snap.firewall_hash == "" then return false end
 	if cur.flush_set == "1" then return false end
 	if cur.mode ~= snap.mode then return false end
@@ -7583,6 +7647,7 @@ function try_clash_api_hot_reload()
 
 	local ok, cur = pcall(build_hot_reload_state)
 	if not ok or not cur or cur.flush_set == "1" or cur.global_enabled ~= "1" then return false end
+	if cur.mode_override_active or snap.mode_override_active or (cur.mode_override_sig or "off") ~= (snap.mode_override_sig or "off") then return false end
 	local fo_alive = is_failover_daemon_alive()
 	if cur.failover_should_run and not fo_alive then return false end
 	if cur.failover_enable == "0" and (fo_alive or get_cache_var("FAILOVER_ACTIVE") == "1") then return false end
@@ -7689,16 +7754,20 @@ function try_clash_api_hot_reload()
 	local cdata = hot_clash_req(api_port, secret, "GET", "/connections")
 	if cdata and type(cdata.connections) == "table" then
 		local changed_sels = {}
+		local ids_to_close = {}
 		for _, m in ipairs(mutations) do changed_sels[m.selector] = true end
 		for _, conn in ipairs(cdata.connections) do
 			if conn.id and type(conn.chains) == "table" then
 				for _, ch in ipairs(conn.chains) do
 					if changed_sels[ch] then
-						hot_clash_req(api_port, secret, "DELETE", "/connections/" .. tostring(conn.id))
+						ids_to_close[#ids_to_close + 1] = tostring(conn.id)
 						break
 					end
 				end
 			end
+		end
+		if #ids_to_close > 0 then
+			pcall(clash_api_batch_delete_connections, ids_to_close)
 		end
 	end
 
@@ -7792,7 +7861,7 @@ function get_delays_cache_file()
 	return CACHE_PATH .. "/delays_cache.json"
 end
 local function get_node_loc_detail_file()
-	return TMP_PATH .. "/node_loc_detail.json"
+	return CACHE_PATH .. "/node_loc_detail.json"
 end
 
 function classify_delay_error(err_msg, curl_rc, http_code)
@@ -7911,7 +7980,7 @@ function get_lan_candidate_interfaces()
 		if d:find("^pppoe") or d:find("^tun") or d:find("^tap") or d:find("^kwl")
 			or d:find("^utun") or d:find("^tailscale") or d:find("^zt")
 			or d:find("^docker") or d:find("^veth") or d:find("^ifb")
-			or d:find("^ ip6") or d:find("^sit") or d:find("^gre") then
+			or d:find("^ip6") or d:find("^sit") or d:find("^gre") then
 			return true
 		end
 		return false
@@ -8132,12 +8201,16 @@ function extract_importable_links_from_messy_text(raw_text)
 end
 
 local function get_udp_cache_file()
-	return TMP_PATH .. "/udp_test.json"
+	return CACHE_PATH .. "/udp_test.json"
 end
 
 function read_udp_cache()
-	if not fs.access(get_udp_cache_file()) then return {} end
-	local raw = fs.readfile(get_udp_cache_file())
+	local f = get_udp_cache_file()
+	if not fs.access(f) then
+		f = TMP_PATH .. "/udp_test.json"
+		if not fs.access(f) then return {} end
+	end
+	local raw = fs.readfile(f)
 	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
 	return (type(tbl) == "table") and tbl or {}
 end
@@ -8145,7 +8218,7 @@ end
 function record_udp_cache(nid, entry)
 	nid = trim(tostring(nid or ""))
 	if nid == "" or type(entry) ~= "table" then return end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local tbl = read_udp_cache()
 	entry.ts = tonumber(entry.ts) or os.time() or 0
 	tbl[nid] = entry
@@ -8409,18 +8482,31 @@ function run_batch_singbox_harness(node_ids, worker_fn, opts)
 			))
 			sb_pid = tonumber(trim(fs.readfile(pid_f) or ""))
 
-			-- Wait up to 1.2s for first port to accept TCP
+			-- Wait up to 1.2s for first port to accept TCP (abort immediately if sing-box exited)
 			local first_p = valid_sb_items[1].port
+			local sb_ready = false
 			for _ = 1, 24 do
+				if sb_pid and nixio.kill and not nixio.kill(sb_pid, 0) then
+					break
+				end
 				local s = nixio.socket("inet", "stream")
 				if s then
 					s:setopt("socket", "rcvtimeo", 1)
 					s:setopt("socket", "sndtimeo", 1)
 					local ok_c = s:connect("127.0.0.1", first_p)
 					s:close()
-					if ok_c then break end
+					if ok_c then
+						sb_ready = true
+						break
+					end
 				end
 				if nixio.nanosleep then nixio.nanosleep(0, 50000000) else sys.call("sleep 0.05 2>/dev/null || sleep 1") end
+			end
+			if not sb_ready then
+				for _, it in ipairs(valid_sb_items) do
+					results[it.id] = { ok = false, code = "cfg_err", label = i18n.translate("Config Error") }
+				end
+				valid_sb_items = {}
 			end
 		end
 
@@ -8754,10 +8840,30 @@ function run_subscription_post_workflow(sub_entries, is_cron, log_fn, wf_opts)
 	end
 	mark_ref(uci_get_c("@global[0]", "node"))
 	mark_ref(uci_get_c("@global[0]", "udp_node"))
+	mark_ref(uci_get_c("@global[0]", "failover_backup_nodes"))
 	mark_ref(get_cache_var("ACL_GLOBAL_node"))
 	mark_ref(get_cache_var("socks_failover"))
-	uci_foreach_c("socks", function(sk) mark_ref(sk.node) end)
-	uci_foreach_c("simple_shunt_rule", function(sr) mark_ref(sr.node) end)
+	mark_ref(get_cache_var("FAILOVER_MAIN_NODE"))
+	if type(read_mode_override) == "function" then
+		local mo_p = read_mode_override()
+		if mo_p and mo_p.active then
+			mark_ref(mo_p.leaf_node)
+			mark_ref(mo_p.saved_node)
+		end
+	end
+	uci_foreach_c("socks", function(sk)
+		mark_ref(sk.node)
+		mark_ref(sk.autoswitch_backup_node)
+	end)
+	uci_foreach_c("subscribe_list", function(sb)
+		mark_ref(sb.preproxy_node)
+		mark_ref(sb.to_node)
+	end)
+	uci_foreach_c("simple_shunt_rule", function(sr)
+		mark_ref(sr.node)
+		mark_ref(sr.proxy_tag)
+		mark_ref(sr.fallback_nodes)
+	end)
 	uci_foreach_c("lan_acl", function(la) mark_ref(la.node) end)
 	uci_foreach_c("nodes", function(nd)
 		if nd.is_fav == "1" or (nd.user_edited and nd.user_edited ~= "") then
@@ -8765,6 +8871,9 @@ function run_subscription_post_workflow(sub_entries, is_cron, log_fn, wf_opts)
 		end
 		if nd.protocol == "_shunt" then
 			mark_ref(nd.default_node)
+			mark_ref(nd.default_proxy_tag)
+			mark_ref(nd.default_fallback_nodes)
+			mark_ref(nd.ruleset_download_detour)
 			mark_ref(nd.main_node)
 		elseif nd.protocol == "_urltest" then
 			mark_ref(nd.urltest_node)
@@ -8976,8 +9085,12 @@ function record_delay_cache(nid, entry)
 end
 
 function read_node_loc_detail_cache()
-	if not fs.access(get_node_loc_detail_file()) then return {} end
-	local raw = fs.readfile(get_node_loc_detail_file())
+	local f = get_node_loc_detail_file()
+	if not fs.access(f) then
+		f = TMP_PATH .. "/node_loc_detail.json"
+		if not fs.access(f) then return {} end
+	end
+	local raw = fs.readfile(f)
 	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
 	return (type(tbl) == "table") and tbl or {}
 end
@@ -8991,9 +9104,9 @@ function write_node_loc_cache(nid, cc, ip, org)
 		return false
 	end
 
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local now = os.time() or 0
-	local cache_file = TMP_PATH .. "/node_loc.cache"
+	local cache_file = CACHE_PATH .. "/node_loc.cache"
 	local existing = {}
 	local order = {}
 	if fs.access(cache_file) then
@@ -9766,8 +9879,8 @@ end
 
 -- [[ r45: HTTP ETag/304 Metadata & Per-Node Unlock Cache Helpers ]]
 ETAG_META_PATH = "/etc/" .. c_config .. "/rules_cache/.http_etag_meta.json"
-ETAG_RAM_HIT_PATH = TMP_PATH .. "/etag_304_hits.json"
-UNLOCK_NODES_CACHE_PATH = TMP_PATH .. "/unlock_nodes_cache.json"
+ETAG_RAM_HIT_PATH = CACHE_PATH .. "/etag_304_hits.json"
+UNLOCK_NODES_CACHE_PATH = CACHE_PATH .. "/unlock_nodes_cache.json"
 
 local function sanitize_http_cond_token(val)
 	local s = trim(tostring(val or ""))
@@ -9865,7 +9978,7 @@ end
 function record_etag_304_ram_hit(rule_key, url)
 	local rk = trim(tostring(rule_key or ""))
 	if rk == "" then return end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local tbl = {}
 	if fs.access(ETAG_RAM_HIT_PATH) then
 		local ok, parsed = pcall(jsonc.parse, fs.readfile(ETAG_RAM_HIT_PATH) or "")
@@ -9891,9 +10004,9 @@ end
 
 -- [[ r52: Hiddify-Inspired Zero-Side-Effect Helpers (Top 1, Top 3, Top 4, Top 7, Top 8B) ]]
 
-TRACE_SESSION_FILE = TMP_PATH .. "/trace_session.json"
-SPEED_CACHE_FILE = TMP_PATH .. "/speed_test.json"
-SUB_DIAG_FILE = TMP_PATH .. "/sub_diag.json"
+TRACE_SESSION_FILE = CACHE_PATH .. "/trace_session.json"
+SPEED_CACHE_FILE = CACHE_PATH .. "/speed_test.json"
+SUB_DIAG_FILE = CACHE_PATH .. "/sub_diag.json"
 
 function read_trace_session()
 	if not fs.access(TRACE_SESSION_FILE) then
@@ -9925,7 +10038,7 @@ function start_trace_session(duration_sec)
 	local prev_lv = (cur_st.active and cur_st.prev_level) or tostring(uci_get_c("@global[0]", "loglevel") or "warn")
 	local now_ts = os.time() or 0
 	local until_ts = now_ts + dur
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local payload = jsonc.stringify({
 		started_ts = now_ts,
 		until_ts = until_ts,
@@ -9944,6 +10057,7 @@ end
 function stop_trace_session()
 	local cur_st = read_trace_session()
 	pcall(fs.remove, TRACE_SESSION_FILE)
+	pcall(fs.remove, TMP_PATH .. "/trace_session.json")
 	return {
 		active = false,
 		was_active = (cur_st.active or cur_st.expired) and true or false,
@@ -10018,15 +10132,19 @@ function apply_runtime_core_loglevel(target_level, need_file_open)
 end
 
 function read_speed_cache()
-	if not fs.access(SPEED_CACHE_FILE) then return {} end
-	local ok, tbl = pcall(jsonc.parse, fs.readfile(SPEED_CACHE_FILE) or "")
+	local f = SPEED_CACHE_FILE
+	if not fs.access(f) then
+		f = TMP_PATH .. "/speed_test.json"
+		if not fs.access(f) then return {} end
+	end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(f) or "")
 	return (ok and type(tbl) == "table") and tbl or {}
 end
 
 function record_speed_cache(nid, entry)
 	nid = trim(tostring(nid or ""))
 	if nid == "" or type(entry) ~= "table" then return end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local tbl = read_speed_cache()
 	entry.ts = tonumber(entry.ts) or os.time() or 0
 	tbl[nid] = entry
@@ -10513,16 +10631,20 @@ end
 
 -- [[ r53: Surfboard-Inspired Zero-Side-Effect Helpers (Top 3, Top 5, Top 7, Top 8A/8B) ]]
 
-MODE_OVERRIDE_FILE = TMP_PATH .. "/mode_override.json"
-CLOCK_SKEW_CACHE_FILE = TMP_PATH .. "/clock_skew.json"
+MODE_OVERRIDE_FILE = CACHE_PATH .. "/mode_override.json"
+CLOCK_SKEW_CACHE_FILE = CACHE_PATH .. "/clock_skew.json"
 PCAP_STATE_FILE = TMP_PATH .. "/pcap_capture.json"
 PCAP_OUTPUT_FILE = TMP_PATH .. "/kwall_diag_capture.pcap"
 
 function read_mode_override()
-	if not fs.access(MODE_OVERRIDE_FILE) then
-		return { active = false }
+	local f = MODE_OVERRIDE_FILE
+	if not fs.access(f) then
+		f = TMP_PATH .. "/mode_override.json"
+		if not fs.access(f) then
+			return { active = false }
+		end
 	end
-	local ok, tbl = pcall(jsonc.parse, fs.readfile(MODE_OVERRIDE_FILE) or "")
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(f) or "")
 	if not ok or type(tbl) ~= "table" or type(tbl.mode) ~= "string" or tbl.mode == "" then
 		pcall(fs.remove, MODE_OVERRIDE_FILE)
 		return { active = false }
@@ -10578,8 +10700,9 @@ end
 function set_mode_override(mode_key)
 	local m = trim(tostring(mode_key or "")):lower()
 	if m == "" or m == "restore" or m == "off" then
-		local had = fs.access(MODE_OVERRIDE_FILE) and true or false
+		local had = (fs.access(MODE_OVERRIDE_FILE) or fs.access(TMP_PATH .. "/mode_override.json")) and true or false
 		pcall(fs.remove, MODE_OVERRIDE_FILE)
+		pcall(fs.remove, TMP_PATH .. "/mode_override.json")
 		return { ok = true, active = false, restored = had }
 	end
 	if m ~= "global" and m ~= "chnroute" and m ~= "gfwlist" and m ~= "direct" then
@@ -10593,7 +10716,8 @@ function set_mode_override(mode_key)
 			return { ok = false, message = i18n.translate("No usable proxy node available to switch routing mode.") }
 		end
 	end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
+	pcall(fs.remove, TMP_PATH .. "/mode_override.json")
 	local payload = jsonc.stringify({
 		mode = m,
 		leaf_node = leaf,
@@ -10714,7 +10838,7 @@ function check_system_clock_skew(allow_net_probe)
 			checked_at = now_after,
 		}
 	end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	fs.writefile(CLOCK_SKEW_CACHE_FILE, jsonc.stringify(res) or "{}")
 	return res
 end
@@ -10780,15 +10904,18 @@ local _BUILTIN_SPECIAL_NODE_TARGETS = {
 	["socks_failover"] = true,
 }
 
-local function _is_valid_node_ref(id, valid_nodes_map)
+local function _is_valid_node_ref(id, valid_nodes_map, valid_socks_map)
 	local s = trim(tostring(id or ""))
 	if _BUILTIN_SPECIAL_NODE_TARGETS[s] then return true end
-	if s:find("^_auto_") or s:find("^Socks_") then return true end
-	return valid_nodes_map[s] == true
+	if s:find("^_auto_") then return true end
+	if valid_nodes_map and valid_nodes_map[s] == true then return true end
+	if valid_socks_map and valid_socks_map[s] == true then return true end
+	return false
 end
 
 function scan_dangling_node_references()
 	local valid_nodes = {}
+	local valid_socks = {}
 	local usable_candidates = {}
 	local cur = uci
 	cur:foreach(c_config, "nodes", function(s)
@@ -10802,6 +10929,12 @@ function scan_dangling_node_references()
 					group = tostring(s.group or ""),
 				}
 			end
+		end
+	end)
+	cur:foreach(c_config, "socks", function(sk)
+		local skid = sk[".name"]
+		if skid and skid ~= "" then
+			valid_socks[skid] = true
 		end
 	end)
 
@@ -10818,11 +10951,11 @@ function scan_dangling_node_references()
 
 	-- 1. Global active node, UDP node, failover backup pool & Simple Shunt fields
 	local g_node = trim(tostring(uci_get_c("@global[0]", "node") or ""))
-	if g_node ~= "" and not _is_valid_node_ref(g_node, valid_nodes) then
+	if g_node ~= "" and not _is_valid_node_ref(g_node, valid_nodes, valid_socks) then
 		push("global", "@global[0]", i18n.translate("Global Active Node"), "node", g_node)
 	end
 	local u_node = trim(tostring(uci_get_c("@global[0]", "udp_node") or ""))
-	if u_node ~= "" and u_node ~= "nil" and u_node ~= "tcp" and not _is_valid_node_ref(u_node, valid_nodes) then
+	if u_node ~= "" and u_node ~= "nil" and u_node ~= "tcp" and not _is_valid_node_ref(u_node, valid_nodes, valid_socks) then
 		push("global_opt", "@global[0]", i18n.translate("UDP Node"), "udp_node", u_node)
 	end
 	local fo_bks = uci_get_c("@global[0]", "failover_backup_nodes")
@@ -10839,19 +10972,19 @@ function scan_dangling_node_references()
 		local rmk = tostring(s.remarks or sid)
 		if s.protocol == "_shunt" then
 			local def_n = trim(tostring(s.default_node or ""))
-			if def_n ~= "" and not _is_valid_node_ref(def_n, valid_nodes) then
+			if def_n ~= "" and not _is_valid_node_ref(def_n, valid_nodes, valid_socks) then
 				push("shunt_default", sid, rmk .. " (" .. i18n.translate("Default Outbound") .. ")", "default_node", def_n)
 			end
 			for _, optk in ipairs({ "default_proxy_tag", "ruleset_download_detour" }) do
 				local ov = trim(tostring(s[optk] or ""))
-				if ov ~= "" and not _is_valid_node_ref(ov, valid_nodes) then
+				if ov ~= "" and not _is_valid_node_ref(ov, valid_nodes, valid_socks) then
 					push("node_opt", sid, rmk, optk, ov)
 				end
 			end
 			local dfbs = type(s.default_fallback_nodes) == "table" and s.default_fallback_nodes or (type(s.default_fallback_nodes) == "string" and { s.default_fallback_nodes } or {})
 			for _, fbid in ipairs(dfbs) do
 				local fbt = trim(tostring(fbid or ""))
-				if fbt ~= "" and not _is_valid_node_ref(fbt, valid_nodes) then
+				if fbt ~= "" and not _is_valid_node_ref(fbt, valid_nodes, valid_socks) then
 					push("shunt_rule_list", sid, rmk, "default_fallback_nodes", fbt)
 				end
 			end
@@ -10859,19 +10992,19 @@ function scan_dangling_node_references()
 			local utl = type(s.urltest_node) == "table" and s.urltest_node or (type(s.urltest_node) == "string" and { s.urltest_node } or {})
 			for _, uid in ipairs(utl) do
 				local ut = trim(tostring(uid or ""))
-				if ut ~= "" and not _is_valid_node_ref(ut, valid_nodes) then
+				if ut ~= "" and not _is_valid_node_ref(ut, valid_nodes, valid_socks) then
 					push("shunt_rule_list", sid, rmk, "urltest_node", ut)
 				end
 			end
 		else
 			if s.chain_proxy == "1" then
 				local pre = trim(tostring(s.preproxy_node or ""))
-				if pre ~= "" and not _is_valid_node_ref(pre, valid_nodes) then
+				if pre ~= "" and not _is_valid_node_ref(pre, valid_nodes, valid_socks) then
 					push("node_chain", sid, rmk, "preproxy_node", pre)
 				end
 			elseif s.chain_proxy == "2" then
 				local ton = trim(tostring(s.to_node or ""))
-				if ton ~= "" and not _is_valid_node_ref(ton, valid_nodes) then
+				if ton ~= "" and not _is_valid_node_ref(ton, valid_nodes, valid_socks) then
 					push("node_chain", sid, rmk, "to_node", ton)
 				end
 			end
@@ -10883,28 +11016,43 @@ function scan_dangling_node_references()
 		local rid = r[".name"] or ""
 		local rmk = tostring(r.remarks or rid)
 		local rn = trim(tostring(r.node or ""))
-		if rn ~= "" and not _is_valid_node_ref(rn, valid_nodes) then
+		if rn ~= "" and not _is_valid_node_ref(rn, valid_nodes, valid_socks) then
 			push("shunt_rule", rid, rmk, "node", rn)
 		end
 		local rp = trim(tostring(r.proxy_tag or ""))
-		if rp ~= "" and not _is_valid_node_ref(rp, valid_nodes) then
+		if rp ~= "" and not _is_valid_node_ref(rp, valid_nodes, valid_socks) then
 			push("shunt_rule", rid, rmk, "proxy_tag", rp)
 		end
 		local fbs = type(r.fallback_nodes) == "table" and r.fallback_nodes or (type(r.fallback_nodes) == "string" and { r.fallback_nodes } or {})
 		for _, fbid in ipairs(fbs) do
 			local fbs_t = trim(tostring(fbid or ""))
-			if fbs_t ~= "" and not _is_valid_node_ref(fbs_t, valid_nodes) then
+			if fbs_t ~= "" and not _is_valid_node_ref(fbs_t, valid_nodes, valid_socks) then
 				push("shunt_rule_list", rid, rmk, "fallback_nodes", fbs_t)
 			end
 		end
 	end)
 
-	-- 3. Local Socks & Subscription chain detours
+	-- 3. Local Socks, LAN ACL & Subscription chain detours
 	cur:foreach(c_config, "socks", function(sk)
 		local skid = sk[".name"] or ""
+		local slbl = "Socks :" .. tostring(sk.port or skid)
 		local sn = trim(tostring(sk.node or ""))
 		if sn ~= "" and sn ~= "default" and not _is_valid_node_ref(sn, valid_nodes) then
-			push("socks_node", skid, "Socks :" .. tostring(sk.port or skid), "node", sn)
+			push("socks_node", skid, slbl, "node", sn)
+		end
+		local sbks = type(sk.autoswitch_backup_node) == "table" and sk.autoswitch_backup_node or (type(sk.autoswitch_backup_node) == "string" and { sk.autoswitch_backup_node } or {})
+		for _, sbk in ipairs(sbks) do
+			local sbkt = trim(tostring(sbk or ""))
+			if sbkt ~= "" and not _is_valid_node_ref(sbkt, valid_nodes) then
+				push("shunt_rule_list", skid, slbl, "autoswitch_backup_node", sbkt)
+			end
+		end
+	end)
+	cur:foreach(c_config, "lan_acl", function(la)
+		local laid = la[".name"] or ""
+		local ln = trim(tostring(la.node or ""))
+		if ln ~= "" and ln ~= "default" and not _is_valid_node_ref(ln, valid_nodes, valid_socks) then
+			push("node_opt", laid, tostring(la.remarks or la.source or laid), "node", ln)
 		end
 	end)
 	cur:foreach(c_config, "subscribe_list", function(sb)
@@ -10912,7 +11060,7 @@ function scan_dangling_node_references()
 		local rmk = tostring(sb.remark or sbid)
 		for _, optk in ipairs({ "preproxy_node", "to_node" }) do
 			local ov = trim(tostring(sb[optk] or ""))
-			if ov ~= "" and not _is_valid_node_ref(ov, valid_nodes) then
+			if ov ~= "" and not _is_valid_node_ref(ov, valid_nodes, valid_socks) then
 				push("sub_chain", sbid, rmk, optk, ov)
 			end
 		end
@@ -10932,7 +11080,11 @@ function repair_dangling_node_references(replacement_id)
 	end
 	local rep = trim(tostring(replacement_id or ""))
 	local valid_map = {}
+	local valid_all_nodes = {}
+	local valid_socks = {}
 	for _, c in ipairs(scan.candidates or {}) do valid_map[c.id] = true end
+	uci:foreach(c_config, "nodes", function(s) if s[".name"] then valid_all_nodes[s[".name"]] = true end end)
+	uci:foreach(c_config, "socks", function(sk) if sk[".name"] then valid_socks[sk[".name"]] = true end end)
 	local fallback_leaf = (rep ~= "" and valid_map[rep]) and rep or ((scan.candidates[1] and scan.candidates[1].id) or "")
 
 	local fixed = 0
@@ -10976,7 +11128,8 @@ function repair_dangling_node_references(replacement_id)
 				local kept = {}
 				for _, v in ipairs(arr) do
 					local vt = trim(tostring(v or ""))
-					if vt ~= "" and valid_map[vt] then
+					local allow_socks = (it.scope == "shunt_rule_list" and it.field ~= "autoswitch_backup_node")
+					if vt ~= "" and (valid_all_nodes[vt] or (allow_socks and valid_socks[vt])) then
 						kept[#kept + 1] = vt
 					else
 						fixed = fixed + 1
@@ -11147,7 +11300,7 @@ end
 -- =====================================================================
 
 STALL_CACHE_FILE = CACHE_PATH .. "/stall_cache.json"
-SUB_DIFF_FILE = "/tmp/etc/kwall/sub_diff.json"
+SUB_DIFF_FILE = CACHE_PATH .. "/sub_diff.json"
 
 function read_stall_cache()
 	local f = STALL_CACHE_FILE
@@ -11187,8 +11340,12 @@ function write_stall_cache(tbl)
 end
 
 function read_sub_diff_cache()
-	if not fs.access(SUB_DIFF_FILE) then return {} end
-	local ok, tbl = pcall(jsonc.parse, fs.readfile(SUB_DIFF_FILE) or "")
+	local f = SUB_DIFF_FILE
+	if not fs.access(f) then
+		f = TMP_PATH .. "/sub_diff.json"
+		if not fs.access(f) then return {} end
+	end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(f) or "")
 	return (ok and type(tbl) == "table") and tbl or {}
 end
 

@@ -392,15 +392,12 @@ run_singbox() {
 }
 
 run_socks() {
-	local flag node bind socks_port config_file http_port http_config_file relay_port log_file no_run loglevel
+	local flag node bind socks_port config_file http_port relay_port log_file no_run loglevel
 	eval_set_val "$@"
 	if [ -n "$config_file" ]; then
 		case "$config_file" in /*) ;; *) config_file="$TMP_PATH/$config_file" ;; esac
 	fi
 	[ -n "$http_port" ] || http_port=0
-	if [ -n "$http_config_file" ]; then
-		case "$http_config_file" in /*) ;; *) http_config_file="$TMP_PATH/$http_config_file" ;; esac
-	fi
 	if [ -z "$log_file" ] || [ "$log_file" = "/dev/null" ]; then
 		log_file="/dev/null"
 	elif [ "${log_file#"$TMP_PATH/"}" = "$log_file" ]; then
@@ -629,7 +626,7 @@ start_global() {
 	fi
 
 	local enable_log=$(config_n_get @global[0] log_node 1)
-	[ "$enable_log" != "1" ] && [ ! -f "${TMP_PATH}/trace_session.json" ] && log_file="/dev/null"
+	[ "$enable_log" != "1" ] && [ ! -f "${TMP_PATH2}/trace_session.json" ] && [ ! -f "${TMP_PATH}/trace_session.json" ] && log_file="/dev/null"
 	[ -n "$server_host" ] && [ -n "$port" ] && {
 		check_host $server_host
 		[ $? != 0 ] && {
@@ -841,8 +838,7 @@ start_socks() {
 				local log=$(config_n_get $id log 0)
 				[ "$log" = "0" ] && log_file=""
 				local http_port=$(config_n_get $id http_port 0)
-				local http_config_file="${id}_http.json"
-				$APP_PATH/app.sh run_socks flag=$id node=$node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file
+				$APP_PATH/app.sh run_socks flag=$id node=$node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port log_file=$log_file
 				set_cache_var "${id}" "$node"
 			done
 		}
@@ -867,8 +863,7 @@ start_default_socks() {
 		local log=$(config_n_get $id log 0)
 		[ "$log" = "0" ] && log_file=""
 		local http_port=$(config_n_get $id http_port 0)
-		local http_config_file="${id}_http.json"
-		if $APP_PATH/app.sh run_socks flag=$id node=default bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file; then
+		if $APP_PATH/app.sh run_socks flag=$id node=default bind=$bind socks_port=$port config_file=$config_file http_port=$http_port log_file=$log_file; then
 			local _target_ref="${NODE:-$(config_n_get @global[0] node)}"
 			set_cache_var "${id}" "${_target_ref:-default}"
 		fi
@@ -1000,7 +995,7 @@ start_failover() {
 }
 
 socks_node_switch() {
-	local flag new_node manual outage
+	local flag new_node manual outage prev_node
 	eval_set_val "$@"
 	[ -n "$flag" ] && [ -n "$new_node" ] && {
 		if [ "$new_node" != "default" ] && [ "$(config_get_type "$new_node")" != "nodes" ] && [ "$(config_get_type "$new_node")" != "socks" ]; then
@@ -1017,13 +1012,13 @@ socks_node_switch() {
 				local api_port=$(get_cache_var "CLASH_API_PORT")
 				local api_secret=""
 				[ -r "${TMP_PATH}/clash_api.secret" ] && api_secret=$(cat "${TMP_PATH}/clash_api.secret" 2>/dev/null)
-				local prev_node=$(get_cache_var "socks_failover")
+				[ -z "$prev_node" ] && prev_node=$(get_cache_var "socks_failover")
 				if [ -n "$api_port" ] && [ "$(check_port_exists "$api_port" tcp)" != "0" ]; then
 					if [ "$(get_cache_var "NFT_READY")" = "1" ]; then
 						local _nhost=$(config_n_get "$new_node" address)
 						local _ndhost=$(config_n_get "$new_node" download_address)
 						local _nohost=$(config_n_get "$new_node" override_address)
-						[ -n "$_nhost$_ndhost$_nohost" ] && "$APP_PATH/nftables.sh" filter_vps_addr $_nhost $_ndhost $_nohost >/dev/null 2>&1 7>&- &
+						[ -n "$_nhost$_ndhost$_nohost" ] && "$APP_PATH/nftables.sh" filter_vps_addr $_nhost $_ndhost $_nohost </dev/null >/dev/null 2>&1 7>&- &
 					fi
 					local is_in_api=0
 					[ -f "${TMP_PATH}/clash_api_nodes.list" ] && grep -Fxq "$new_node" "${TMP_PATH}/clash_api_nodes.list" 2>/dev/null && is_in_api=1
@@ -1039,7 +1034,7 @@ socks_node_switch() {
 						rm -rf "$TMP_PATH/socks_failover"*.json "$TMP_PATH/socks_failover"*.log 2>/dev/null
 						local fo_log="socks_failover.log"
 						[ "$(config_n_get @global[0] log_node 1)" = "0" ] && fo_log=""
-						( LOG_FILE="/dev/null"; run_socks flag=socks_failover node=$new_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$fo_log ) 7>&-
+						( LOG_FILE="/dev/null"; NO_REC_PROCESS=1 run_socks flag=socks_failover node=$new_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$fo_log ) 7>&-
 						local w_ext=0
 						while [ "$w_ext" -lt 10 ]; do
 							[ "$(check_port_exists "$fo_port" tcp)" != "0" ] && break
@@ -1061,7 +1056,7 @@ socks_node_switch() {
 					fi
 
 					if [ "$put_code" = "204" ] || [ "$put_code" = "200" ]; then
-						if [ "$outage" = "1" ] && [ -n "$prev_node" ] && [ "$prev_node" != "$new_node" ]; then
+						if { [ "$outage" = "1" ] || [ "$manual" = "1" ]; } && [ -n "$prev_node" ] && [ "$prev_node" != "$new_node" ]; then
 							KWL_API_PORT="$api_port" KWL_API_SEC="$api_secret" KWL_PREV_NODE="kwl-fo-$prev_node" lua -e '
 								local jsonc = require "luci.jsonc"
 								local util = require "luci.util"
@@ -1095,12 +1090,15 @@ socks_node_switch() {
 					fi
 				fi
 			fi
-			local suffix filename waited=0
-			busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="/${flag}(\.json|\+http\.json|_http\.json)" 'BEGIN{IGNORECASE=1}$0~P1 && !/acl\/|acl_/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
-			for suffix in "" "+http" "_http"; do
-				rm -f "$TMP_PATH/${flag}${suffix}.json" "$TMP_PATH/${flag}${suffix}.log" "$TMP_PATH/${flag}${suffix}_test.log"
-			done
-
+			local suffix waited=0 _is_procd_socks=0
+			if [ "$flag" != "socks_failover" ] && { [ -f "${PROCD_STAGE_DIR}/sing-box_${flag}.cmd" ] || [ -f "${PROCD_STAGE_DIR}/sing-box_${flag}_http.cmd" ]; } && command -v ubus >/dev/null 2>&1 && ubus list service >/dev/null 2>&1; then
+				_is_procd_socks=1
+			else
+				busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="/${flag}(\.json|\+http\.json|_http\.json)" 'BEGIN{IGNORECASE=1}$0~P1 && !/acl\/|acl_/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
+				for suffix in "" "+http" "_http"; do
+					rm -f "$TMP_PATH/${flag}${suffix}.json" "$TMP_PATH/${flag}${suffix}.log" "$TMP_PATH/${flag}${suffix}_test.log"
+				done
+			fi
 
 			local bind_local=$(config_n_get $flag bind_local 0)
 			local bind="0.0.0.0"
@@ -1111,12 +1109,17 @@ socks_node_switch() {
 			local log=$(config_n_get $flag log 1)
 			[ "$log" = "0" ] && log_file=""
 			local http_port=$(config_n_get $flag http_port 0)
-			local http_config_file="${flag}_http.json"
 			LOG_FILE="/dev/null"
-			run_socks flag=$flag node=$new_node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file 7>&-
+			if [ "$_is_procd_socks" = "1" ]; then
+				rm -f "${PROCD_STAGE_DIR}/sing-box_${flag}.cmd" "${PROCD_STAGE_DIR}/sing-box_${flag}_http.cmd" 2>/dev/null
+				KWALL_PROCD_STAGE=1 run_socks flag=$flag node=$new_node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port log_file=$log_file 7>&-
+				/etc/init.d/${CONFIG} procd_hot_sync 7>&- >/dev/null 2>&1 || true
+			else
+				NO_REC_PROCESS=1 run_socks flag=$flag node=$new_node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port log_file=$log_file 7>&-
+			fi
 			if [ -s "$TMP_PATH/direct_node_list" ]; then
-				awk '!seen[$0]++' "$TMP_PATH/direct_node_list" > "$TMP_PATH/direct_node_list.tmp" 2>/dev/null && mv -f "$TMP_PATH/direct_node_list.tmp" "$TMP_PATH/direct_node_list"
-				[ "$(get_cache_var "NFT_READY")" = "1" ] && "$APP_PATH/nftables.sh" filter_direct_node_list >/dev/null 2>&1 7>&- &
+				awk '!seen[$0]++' "$TMP_PATH/direct_node_list" > "$TMP_PATH/direct_node_list.tmp.$$" 2>/dev/null && mv -f "$TMP_PATH/direct_node_list.tmp.$$" "$TMP_PATH/direct_node_list" || rm -f "$TMP_PATH/direct_node_list.tmp.$$"
+				[ "$(get_cache_var "NFT_READY")" = "1" ] && "$APP_PATH/nftables.sh" filter_direct_node_list </dev/null >/dev/null 2>&1 7>&- &
 			fi
 			while [ "$waited" -lt 10 ]; do
 				[ "$(check_port_exists "$port" tcp)" != "0" ] && break
@@ -1139,6 +1142,7 @@ stage_clean_crontab() {
 	if [ -f "$_src_cron" ]; then
 		sed -E \
 			-e "/\/etc\/init\.d\/${CONFIG}([[:space:]]|$)/d" \
+			-e "/\/usr\/share\/${CONFIG}\/app\.sh([[:space:]]|$)/d" \
 			-e "/$(echo "lua ${APP_PATH}/rule_update.lua log" | sed 's#\/#\\\/#g')/d" \
 			-e "/$(echo "lua ${APP_PATH}/subscribe.lua start" | sed 's#\/#\\\/#g')/d" \
 			"$_src_cron" > "$_stage_out" 2>/dev/null || : > "$_stage_out"
@@ -1162,12 +1166,6 @@ commit_staged_crontab() {
 	cat "$_stage_in" > "$_dst_cron" 2>/dev/null
 	rm -f "$_stage_in"
 	return 0
-}
-
-clean_crontab() {
-	local _tmp_c="/tmp/.kwl_cron_clean.$$"
-	stage_clean_crontab "$_tmp_c"
-	commit_staged_crontab "$_tmp_c" || true
 }
 
 collect_overdue_boot_subscriptions() {
@@ -1356,7 +1354,8 @@ housekeep_ram_logs() {
 			rm -f "$_pcap_f" "${TMP_PATH}/pcap_capture.json" 2>/dev/null || true
 		fi
 	fi
-	local _tf="${TMP_PATH}/trace_session.json"
+	local _tf="${TMP_PATH2}/trace_session.json"
+	[ -f "$_tf" ] || _tf="${TMP_PATH}/trace_session.json"
 	if [ -f "$_tf" ]; then
 		local _until=$(sed -n 's/.*"until_ts"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$_tf" 2>/dev/null | head -n 1)
 		local _now=$(date +%s 2>/dev/null)
@@ -1370,8 +1369,8 @@ housekeep_ram_logs() {
 		esac
 	fi
 	if [ -f "${TMP_PATH}/procd_sb_respawn.state" ] && is_global_core_alive; then
-		local _rs_ts=0 _rs_cnt=0 _rs_now=$(date +%s 2>/dev/null || echo 0)
-		read -r _rs_ts _rs_cnt < "${TMP_PATH}/procd_sb_respawn.state" 2>/dev/null || true
+		local _rs_ts=0 _rs_cnt=0 _rs_win=0 _rs_now=$(date +%s 2>/dev/null || echo 0)
+		read -r _rs_ts _rs_cnt _rs_win < "${TMP_PATH}/procd_sb_respawn.state" 2>/dev/null || true
 		case "$_rs_ts:$_rs_now" in
 			[0-9]*:[0-9]*)
 				if [ "$_rs_now" -gt 0 ] && [ "$_rs_ts" -gt 0 ] && [ $((_rs_now - _rs_ts)) -gt 120 ] 2>/dev/null; then
@@ -1964,26 +1963,43 @@ kwl_mono_ms() {
 
 kwl_proc_port_listening() {
 	local port="$1"
+	local proto="${2:-tcp}"
 	case "$port" in ''|*[!0-9]*) return 1 ;; esac
-	[ -r /proc/net/tcp ] || [ -r /proc/net/udp ] || return 1
 	local hex_p
 	hex_p="$(printf '%04X' "$port" 2>/dev/null)" || return 1
-	awk -v hp=":${hex_p}$" '
-		FNR > 1 {
-			if (toupper($2) ~ hp) { found = 1; exit }
-		}
-		END { exit(found ? 0 : 1) }
-	' /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6 2>/dev/null
+	if [ "$proto" = "udp" ]; then
+		[ -r /proc/net/udp ] || [ -r /proc/net/udp6 ] || return 1
+		awk -v hp=":${hex_p}$" '
+			FNR > 1 && toupper($4) == "07" && toupper($2) ~ hp { found = 1; exit }
+			END { exit(found ? 0 : 1) }
+		' /proc/net/udp /proc/net/udp6 2>/dev/null
+	else
+		[ -r /proc/net/tcp ] || [ -r /proc/net/tcp6 ] || return 1
+		awk -v hp=":${hex_p}$" '
+			FNR > 1 && toupper($4) == "0A" && toupper($2) ~ hp { found = 1; exit }
+			END { exit(found ? 0 : 1) }
+		' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+	fi
+}
+
+kwl_is_single_proto_ready() {
+	local port="$1"
+	local single_proto="$2"
+	if [ "$(check_port_exists "$port" "$single_proto")" != "0" ]; then
+		return 0
+	fi
+	kwl_proc_port_listening "$port" "$single_proto"
 }
 
 kwl_is_port_ready() {
 	local port="$1"
 	local proto="${2:-tcp,udp}"
 	case "$port" in ''|*[!0-9]*|0) return 0 ;; esac
-	if [ "$(check_port_exists "$port" "$proto")" != "0" ]; then
-		return 0
+	if [ "$proto" = "tcp,udp" ]; then
+		kwl_is_single_proto_ready "$port" "tcp" && kwl_is_single_proto_ready "$port" "udp"
+		return $?
 	fi
-	kwl_proc_port_listening "$port"
+	kwl_is_single_proto_ready "$port" "$proto"
 }
 
 wait_core_ready() {
@@ -1991,9 +2007,14 @@ wait_core_ready() {
 	local max_ticks="${KWALL_CORE_READY_MAX_TICKS:-200}"
 	case "$max_ticks" in ''|*[!0-9]*) max_ticks=200 ;; esac
 	local act_tun="$(get_cache_var "ACTIVE_TUN_MODE")"
-	local need_redir=0
+	local need_redir=0 redir_protos="tcp,udp"
 	if [ "$act_tun" != "tun_full" ] && [ -n "${REDIR_PORT:-}" ]; then
 		need_redir=1
+		if [ "$act_tun" = "tun_hybrid" ] || [ "${UDP_PROXY_MODE:-proxy}" = "disable" ]; then
+			redir_protos="tcp"
+		elif [ "${TCP_PROXY_MODE:-proxy}" = "disable" ]; then
+			redir_protos="udp"
+		fi
 	fi
 	local dns_p="$(get_cache_var "ACL_default_dns_port")"
 	local tick=0
@@ -2002,7 +2023,7 @@ wait_core_ready() {
 		if [ -n "$act_tun" ] && ! ip link show kwl-tun >/dev/null 2>&1; then
 			ok_data=0
 		fi
-		if [ "$need_redir" = "1" ] && ! kwl_is_port_ready "$REDIR_PORT" "tcp,udp"; then
+		if [ "$need_redir" = "1" ] && ! kwl_is_port_ready "$REDIR_PORT" "$redir_protos"; then
 			ok_data=0
 		fi
 		if [ -n "$dns_p" ] && ! kwl_is_port_ready "$dns_p" "tcp,udp"; then
@@ -2231,7 +2252,7 @@ record_config_check_rejected() {
 
 stop() {
 	if [ -z "$KWALL_RESTART" ]; then
-		rm -f "/etc/kwall/.run_sentinel" 2>/dev/null
+		rm -f "/etc/kwall/.run_sentinel" "${TMP_PATH2}/mode_override.json" "${TMP_PATH2}/trace_session.json" 2>/dev/null
 		lua -e "local api = require 'luci.kwall.api'; pcall(api.sync_logbook_to_flash)" >/dev/null 2>&1
 	fi
 	rm -f "${TMP_PATH}/core_emergency_fallback" "${TMP_PATH}/procd_sb_respawn.state" "${TMP_PATH}/config_check_rejected" 2>/dev/null
@@ -2329,16 +2350,18 @@ get_config() {
 	NODE=$(config_n_get @global[0] node)
 	MODE_OVERRIDE_ACTIVE=""
 	MODE_OVERRIDE_LEAF=""
-	if [ -s "${TMP_PATH}/mode_override.json" ] && command -v jsonfilter >/dev/null 2>&1; then
-		MODE_OVERRIDE_ACTIVE=$(jsonfilter -i "${TMP_PATH}/mode_override.json" -e '@.mode' 2>/dev/null)
-		MODE_OVERRIDE_LEAF=$(jsonfilter -i "${TMP_PATH}/mode_override.json" -e '@.leaf_node' 2>/dev/null)
+	local _mo_file="${TMP_PATH2}/mode_override.json"
+	[ -s "$_mo_file" ] || _mo_file="${TMP_PATH}/mode_override.json"
+	if [ -s "$_mo_file" ] && command -v jsonfilter >/dev/null 2>&1; then
+		MODE_OVERRIDE_ACTIVE=$(jsonfilter -i "$_mo_file" -e '@.mode' 2>/dev/null)
+		MODE_OVERRIDE_LEAF=$(jsonfilter -i "$_mo_file" -e '@.leaf_node' 2>/dev/null)
 		if [ -n "$MODE_OVERRIDE_ACTIVE" ] && [ "$MODE_OVERRIDE_ACTIVE" != "direct" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ -n "$MODE_OVERRIDE_LEAF" ] && [ "$(config_get_type $MODE_OVERRIDE_LEAF)" = "nodes" ]; then
 			NODE="$MODE_OVERRIDE_LEAF"
 		fi
 	fi
 	set_cache_var "MODE_OVERRIDE_ACTIVE" "$MODE_OVERRIDE_ACTIVE"
 
-	[ "$ENABLED" = 1 ] && {
+	[ "$ENABLED" = 1 ] && [ "$MODE_OVERRIDE_ACTIVE" != "direct" ] && {
 		if [ -n "$NODE" ] && { [ "$(config_get_type $NODE)" = "nodes" ] || { [ "$(config_get_type $NODE)" = "socks" ] && [ "$(config_n_get $NODE node)" != "default" ]; }; }; then
 			ENABLED_DEFAULT_ACL=1
 		fi
@@ -2583,8 +2606,8 @@ get_local_dns() {
 	ISP_DNS=$(grep -Eo "$IPv4_REGEX" "$RESOLVFILE" 2>/dev/null | grep -Ev '^(0\.0\.0\.0|127\.0\.0\.1)$' | awk '!seen[$0]++')
 	ISP_DNS6=$(grep -Eo "$IPv6_REGEX" "$RESOLVFILE" 2>/dev/null | awk -F% '{print $1}' | grep -Ev '^::1$|^::$' | awk '!seen[$0]++')
 
-	DEFAULT_DNS=$(uci show dhcp.@dnsmasq[0] | grep "\.server=" | awk -F '=' '{print $2}' | sed "s/'//g" | tr ' ' '\n' | grep -v "\/" | sed ':label;N;s/\n/,/;b label')
-	[ -z "${DEFAULT_DNS}" ] && [ "$(echo $ISP_DNS | tr ' ' '\n' | wc -l)" -ge 1 ] && DEFAULT_DNS=$(echo -n $ISP_DNS | tr ' ' '\n' | tr '\n' ',' | sed 's/,$//')
+	DEFAULT_DNS=$(uci -q show dhcp.@dnsmasq[0] 2>/dev/null | grep "\.server=" | awk -F '=' '{print $2}' | sed "s/'//g" | tr ' ' '\n' | grep -v "\/" | awk 'NF { out = (out ? out "," $0 : $0) } END { printf "%s", out }')
+	[ -z "${DEFAULT_DNS}" ] && [ -n "$ISP_DNS" ] && DEFAULT_DNS=$(printf '%s\n' "$ISP_DNS" | tr ' ' '\n' | awk 'NF { out = (out ? out "," $0 : $0) } END { printf "%s", out }')
 	if is_returnhome_mode; then
 		LOCAL_DNS="${DEFAULT_DNS:-1.1.1.1}"
 	else
@@ -2656,7 +2679,7 @@ fast_core_reload() {
 	fi
 
 	local _sb_log="/dev/null" _cng_log="/dev/null"
-	{ [ "$(config_n_get @global[0] log_node 1)" = "1" ] || [ -f "${TMP_PATH}/trace_session.json" ]; } && _sb_log="${GLOBAL_ACL_PATH}/global.log"
+	{ [ "$(config_n_get @global[0] log_node 1)" = "1" ] || [ -f "${TMP_PATH2}/trace_session.json" ] || [ -f "${TMP_PATH}/trace_session.json" ]; } && _sb_log="${GLOBAL_ACL_PATH}/global.log"
 	[ "$(config_n_get @global[0] log_chinadns_ng 0)" = "1" ] && _cng_log="${GLOBAL_ACL_PATH}/chinadns_ng.log"
 
 	mkdir -p "$LOCK_PATH" 2>/dev/null

@@ -43,7 +43,7 @@ local arg1 = arg[1]
 local arg2 = arg[2]
 local arg3 = arg[3]
 
-local rule_t0_ms = (api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)
+local rule_t0_ms = (api.read_monotonic_ms and api.read_monotonic_ms()) or ((os.time() or 0) * 1000)
 local nftable_name = "inet kwall"
 local rule_path = "/usr/share/kwall/rules"
 local reboot = 0
@@ -319,7 +319,7 @@ local function gen_cache(set_name, ip_type, input_file, output_file)
 		os.execute(string.format('nft delete set %s %s 2>/dev/null', nftable_name, tmp_set_name))
 		return false
 	end
-	os.execute(string.format('nft list set %s %s | sed "s/%s/%s/g" > %s', nftable_name, tmp_set_name, tmp_set_name, final_set_name, output_file))
+	os.execute(string.format('nft list set %s %s | sed "s/%s/%s/g" > %s', nftable_name, tmp_set_name, tmp_set_name, final_set_name, api.util.shellquote(output_file)))
 	os.execute(string.format('nft delete set %s %s 2>/dev/null', nftable_name, tmp_set_name))
 	return (fs.stat(output_file, "size") or 0) > 0
 end
@@ -853,7 +853,9 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 					return l
 				end
 				if rule_name == "gfwlist" then
-					local decode = api.base64Decode(f:read("*all"))
+					local raw_gfw = f:read("*all") or ""
+					local decode = api.base64Decode(raw_gfw)
+					if type(decode) ~= "string" or decode == "" then decode = raw_gfw end
 					for line in string.gmatch(decode, "[^\r\n]+") do
 						line = clean_domain_rule_line(line)
 						if not (is_comment_line(line) or is_ipv4(line) or has_colon(line) or (exclude_domain and check_excluded_domain(line))) then
@@ -1041,7 +1043,8 @@ local function fetch_geofile(geo_name, geo_type, url, quiet_on_fail)
 	end
 	if sret_tmp == 0 and non_file_check(tmp_path, header) then
 		api.remove(tmp_path)
-		sret_tmp, _, header = curl(url, tmp_path)
+		local _dummy
+		sret_tmp, _dummy, header = curl(url, tmp_path)
 		if sret_tmp == 0 and non_file_check(tmp_path, header) then
 			sret_tmp = 1
 		end
@@ -1384,7 +1387,7 @@ end
 log("规则更新完毕...\n")
 write_rule_state(rule_had_error and "error" or (rule_had_warn and "warn" or "ok"))
 if api.append_cron_ledger and (not is_auto_sync or reboot == 1 or rule_had_error) then
-	local r_dur_ms = math.max(1, ((api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)) - rule_t0_ms)
+	local r_dur_ms = math.max(1, ((api.read_monotonic_ms and api.read_monotonic_ms()) or ((os.time() or 0) * 1000)) - rule_t0_ms)
 	local r_st = rule_had_error and "error" or (rule_had_warn and "warn" or (reboot == 1 and "ok" or "unchanged"))
 	local chg_list = {}
 	for k, v in pairs(changed_rules or {}) do

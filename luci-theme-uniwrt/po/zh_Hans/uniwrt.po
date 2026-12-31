@@ -254,6 +254,9 @@ msgstr "登录"
 msgid "Logout"
 msgstr "退出登录"
 
+msgid "Maker"
+msgstr "制造商"
+
 msgid "MAC"
 msgstr "MAC 地址"
 

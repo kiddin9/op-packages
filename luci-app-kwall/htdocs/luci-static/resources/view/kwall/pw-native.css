@@ -351,6 +351,11 @@ ul.cbi-tabmenu {
 	scrollbar-width: none;
 }
 
+.cbi-map ul.cbi-tabmenu:not(.pw-log-tabmenu),
+ul.cbi-tabmenu:not(.pw-log-tabmenu) {
+	flex-wrap: nowrap !important;
+}
+
 .cbi-map ul.cbi-tabmenu::-webkit-scrollbar,
 ul.cbi-tabmenu::-webkit-scrollbar {
 	display: none;
@@ -400,6 +405,30 @@ ul.cbi-tabmenu > li > a {
 		padding-left: 9px !important;
 		padding-right: 9px !important;
 		font-size: 12.5px !important;
+	}
+
+	/* Keep multi-button bottom action bars (.cbi-page-actions) from crushing long action labels into vertical stacks on mobile */
+	form[name="cbi"] .cbi-page-actions,
+	.cbi-page-actions {
+		display: flex;
+		flex-wrap: wrap !important;
+		justify-content: flex-end;
+		align-items: center;
+		gap: 6px !important;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+	form[name="cbi"] .cbi-page-actions .cbi-button,
+	.cbi-page-actions .cbi-button {
+		margin: 0 !important;
+		white-space: nowrap !important;
+		font-size: 12.5px;
+		padding-left: 10px;
+		padding-right: 10px;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		box-sizing: border-box;
 	}
 
 	/* Fallback .cbi-value vertical stacking ONLY for themes lacking modern viewport @media stacking (e.g. Bootstrap's max-device-width mobile.css), while keeping single-checkbox rows inline & centered */
@@ -452,7 +481,7 @@ ul.cbi-tabmenu > li > a {
 }
 
 form[name="cbi"] {
-	padding-bottom: 14px;
+	padding-bottom: 58px;
 }
 
 /* Semantic status pills & badges (theme-adaptive light + dark) */
@@ -847,14 +876,6 @@ html[data-darkmode="true"] .pw-toast-link {
 	to { opacity: 1; transform: translateY(0); }
 }
 
-/* Inline two-tap confirm state on buttons */
-.btn.cbi-button.pw-inline-confirming,
-button.pw-inline-confirming {
-	background: #dc2626 !important;
-	border-color: #dc2626 !important;
-	color: #ffffff !important;
-	font-weight: 700 !important;
-}
 
 /* Viewport-Bottom Floating Batch Node Selection Bar */
 .pw-batch-float-bar {
@@ -1540,8 +1561,8 @@ input.cbi-input-text.pw-regex-invalid {
 	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12) !important;
 	box-sizing: border-box !important;
 }
-.pw-qr-white-pad img,
-.pw-qr-white-pad canvas {
+.pw-qr-white-pad img:not([style*="display: none"]):not([style*="display:none"]),
+.pw-qr-white-pad canvas:not([style*="display: none"]):not([style*="display:none"]) {
 	display: block !important;
 	margin: 0 !important;
 }

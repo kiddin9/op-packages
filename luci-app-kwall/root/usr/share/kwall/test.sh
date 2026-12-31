@@ -78,7 +78,7 @@ url_test_node() (
 			fi
 			NO_REC_PROCESS=1 /usr/share/${CONFIG}/app.sh run_socks flag="$test_flag" node="$node_id" bind=127.0.0.1 socks_port="$_tmp_port" config_file="${test_flag}.json" 8>&-
 			if [ -s "$TMP_PATH/direct_node_list" ]; then
-				awk '!seen[$0]++' "$TMP_PATH/direct_node_list" > "$TMP_PATH/direct_node_list.tmp" 2>/dev/null && mv -f "$TMP_PATH/direct_node_list.tmp" "$TMP_PATH/direct_node_list"
+				awk '!seen[$0]++' "$TMP_PATH/direct_node_list" > "$TMP_PATH/direct_node_list.tmp.$$" 2>/dev/null && mv -f "$TMP_PATH/direct_node_list.tmp.$$" "$TMP_PATH/direct_node_list" || rm -f "$TMP_PATH/direct_node_list.tmp.$$"
 				[ "$(get_cache_var "NFT_READY")" = "1" ] && /usr/share/${CONFIG}/nftables.sh filter_direct_node_list >/dev/null 2>&1 8>&-
 			fi
 			curlx="socks5h://127.0.0.1:${_tmp_port}"
@@ -192,7 +192,7 @@ unlock_test_node() (
 		_spawned_ephemeral=1
 		NO_REC_PROCESS=1 /usr/share/${CONFIG}/app.sh run_socks flag="$test_flag" node="$node_id" bind=127.0.0.1 socks_port="$_tmp_port" config_file="${test_flag}.json" 8>&-
 		if [ -s "$TMP_PATH/direct_node_list" ]; then
-			awk '!seen[$0]++' "$TMP_PATH/direct_node_list" > "$TMP_PATH/direct_node_list.tmp" 2>/dev/null && mv -f "$TMP_PATH/direct_node_list.tmp" "$TMP_PATH/direct_node_list"
+			awk '!seen[$0]++' "$TMP_PATH/direct_node_list" > "$TMP_PATH/direct_node_list.tmp.$$" 2>/dev/null && mv -f "$TMP_PATH/direct_node_list.tmp.$$" "$TMP_PATH/direct_node_list" || rm -f "$TMP_PATH/direct_node_list.tmp.$$"
 			[ "$(get_cache_var "NFT_READY")" = "1" ] && /usr/share/${CONFIG}/nftables.sh filter_direct_node_list >/dev/null 2>&1 8>&-
 		fi
 		curlx="socks5h://127.0.0.1:${_tmp_port}"
@@ -213,6 +213,10 @@ unlock_test_node() (
 			flock -u 8
 			exec 8>&-
 		else
+			cleanup_ul_ephemeral
+			_spawned_ephemeral=0
+			flock -u 8 2>/dev/null || true
+			exec 8>&-
 			echo "ERR:BOOT"
 			return 1
 		fi

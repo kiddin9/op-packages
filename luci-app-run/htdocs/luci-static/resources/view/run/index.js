@@ -61,7 +61,6 @@ function _(key) {
 function getDefaultText(key) {
 	var defaults = {
 		'title': '软件安装器',
-		'desc': '把文件拖进下面的框里（或点击选择），上传完成后会自动开始执行。',
 		'drop_tip': '拖入文件，或点击从电脑选择',
 		'drop_sub': '支持 .run / .sh / .ipk / .apk / .zip，最大 256 MiB · 上传完成后自动执行',
 		'drop_uploading': '正在上传…',
@@ -70,6 +69,13 @@ function getDefaultText(key) {
 		'execute': '立即执行',
 		'clean_up': '清理',
 		'upload_title': '上传文件',
+		'disk_line': '磁盘空间：%1$s 已使用（%2$s 已使用，总共 %3$s，剩余 %4$s）',
+		'upd_found': '🆕 发现新版本 %s（当前 %s）',
+		'upd_now': '立即升级',
+		'upd_skip': '不再提醒',
+		'upd_confirm': '检测到新版本 %s（当前 %s）。\n\n将自动下载并安装升级，期间页面会短暂断开，升级完成后自动刷新，无需手动操作。\n下载失败时会建议切换国内加速。',
+		'upd_done': '✅ 升级成功！页面将在 3 秒后自动刷新…',
+		'upd_fail': '升级未完成。可查看上方日志定位原因，或稍后重试。',
 		'log_title': '执行日志',
 		'log_empty': '等待执行…',
 		'log_lines': '%s 行',
@@ -157,6 +163,20 @@ var CSS = [
 	'.run-card{background:var(--container-bg-color,#fff);border:1px solid var(--border-color-low,#e5e9f0);border-radius:10px;padding:16px 18px;margin-bottom:14px;box-shadow:none}',
 	'.run-card-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--muted-color,#8a93a6);margin:0 0 12px}',
 	'.run-card-title::before{content:"";width:4px;height:14px;border-radius:2px;background:#2563eb}',
+	'.run-upd{display:none;align-items:center;gap:12px;flex-wrap:wrap;background:rgba(37,99,235,.07);border:1px solid rgba(37,99,235,.35);border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px;line-height:1.6}',
+	'.run-upd.show{display:flex}',
+	'.run-upd b{font-weight:600;font-family:ui-monospace,Menlo,Consolas,monospace}',
+	'.run-upd .run-upd-note{color:var(--muted-color,#8a93a6);font-size:12.5px}',
+	'.run-upd .run-btn-mini{border-radius:7px;padding:5px 14px;font-size:12.5px;cursor:pointer;border:1px solid #2563eb;background:#2563eb;color:#fff;font-weight:600}',
+	'.run-upd .run-btn-ghost{border:none;background:transparent;color:var(--muted-color,#8a93a6);font-size:12.5px;cursor:pointer}',
+	'.run-upd .run-btn-ghost:hover{color:var(--text-color,#333)}',
+	'.run-disk{margin:2px 0 12px}',
+	'.run-disk-lab{font-size:12.5px;color:var(--muted-color,#8a93a6);margin-bottom:6px}',
+	'.run-disk-lab b{color:var(--text-color,#333);font-weight:600}',
+	'.run-bar{height:8px;border-radius:4px;background:var(--border-color-high,#dfe3ec);overflow:hidden}',
+	'.run-bar i{display:block;height:100%;border-radius:4px;background:#3fb27f;transition:width .3s,background .3s}',
+	'.run-bar i.y{background:#e0a63c}',
+	'.run-bar i.r{background:#d47c7c}',
 	'.run-dropzone{border:2px dashed var(--border-color-high,#dfe3ec);border-radius:10px;padding:32px 18px;text-align:center;color:var(--muted-color,#8a93a6);cursor:pointer;transition:border-color .15s,background .15s}',
 	'.run-dropzone:hover,.run-dropzone.drag{border-color:#2563eb;background:rgba(37,99,235,.05)}',
 	'.run-dropzone.has-file{border-style:solid;border-color:#16a34a;background:rgba(22,163,74,.05)}',
@@ -214,6 +234,12 @@ var uploadFinish = rpc.declare({
 	params: ['id']
 });
 
+var precheckRun = rpc.declare({
+	object: 'luci-app-run',
+	method: 'precheck',
+	params: ['id']
+});
+
 var runInstaller = rpc.declare({
 	object: 'luci-app-run',
 	method: 'run',
@@ -257,6 +283,11 @@ var downloadCancel = rpc.declare({
 	object: 'luci-app-run',
 	method: 'download_cancel',
 	params: ['id']
+});
+
+var checkUpdate = rpc.declare({
+	object: 'luci-app-run',
+	method: 'check_update'
 });
 
 var cleanup = rpc.declare({
@@ -586,6 +617,15 @@ return view.extend({
 			}
 		}, _('execute'));
 
+		var updBanner = E('div', { class: 'run-upd' });
+
+		var diskLab = E('div', { class: 'run-disk-lab' }, '');
+		var diskFill = E('i', {}, '');
+		var diskWrap = E('div', { class: 'run-disk', style: 'display:none' }, [
+			diskLab,
+			E('div', { class: 'run-bar' }, [diskFill])
+		]);
+
 		var dropzone = E('div', {
 			class: 'run-dropzone',
 			click: function () {
@@ -690,6 +730,10 @@ return view.extend({
 		self.els = {
 			dropzone: dropzone,
 			dzMain: dzMain,
+			diskWrap: diskWrap,
+			diskLab: diskLab,
+			diskFill: diskFill,
+			updBanner: updBanner,
 			dzFile: dzFile,
 			progress: progress,
 			progressFill: progressFill,
@@ -702,6 +746,18 @@ return view.extend({
 			logCount: logCount,
 			follow: follow
 		};
+
+		if (status && status.disk_total_kb)
+			self.updateDisk(status.disk_total_kb, status.disk_avail_kb);
+
+		checkUpdate().then(function (r) {
+			if (!r || r.error || !r.has_update)
+				return;
+			var skipKey = 'luci-app-run-skip';
+			if (localStorage.getItem(skipKey) === r.latest)
+				return;
+			self.showUpgradeBanner(r);
+		}).catch(function () { });
 
 		if (this.active)
 			this.startTimer();
@@ -724,10 +780,10 @@ return view.extend({
 					title: _('gh_home')
 				})
 			]),
-			E('div', { class: 'cbi-map-descr run-desc' }, _('desc')),
-
 			E('div', { class: 'run-card' }, [
 				E('div', { class: 'run-card-title' }, _('upload_title')),
+				updBanner,
+				diskWrap,
 				dropzone,
 				progress,
 				progressMeta,
@@ -784,6 +840,91 @@ return view.extend({
 		this.currentFileType = null;
 		this.currentFileName = null;
 		this.logOffset = 0;
+	},
+
+	showUpgradeBanner: function (r) {
+		var self = this;
+		var els = this.els;
+		if (!els || !els.updBanner)
+			return;
+		var b = els.updBanner;
+		b.innerHTML = '';
+		var t = _('upd_found').split(/%s/);
+		b.appendChild(document.createTextNode(t[0] || ''));
+		b.appendChild(E('b', {}, r.latest));
+		b.appendChild(document.createTextNode((t[1] || '') + ' '));
+		b.appendChild(E('b', {}, r.current || ''));
+		if (r.note)
+			b.appendChild(E('span', { class: 'run-upd-note' }, '· ' + r.note));
+		b.appendChild(E('span', { style: 'flex:1' }));
+		b.appendChild(E('button', {
+			class: 'run-btn-mini',
+			click: function (ev) {
+				ev.preventDefault();
+				ui.showModal(_('tip_title'), [
+					E('p', { style: 'margin:4px 0 18px;line-height:1.75;white-space:pre-line' },
+						_('upd_confirm', r.latest, r.current || '')),
+					E('div', { class: 'right' }, [
+						E('button', { class: 'cbi-button', click: function (e) { e.stopPropagation(); ui.hideModal(); } }, _('cancel')),
+						E('button', {
+							class: 'cbi-button cbi-button-apply',
+							click: function (e) {
+								e.stopPropagation();
+								ui.hideModal();
+								var url = self.capabilities && self.capabilities.apk ? r.url_apk : r.url_ipk;
+								if (!url) {
+									showTipModal(_('upd_fail'));
+									return;
+								}
+								self.upgrading = true;
+								self.startDownload(url);
+							}
+						}, _('upd_now'))
+					])
+				]);
+			}
+		}, _('upd_now')));
+		b.appendChild(E('button', {
+			class: 'run-btn-ghost',
+			click: function (ev) {
+				ev.preventDefault();
+				localStorage.setItem('luci-app-run-skip', r.latest);
+				b.classList.remove('show');
+			}
+		}, _('upd_skip')));
+		b.classList.add('show');
+	},
+
+	fmtKB: function (kb) {
+		if (kb >= 1048576)
+			return (kb / 1048576).toFixed(2) + ' GB';
+		if (kb >= 1024)
+			return Math.round(kb / 1024) + ' MB';
+		return kb + ' KB';
+	},
+
+	updateDisk: function (totalKb, availKb) {
+		var els = this.els;
+		if (!els || !totalKb || totalKb <= 0 || availKb < 0)
+			return;
+		var usedKb = totalKb - availKb;
+		var pct = Math.round(usedKb / totalKb * 100);
+		/* 小闪存友好:剩余 <40MB 柔和红, <=100MB 黄, 其余绿 */
+		var cls = availKb < 40960 ? 'r' : (availKb <= 102400 ? 'y' : '');
+		els.diskWrap.style.display = '';
+		els.diskLab.innerHTML = '';
+		var parts = _('disk_line').split(/%[1-4]\$s/);
+		els.diskLab.appendChild(document.createTextNode(parts[0]));
+		els.diskLab.appendChild(E('b', {}, pct + '%'));
+		els.diskLab.appendChild(document.createTextNode(parts[1]));
+		els.diskLab.appendChild(E('b', {}, this.fmtKB(usedKb)));
+		els.diskLab.appendChild(document.createTextNode(parts[2]));
+		els.diskLab.appendChild(E('b', {}, this.fmtKB(totalKb)));
+		els.diskLab.appendChild(document.createTextNode(parts[3]));
+		els.diskLab.appendChild(E('b', {}, this.fmtKB(availKb)));
+		els.diskLab.appendChild(document.createTextNode(parts[4] || ''));
+		els.diskFill.style.width = Math.max(2, Math.min(100, pct)) + '%';
+		els.diskFill.className = cls;
 	},
 
 	/* fast log streaming: L.Poll ticks at 5s granularity, so drive our own timer */
@@ -1009,10 +1150,23 @@ return view.extend({
 		this.autoCleanType = null;
 		els.retryButton.style.display = 'none';
 		els.dzMain.textContent = _('drop_uploading');
-		els.stText.textContent = _('starting');
+		els.stText.textContent = _('prechecking');
 		els.stDot.className = 'run-dot';
 
-		return runInstaller(this.currentUploadId, args || '').then(function (res) {
+		/* 安装前预检:run/zip 内容与系统包管理器不匹配时,在安装开始前就弹窗拦截 */
+		return precheckRun(this.currentUploadId).then(function (pc) {
+			if (pc && !pc.error && pc.compatible === 0) {
+				self.active = false;
+				els.dzMain.textContent = _('drop_main');
+				els.stText.textContent = _('ready');
+				els.stDot.className = 'run-dot';
+				showTipModal(_('precheck_' + (pc.reason || 'no_packages')));
+				return;
+			}
+			/* 预检通过或预检本身异常(放行不误杀) */
+			els.stText.textContent = _('starting');
+			return runInstaller(self.currentUploadId, args || '');
+		}).then(function (res) {
 			if (res && res.error) {
 				if (res.error === 'ERR_NO_OPKG') {
 					self.active = false;
@@ -1026,6 +1180,22 @@ return view.extend({
 					self.active = false;
 					showTipModal(_('err_android_apk'));
 					return;
+				}
+				/* 后端兜底拦截 → 统一用"温馨提示"弹窗展示(与前端预检同款文案) */
+				var _gate = {
+					'This installer is for OpenWrt 25.x': 'precheck_apk_on_opkg',
+					'This installer is for OpenWrt 24.x': 'precheck_ipk_on_apk',
+					'No .ipk or .apk packages were found': 'precheck_no_packages'
+				};
+				for (var _g in _gate) {
+					if (res.error.indexOf(_g) === 0) {
+						self.active = false;
+						els.dzMain.textContent = _('drop_main');
+						els.stText.textContent = _('ready');
+						els.stDot.className = 'run-dot';
+						showTipModal(_(_gate[_g]));
+						return;
+					}
 				}
 				throw new Error(res.error);
 			}
@@ -1414,6 +1584,9 @@ return view.extend({
 		return readLog(this.logOffset).then(function (res) {
 			if (!res || res.error) return;
 
+			if (res.disk_total_kb)
+				self.updateDisk(res.disk_total_kb, res.disk_avail_kb);
+
 			if (res.data)
 				self.appendLogData(els.log, els.logCount, els.follow, res.data);
 			else if (res.offset === self.logOffset && !res.running && self.prevRunning) {
@@ -1431,11 +1604,20 @@ return view.extend({
 				self.prevRunning = false;
 				self.active = false;
 				self.stopTimer();
-				var marker = (!self.lastExit || self.lastExit === '0')
-					? _('done_marker')
-					: _('fail_marker', self.lastExit);
+				var _ok = !self.lastExit || self.lastExit === '0';
+				var marker = _ok ? _('done_marker') : _('fail_marker', self.lastExit);
 				self.appendLogData(els.log, els.logCount, els.follow, '\n' + marker + '\n');
 				self.lastExit = null;
+
+				if (self.upgrading) {
+					self.upgrading = false;
+					if (_ok) {
+						showTipModal(_('upd_done'));
+						setTimeout(function () { window.location.reload(); }, 3200);
+					} else {
+						showTipModal(_('upd_fail'));
+					}
+				}
 
 				if (self.autoCleanType) {
 					self.autoCleanType = null;

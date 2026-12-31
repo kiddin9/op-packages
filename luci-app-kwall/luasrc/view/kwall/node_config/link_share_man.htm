@@ -8,6 +8,7 @@ local config = map.config
 local has_singbox = api.finded_com("sing-box") or "1"
 
 local current_node = map:get(section) or {}
+local active_proto = (self.section and type(self.section.val) == "table" and self.section.val.protocol) or current_node.protocol
 local lsm_cfg = {
 	config = config,
 	option = self.option,
@@ -38,7 +39,7 @@ local lsm_cfg = {
 -%>
 <script type="text/javascript">window.KW_LSM_CFG = <%=(json.stringify(lsm_cfg)):gsub("</", "<\/")%>;</script>
 <script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r108"></script>
+<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r112"></script>
 <style>
 .share-toolbar {
 	display: inline-block;
@@ -70,7 +71,7 @@ local lsm_cfg = {
 </style>
 <div class="share-toolbar">
 	<div class="toolbar-buttons">
-		<% if not current_node.protocol or not current_node.protocol:find("^_") then -%>
+		<% if not active_proto or (not active_proto:find("^_") and active_proto ~= "custom_json") then -%>
 		<input id="fromUrlBtn" type="button" class="btn cbi-button cbi-button-apply" value='<%:From Share URL%>' onclick="return tofromUrl()" />
 		<label id="fromQrImgLbl" class="btn cbi-button cbi-button-neutral" style="display:none;cursor:pointer;margin-bottom:2px;">📷 <%:Scan QR Image%><input type="file" accept="image/*" style="display:none;" onchange="if(this.files&&this.files[0]&&window.pwScanNodeConfigQr)window.pwScanNodeConfigQr(this.files[0]);this.value='';" /></label>
 		<input id="exportUrlBtn" type="button" class="btn cbi-button cbi-button-apply" value='<%:Build Share URL%>' onclick="return exportUrl(this, '<%=self.option%>', '<%=self.value%>')" />

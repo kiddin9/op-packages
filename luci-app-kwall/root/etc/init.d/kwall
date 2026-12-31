@@ -243,7 +243,7 @@ restart() {
 		unset_lock
 		return 1
 	fi
-	if [ -z "$action" ] && "$APP_FILE" try_hot_reload 9>&-; then
+	if { [ -z "$action" ] || [ "$action" = "cron" ]; } && "$APP_FILE" try_hot_reload 9>&-; then
 		unset_lock
 		return 0
 	fi

@@ -102,10 +102,20 @@ html[data-pw-dark="1"] .pw-fo-pill.is-error { color: #f87171; }
 }
 .pw-fo-actions .cbi-button {
 	margin: 0 !important;
+	height: 30px !important;
+	min-height: 30px !important;
+	padding: 0 11px !important;
+	font-size: 12px !important;
+	line-height: 1 !important;
+	border-radius: 7px !important;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
 }
 .pw-fo-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
 	gap: 10px;
 }
 .pw-fo-card {
@@ -117,12 +127,13 @@ html[data-pw-dark="1"] .pw-fo-pill.is-error { color: #f87171; }
 }
 .pw-fo-card-label {
 	font-size: 12px;
-	opacity: 0.75;
-	margin-bottom: 4px;
+	opacity: 0.78;
+	margin-bottom: 5px;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 6px;
+	gap: 4px 6px;
 }
 .pw-fo-card-val {
 	font-size: 13.5px;
@@ -144,6 +155,11 @@ html[data-pw-dark="1"] .pw-fo-pill.is-error { color: #f87171; }
 	border-radius: 4px;
 	border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.28));
 	opacity: 0.88;
+	white-space: nowrap;
+	flex-shrink: 0;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .pw-fo-rtt {
 	display: inline-flex;
@@ -406,6 +422,23 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 .pw-fo-sc-fill.tier-good { background: #2eb872; }
 .pw-fo-sc-fill.tier-warn { background: #e08a1e; }
 .pw-fo-sc-fill.tier-bad  { background: #e4574c; }
+@media screen and (max-width: 640px) {
+	table.pw-fo-score-tbl {
+		min-width: 0;
+		font-size: 11.5px;
+	}
+	.pw-fo-score-tbl th,
+	.pw-fo-score-tbl td {
+		padding: 6px 5px;
+	}
+	.pw-fo-score-tbl .col-hide-sm {
+		display: none !important;
+	}
+	.pw-fo-score-tbl col.col-w-sc { width: 54px !important; }
+	.pw-fo-score-tbl col.col-w-rtt { width: 62px !important; }
+	.pw-fo-score-tbl col.col-w-st { width: 54px !important; }
+	.pw-fo-sc-bar { width: 36px; }
+}
 </style>
 
 <div class="cbi-value pw-cbi-fullwidth" id="cbi-<%=self.config.."-"..section.."-"..self.option%>">
@@ -832,7 +865,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 
 			const trCls = isActive ? ' class="is-active"' : '';
 			tblRows += '<tr' + trCls + roStyle + clickAttr + ' title="' + escHtml(item.remark) + '">'
-				+ '<td style="opacity:0.65;">#' + (idx + 1) + '</td>'
+				+ '<td class="col-hide-sm" style="opacity:0.65;">#' + (idx + 1) + '</td>'
 				+ '<td class="col-nm"><div style="display:flex;align-items:center;gap:6px;min-width:0;">'
 					+ favMark
 					+ '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">' + escHtml(item.remark) + '</span>'
@@ -841,8 +874,8 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 				+ '</div></td>'
 				+ '<td>' + scCell + '</td>'
 				+ '<td>' + rttCell + '</td>'
-				+ '<td>' + emaCell + '</td>'
-				+ '<td>' + lossBizCell + '</td>'
+				+ '<td class="col-hide-sm">' + emaCell + '</td>'
+				+ '<td class="col-hide-sm">' + lossBizCell + '</td>'
 				+ '<td>' + stateCell + '</td>'
 				+ '</tr>';
 		});
@@ -860,21 +893,21 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 			const prevScroll = tableWrap.scrollTop;
 			tableWrap.innerHTML = '<table class="pw-fo-score-tbl">'
 				+ '<colgroup>'
-					+ '<col style="width:46px;" />'
+					+ '<col class="col-hide-sm" style="width:46px;" />'
 					+ '<col />'
-					+ '<col style="width:94px;" />'
-					+ '<col style="width:92px;" />'
-					+ '<col style="width:90px;" />'
-					+ '<col style="width:116px;" />'
-					+ '<col style="width:86px;" />'
+					+ '<col class="col-w-sc" style="width:94px;" />'
+					+ '<col class="col-w-rtt" style="width:92px;" />'
+					+ '<col class="col-hide-sm" style="width:90px;" />'
+					+ '<col class="col-hide-sm" style="width:116px;" />'
+					+ '<col class="col-w-st" style="width:86px;" />'
 				+ '</colgroup>'
 				+ '<thead><tr>'
-					+ '<th>#</th>'
+					+ '<th class="col-hide-sm">#</th>'
 					+ '<th class="col-nm"><%:Node%></th>'
 					+ '<th><%:Overall Score%></th>'
 					+ '<th><%:Delay (ms)%></th>'
-					+ '<th><%:EMA Base%></th>'
-					+ '<th><%:Loss / Biz Err%></th>'
+					+ '<th class="col-hide-sm"><%:EMA Base%></th>'
+					+ '<th class="col-hide-sm"><%:Loss / Biz Err%></th>'
 					+ '<th><%:State%></th>'
 				+ '</tr></thead>'
 				+ '<tbody>' + tblRows + '</tbody>'
@@ -936,8 +969,20 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 	window.pwFoToggleLog = function() {
 		logOpen = !logOpen;
 		const drawer = document.getElementById("pw-fo-log-drawer");
-		drawer.style.display = logOpen ? "" : "none";
-		if (logOpen) window.pwFoLoadLog();
+		const btn = document.getElementById("pw-fo-btn-log");
+		if (drawer) drawer.style.display = logOpen ? "" : "none";
+		if (btn) {
+			btn.classList.toggle("cbi-button-action", logOpen);
+			btn.classList.toggle("cbi-button-neutral", !logOpen);
+		}
+		if (logOpen) {
+			window.pwFoLoadLog();
+			if (drawer && typeof drawer.scrollIntoView === "function") {
+				setTimeout(function() {
+					try { drawer.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) { drawer.scrollIntoView(); }
+				}, 40);
+			}
+		}
 	};
 
 	window.pwFoAction = function(act) {

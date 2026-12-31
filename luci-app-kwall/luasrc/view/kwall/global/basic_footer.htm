@@ -31,7 +31,7 @@ local simple_json = self.simple_map_json or "{}"
 		const SIMPLE_NODES = <%=simple_json%>;
 		const NODE_CFG_BASE = '<%=api.url("node_config")%>';
 		const SOCKS_CFG_BASE = '<%=api.url("socks_config")%>';
-		const SIMPLE_BASE = '<%=api.url("simple_shunt")%>';
+		const SIMPLE_BASE = '<%=api.url("simple_shunt")%>?tab=rules';
 		const FAILOVER_BASE = '<%=api.url("failover")%>';
 		const ADV_DNS_URL = '<%=api.url("other")%>?tab=adv';
 		const LOG_URL = '<%=api.url("log")%>?type=node';

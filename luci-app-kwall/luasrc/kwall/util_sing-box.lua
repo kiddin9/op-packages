@@ -1005,8 +1005,8 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					node.ws_host = orig_host
 				elseif node.transport == "httpupgrade" and api.trim(tostring(node.httpupgrade_host or "")) == "" then
 					node.httpupgrade_host = orig_host
-				elseif node.transport == "http" and api.trim(tostring(node.http_host or "")) == "" then
-					node.http_host = orig_host
+				elseif node.transport == "http" and ((type(node.http_host) == "table" and #node.http_host == 0) or (type(node.http_host) ~= "table" and api.trim(tostring(node.http_host or "")) == "")) then
+					node.http_host = { orig_host }
 				elseif node.transport == "xhttp" and api.trim(tostring(node.xhttp_host or "")) == "" then
 					node.xhttp_host = orig_host
 				end
@@ -3660,26 +3660,7 @@ function gen_config(var)
 					remote_server.server_port = _a.port or 443
 					remote_server.path = _a.pathname or ""
 
-					if not api.is_ip(_a.hostname) and api.datatypes.hostname(_a.hostname) then
-						local rip = _a.hostip or KNOWN_DOH_IPS[_a.hostname:lower()]
-						if rip then
-							if not hosts_predefined then hosts_predefined = {} end
-							hosts_predefined[_a.hostname] = rip
-							remote_server_domain_resolver = "hosts"
-						elseif default_outTag and default_outTag ~= "direct" and default_outTag ~= "block" and not api.is_local_ip(_a.hostname) then
-							table.insert(dns.servers, {
-								tag = "remote_bootstrap",
-								type = "tcp",
-								server = api.is_returnhome_mode() and "223.5.5.5" or "1.1.1.1",
-								server_port = 53,
-								detour = default_outTag,
-							})
-							remote_server_domain_resolver = "remote_bootstrap"
-						else
-							GLOBAL.DNS_HOSTNAME[_a.hostname] = true
-							remote_server_domain_resolver = "direct"
-						end
-					end
+					bind_encrypted_dns_hostname(_a.hostname, _a.hostip)
 				end
 				end
 			elseif remote_dns_tls and remote_dns_tls ~= "1" then
@@ -3765,14 +3746,20 @@ function gen_config(var)
 
 		if direct_dns_udp_server or direct_dns_tcp_server or direct_dns_doh then
 			if dns_listen_port then
-				local domain = {}
-				local nodes_domain_text = sys.exec(string.format([[uci show %s 2>/dev/null | sed -n "s/.*\.\(address\|download_address\)='\([^']*\)'/\2/p" | sort -u]], api.util.shellquote(api.c_config)))
-				string.gsub(nodes_domain_text, '[^' .. "\r\n" .. ']+', function(w)
-					w = (w or ""):lower()
-					if not api.vps_domain_exclude(w) and api.datatypes.hostname(w) and not GLOBAL.VPS_EXCLUDE[w] then
-						table.insert(domain, w)
+				local domain, seen_dom = {}, {}
+				local function add_vps_dom(raw_h)
+					local w = api.trim(tostring(raw_h or "")):gsub("^%[", ""):gsub("%]$", ""):lower()
+					if w ~= "" and not seen_dom[w] and not api.vps_domain_exclude(w) and api.datatypes.hostname(w) and not GLOBAL.VPS_EXCLUDE[w] then
+						seen_dom[w] = true
+						domain[#domain + 1] = w
 					end
+				end
+				api.uci_foreach_c("nodes", function(nd)
+					add_vps_dom(nd.address)
+					add_vps_dom(nd.download_address)
+					add_vps_dom(nd.override_address)
 				end)
+				table.sort(domain)
 				if #domain > 0 then
 					table.insert(dns_domain_rules, 1, {
 						outboundTag = "direct",
@@ -3951,23 +3938,21 @@ function gen_config(var)
 					if value.outboundTag ~= "block" and value.outboundTag ~= "direct" then
 						dns_rule.server = "remote"
 						dns_rule.rewrite_ttl = tonumber(remote_rewrite_ttl)
-						if true then
-							local block_rule
-							if remote_strategy == "ipv4_only" then
-								block_rule = api.clone(dns_rule)
-								block_rule.query_type = { "AAAA" }
-							elseif remote_strategy == "ipv6_only" then
-								block_rule = api.clone(dns_rule)
-								block_rule.query_type = { "A" }
-							end
-							if block_rule then
-								block_rule.action = "predefined"
-								block_rule.rcode = "NOERROR"
-								block_rule.disable_cache = nil
-								block_rule.server = nil
-								block_rule.rewrite_ttl = nil
-								table.insert(dns.rules, block_rule)
-							end
+						local block_rule
+						if remote_strategy == "ipv4_only" then
+							block_rule = api.clone(dns_rule)
+							block_rule.query_type = { "AAAA" }
+						elseif remote_strategy == "ipv6_only" then
+							block_rule = api.clone(dns_rule)
+							block_rule.query_type = { "A" }
+						end
+						if block_rule then
+							block_rule.action = "predefined"
+							block_rule.rcode = "NOERROR"
+							block_rule.disable_cache = nil
+							block_rule.server = nil
+							block_rule.rewrite_ttl = nil
+							table.insert(dns.rules, block_rule)
 						end
 						dns_rule.client_subnet = remote_dns_client_ip
 						local r_tpl = remote_template or remote_server
@@ -4119,11 +4104,6 @@ function gen_config(var)
 				listen_port = tonumber(dns_listen_port),
 			}
 			table.insert(inbounds, dns_in_inbound)
-			table.insert(route.rules, {
-				action = "sniff",
-				inbound = dns_in_inbound.tag,
-				timeout = "100ms"
-			})
 			table.insert(route.rules, 1, {
 				action = "hijack-dns",
 				inbound = dns_in_inbound.tag
@@ -4137,11 +4117,6 @@ function gen_config(var)
 				listen_port = tonumber(realip_dns_listen_port),
 			}
 			table.insert(inbounds, realip_dns_inbound)
-			table.insert(route.rules, {
-				action = "sniff",
-				inbound = realip_dns_inbound.tag,
-				timeout = "100ms"
-			})
 			table.insert(route.rules, 1, {
 				action = "hijack-dns",
 				inbound = realip_dns_inbound.tag
@@ -4166,11 +4141,6 @@ function gen_config(var)
 				listen_port = tonumber(direct_dns_listen_port),
 			}
 			table.insert(inbounds, direct_dns_inbound)
-			table.insert(route.rules, {
-				action = "sniff",
-				inbound = direct_dns_inbound.tag,
-				timeout = "100ms"
-			})
 			table.insert(route.rules, 1, {
 				action = "hijack-dns",
 				inbound = direct_dns_inbound.tag
@@ -4317,11 +4287,13 @@ function gen_config(var)
 					rcode = "NOERROR",
 				})
 			end
-			table.insert(dns.rules, 1, {
-				domain = { "use-application-dns.net" },
-				action = "predefined",
-				rcode = "NXDOMAIN",
-			})
+			if not dns_listen_port then
+				table.insert(dns.rules, 1, {
+					domain_suffix = { "use-application-dns.net", "_dns.resolver.arpa" },
+					action = "predefined",
+					rcode = "NXDOMAIN",
+				})
+			end
 		end
 	end
 
@@ -4685,9 +4657,10 @@ function gen_config(var)
 			tag = "direct",
 			routing_mark = 255,
 		})
+		local direct_node_ids = {}
 		for index, value in ipairs(config.outbounds) do
 			if not value["_flag_proxy_tag"] and not value.detour and value["_id"] and value.server and (value.server_port or value.server_ports) and not NO_RUN then
-				sys.call(string.format("printf '%%s\n' %s >> %s", api.util.shellquote(tostring(value["_id"])), api.util.shellquote(api.TMP_PATH .. "/direct_node_list")))
+				direct_node_ids[#direct_node_ids + 1] = tostring(value["_id"])
 			end
 			if not value.detour and not value.bind_interface and (value.server or value.type == "masque" or value.type == "warp") then
 				value.detour = "direct"
@@ -4709,6 +4682,14 @@ function gen_config(var)
 				if k:find("_") == 1 then
 					config.outbounds[index][k] = nil
 				end
+			end
+		end
+		if #direct_node_ids > 0 and not NO_RUN then
+			fs.mkdirr(api.TMP_PATH)
+			local dnl_f = io.open(api.TMP_PATH .. "/direct_node_list", "a")
+			if dnl_f then
+				dnl_f:write(table.concat(direct_node_ids, "\n") .. "\n")
+				dnl_f:close()
 			end
 		end
 		local endpoints = extract_endpoints(config.outbounds, {})
