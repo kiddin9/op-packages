@@ -1,0 +1,270 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-mtun-xd\n"
+"PO-Revision-Date: 2026-12-30 09:45+0800\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid ""
+"(Downloads require an explicit click; updating the core interrupts traffic "
+"for a few seconds and rolls back on failure)"
+msgstr "（下载需显式点击；升级核心会断网几秒，失败自动回滚）"
+
+msgid "(Timed out, log: tail -50 %s)"
+msgstr "（超时，日志：tail -50 %s）"
+
+msgid "(or change the listener to 0.0.0.0 and restart the core)."
+msgstr "（或把监听改成 0.0.0.0 后重启内核）。"
+
+msgid "(port blocked, or not on the LAN)."
+msgstr "（端口未放行，或不在内网）。"
+
+msgid "(see log: tail -50 %s)"
+msgstr "（详见日志：tail -50 %s）"
+
+msgid "Add"
+msgstr "在 config.yaml 里加入"
+
+msgid "Baidu"
+msgstr "百度"
+
+msgid "Checking…"
+msgstr "检测中…"
+
+msgid "Config Tool"
+msgstr "配置工具"
+
+msgid "Config tool not enabled"
+msgstr "配置工具未启用"
+
+msgid "Config tool not responding"
+msgstr "配置工具无响应"
+
+msgid "Connection failed"
+msgstr "连接失败"
+
+msgid "Control Panel"
+msgstr "控制面板"
+
+msgid "Core engine"
+msgstr "核心引擎"
+
+msgid "Core listens on loopback only"
+msgstr "内核只监听本机回环"
+
+msgid "Current: %s"
+msgstr "当前：%s"
+
+msgid "Current: installed (version unavailable)"
+msgstr "当前：已安装（版本无法读取）"
+
+msgid "Current: not installed"
+msgstr "当前：未安装"
+
+msgid "Dashboard"
+msgstr "可视面板"
+
+msgid "Dashboard not enabled"
+msgstr "面板未启用"
+
+msgid "Dashboard not responding"
+msgstr "面板无响应"
+
+msgid "Error"
+msgstr "异常"
+
+msgid "Expose it on port 80:"
+msgstr "将其挂载到 80 端口："
+
+msgid "Failed to read (see log)"
+msgstr "读取失败（详见日志）"
+
+msgid "Failed to read (see log: tail -50 %s)"
+msgstr "读取失败（详见日志：tail -50 %s）"
+
+msgid "GitHub"
+msgstr "GitHub"
+
+msgid "Google"
+msgstr "谷歌"
+
+msgid "If the directory is missing, run"
+msgstr "目录缺失时，请执行"
+
+msgid "If you cannot connect, run"
+msgstr "无法连接时，请执行"
+
+msgid "Install / repair runtime"
+msgstr "安装 / 修复运行组件"
+
+msgid "Installed"
+msgstr "已安装"
+
+msgid "Latest: %s"
+msgstr "最新：%s"
+
+msgid "Loading…"
+msgstr "读取中…"
+
+msgid "Log: tail -50 %s"
+msgstr "日志：tail -50 %s"
+
+msgid "MTUN-XD"
+msgstr "墨枢云境"
+
+msgid "MTUN-XD LuCI frontend. Read-only actions are limited to fixed wrapper executables under /usr/libexec/mtun-xd (status, core state, latency probes) and require ubus file exec/read. panelinfo returns the controller secret and is restricted to write access. Mutating actions (suite package updates, runtime installation, service start/stop, 80-port exposure) and the tool password are only granted to users with write access. The backend /usr/sbin/mtun-xd is not executable through rpcd file ACLs."
+msgstr "墨枢云境 LuCI 前端。只读操作仅限于 /usr/libexec/mtun-xd 下的固定包装命令（状态、内核状态、延迟检测），并需要 ubus 文件执行/读取权限。panelinfo 会返回控制器密钥，仅授予写权限。会改变状态的操作（更新套件、安装运行组件、启动/停止服务、80 端口挂载）与工具密码只授予拥有写权限的用户。/usr/sbin/mtun-xd 后端无法通过 rpcd 文件 ACL 执行。"
+
+msgid "MTUN-XD suite"
+msgstr "MTUN-XD 套件"
+
+msgid "Maintenance Center"
+msgstr "维护中心"
+
+msgid "Network connectivity tests"
+msgstr "网络连接检测"
+
+msgid "No operations yet"
+msgstr "尚无操作记录"
+
+msgid "Not installed"
+msgstr "未安装"
+
+msgid ""
+"Probe latency from the router to %s; runs automatically when the page opens, "
+"click to re-test (router-side, two HEAD requests on the same connection, "
+"lowest wins)"
+msgstr "由路由器检测 %s 延迟；进入页面自动检测，点击可复测（路由器主机侧，同一连接 2 次 HEAD 取最低）"
+
+msgid "Reading current version…"
+msgstr "读取当前版本…"
+
+msgid "Ready"
+msgstr "已就绪"
+
+msgid "Run log"
+msgstr "运行日志"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Running the command"
+msgstr "执行命令"
+
+msgid "Service"
+msgstr "服务"
+
+msgid "Start"
+msgstr "启动"
+
+msgid "Starting service …"
+msgstr "启动服务 …"
+
+msgid "Starting…"
+msgstr "启动中…"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Stopping service …"
+msgstr "停止服务 …"
+
+msgid "Stopping…"
+msgstr "停止中…"
+
+msgid "Test %s latency"
+msgstr "检测 %s 延迟"
+
+msgid "The browser cannot reach"
+msgstr "浏览器无法访问"
+
+msgid ""
+"The config tool listens on loopback only. Run /usr/sbin/mtun-xd expose on to "
+"expose it on port 80."
+msgstr "配置工具仅监听本机回环：请执行 /usr/sbin/mtun-xd expose on 将其挂载到 80 端口"
+
+msgid "The core is not running, or the config tool directory is missing — run"
+msgstr "内核未运行，或工具目录缺失 —— 请先执行"
+
+msgid "The core is not running, or the dashboard directory is missing — run"
+msgstr "内核未运行，或面板目录缺失 —— 请先执行"
+
+msgid "The dashboard is bound to"
+msgstr "面板挂在"
+
+msgid "Timeout"
+msgstr "超时"
+
+msgid "Unable to connect to the config tool"
+msgstr "无法连接配置工具"
+
+msgid "Unable to connect to the dashboard"
+msgstr "无法连接面板"
+
+msgid "Unable to read suite information"
+msgstr "无法读取套件信息"
+
+msgid "Update available"
+msgstr "有更新"
+
+msgid "Update core"
+msgstr "更新核心"
+
+msgid "Update dashboard"
+msgstr "更新面板"
+
+msgid "Update failed"
+msgstr "升级失败"
+
+msgid "Update suite"
+msgstr "更新套件"
+
+msgid "Updating…"
+msgstr "更新中…"
+
+msgid "Version unavailable"
+msgstr "版本无法读取"
+
+msgid "and cannot be reached from the router management address."
+msgstr "浏览器从路由器管理地址访问不到。"
+
+msgid "failed (timeout / permission / core busy) — refresh this page later."
+msgstr "失败（超时 / 权限 / 内核正忙）—— 稍后刷新本页。"
+
+msgid "to check the status."
+msgstr "查看状态。"
+
+msgid "to config.yaml, then restart the core."
+msgstr "然后重启内核。"
+
+msgid "to reinstall."
+msgstr "重新安装。"
+
+msgid "✔ Current state: %s"
+msgstr "✔ 当前状态：%s"
+
+msgid "✔ Service started"
+msgstr "✔ 服务已启动"
+
+msgid "✔ Service stopped"
+msgstr "✔ 服务已停止"
+
+msgid "✘ Execution failed"
+msgstr "✘ 执行失败"
+
+msgid "✘ Failed to query status"
+msgstr "✘ 查询状态失败"
+
+msgid "✘ Failed to start"
+msgstr "✘ 启动失败"
+
+msgid "✘ Startup timed out (90 seconds)"
+msgstr "✘ 启动超时（90 秒）"
