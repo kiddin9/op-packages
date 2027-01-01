@@ -84,6 +84,20 @@ apk_verify_installed() {
     return 1
 }
 
+# run 包成员核验:解包目录里的每个 ipk/apk 是否都已在系统中安装
+bundle_members_installed() {
+    _bd="$1"; _tot=0; _okn=0
+    for f in $(find "$_bd" -type f \( -name '*.ipk' -o -name '*.apk' \) ! -name '._*' 2>/dev/null); do
+        _bn="$(basename "$f")"
+        case "$_bn" in ._*|.DS_Store) continue ;; esac
+        _tot=$((_tot+1))
+        _mk=""; case "$f" in *.ipk) _mk=ipk ;; *) _mk=apk ;; esac
+        _nm="$(pkg_meta "$f" "$_mk" 2>/dev/null | sed -n 1p)"
+        [ -n "$_nm" ] && [ -n "$(installed_ver "$_nm")" ] && _okn=$((_okn+1))
+    done
+    [ "$_tot" -gt 0 ] && [ "$_tot" -eq "$_okn" ]
+}
+
 install_packages_in() {
     local dir="$1"
     local total=0 ok=0 failed=0 skipped=0 pkg ext rc magic
@@ -415,8 +429,8 @@ download_run() {
     filename="${filename%%\?*}"
     
     case "$filename" in
-        *.run|*.zip|*.tar.gz|*.tgz|*.ipk|*.apk) ;;
-        *) json_error "Only .run, .zip, .tar.gz, .ipk and .apk files are supported for download"; return ;;
+        *.run|*.sh|*.zip|*.tar.gz|*.tgz|*.ipk|*.apk) ;;
+        *) json_error "Only .run, .sh, .zip, .tar.gz, .ipk and .apk files are supported for download"; return ;;
     esac
     
     read_state
@@ -466,6 +480,11 @@ download_run() {
         printf '\nluci-app-run: download completed (%s) at %s\n' "$(fmt_size "${dlsz:-0}")" "$(date '+%Y-%m-%d %H:%M:%S')"
         
         case "$filename" in
+            *.sh)
+                printf '\nluci-app-run: executing shell script %s\n\n' "$file"
+                PATH="$SHIM_DIR:$PATH" sh "$file"
+                rc=$?
+                ;;
             *.tar.gz|*.tgz)
                 printf '\nluci-app-run: extracting tar.gz package\n\n'
                 mkdir -p "$dir/unpacked"
@@ -520,8 +539,8 @@ download_start() {
     filename="${url##*/}"
     filename="${filename%%\?*}"
     case "$filename" in
-        *.run|*.zip|*.tar.gz|*.tgz|*.ipk|*.apk) ;;
-        *) json_error "Only .run, .zip, .tar.gz, .ipk and .apk files are supported for download"; return ;;
+        *.run|*.sh|*.zip|*.tar.gz|*.tgz|*.ipk|*.apk) ;;
+        *) json_error "Only .run, .sh, .zip, .tar.gz, .ipk and .apk files are supported for download"; return ;;
     esac
 
     read_state
@@ -801,7 +820,7 @@ precheck() {
                     _found="$(find "$_xt" -type f \( -name '*.ipk' -o -name '*.apk' -o -name 'luci-app-run*' \) ! -name '._*' 2>/dev/null)"
                     n_ipk="$(printf '%s\n' "$_found" | grep -c '\.ipk$' || true)"
                     n_apk="$(printf '%s\n' "$_found" | grep -c '\.apk$' || true)"
-                    printf '%s\n' "$_found" | grep -q 'luci-app-run' && _self=1
+                    printf '%s\n' "$_found" | grep -qE '(^|/)luci-app-run[-_][^/]*\.(ipk|apk)$' && _self=1
                 fi
             fi
             ;;
@@ -1053,6 +1072,10 @@ run_installer() {
                     chmod 700 "$_xd/$_script" 2>/dev/null || true
                     PATH="$SHIM_DIR:$PATH" sh "./$_script" $args
                     rc=$?
+                    if [ "$rc" -ne 0 ] && bundle_members_installed "$_xd"; then
+                        printf '\nluci-app-run: 包内脚本返回非零,但解包目录里的安装包已全部装好(通常是包内钩子报错),按成功处理\n'
+                        rc=0
+                    fi
                     printf '\nluci-app-run: exited with status %s at %s\n' "$rc" "$(date '+%Y-%m-%d %H:%M:%S')"
                     exit "$rc"
                 ) > "$log" 2>&1 &

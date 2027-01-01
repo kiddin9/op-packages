@@ -141,21 +141,7 @@ local function rule_update_status()
 end
 
 local function rollback_rules()
-	local arg_type = http.formvalue("type")
-	if arg_type ~= "geosite" then
-		http_write_json_error()
-		return
-	end
-	local bak_dir = "/tmp/kwall_bak_v2ray/"
-	local geo_dir = (uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "") .. "/"
-	local dst_dat = (not fs.access(geo_dir .. arg_type .. ".dat") and fs.access("/tmp/etc/kwall_assets/" .. arg_type .. ".dat"))
-		and ("/tmp/etc/kwall_assets/" .. arg_type .. ".dat")
-		or (geo_dir .. arg_type .. ".dat")
-	fs.move(bak_dir .. arg_type .. ".dat", dst_dat)
-	fs.rmdir(bak_dir)
-	uci_set("@global[0]", "flush_set", "1")
-	uci_save(true)
-	http_write_json_ok()
+	http_write_json_error()
 end
 
 local ALLOWED_SERVER_UPDATE_KEYS = {
@@ -185,6 +171,543 @@ local function server_update_config()
 		end
 	end
 	http_write_json_error()
+end
+
+local function persist_server_uci_without_procd_reload()
+	uci:save(api.s_config)
+	api.uci_save_s(true, false)
+	return api.count_uci_changes(uci)
+end
+
+local function is_valid_uuid_v4_like(s)
+	return type(s) == "string" and s:match("^[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]%-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]%-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]%-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]%-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$") ~= nil
+end
+
+local function is_valid_b64_str(s)
+	if type(s) ~= "string" or s == "" then return false end
+	if api.datatypes and api.datatypes.base64 then
+		return api.datatypes.base64(s) and true or false
+	end
+	return (#s % 4 == 0) and (s:match("^[A-Za-z0-9%+/]+=?=?$") ~= nil)
+end
+
+local function save_server_user_quick()
+	local s_cfg = api.s_config
+	local raw_id = api.trim(http.formvalue("id") or "")
+	local is_create = (raw_id == "")
+	local sec = {}
+	if not is_create then
+		sec = (raw_id:match("^[%w_%-]+$")) and api.uci_get_s(raw_id) or nil
+		if not sec or sec[".type"] ~= "user" then
+			http_write_json({ ok = false, message = i18n.translate("Server user does not exist.") })
+			return
+		end
+	end
+
+	local username = api.trim(tostring(http.formvalue("username") or ""))
+	if username == "" or #username > 64 or username:find("[%c%s:]") then
+		http_write_json({ ok = false, message = i18n.translate("Username cannot be empty or contain spaces, colons (:), or control characters.") })
+		return
+	end
+
+	local dup_user = false
+	api.uci_foreach_s("user", function(u)
+		if u[".name"] ~= raw_id and tostring(u.username or "") == username then
+			dup_user = true
+			return false
+		end
+	end)
+	if dup_user then
+		http_write_json({ ok = false, message = i18n.translate("This username already exists.") })
+		return
+	end
+
+	local auth_token = tostring(http.formvalue("password") or "")
+	if auth_token ~= "" and auth_token:find("%c") then
+		http_write_json({ ok = false, message = i18n.translate("Password cannot contain control characters.") })
+		return
+	end
+
+	local uuid = api.trim(tostring(http.formvalue("uuid") or ""))
+	if uuid == "" then
+		local gm = api.gen_crypto_material and api.gen_crypto_material("uuid", "") or nil
+		uuid = (gm and gm.ok and gm.value) or api.gen_uuid()
+	end
+	if not is_valid_uuid_v4_like(uuid) then
+		http_write_json({ ok = false, message = i18n.translate("Invalid UUID format.") })
+		return
+	end
+	uuid = uuid:lower()
+
+	local wg_pub = api.trim(tostring(http.formvalue("wireguard_public_key") or ""))
+	local wg_priv = api.trim(tostring(http.formvalue("wireguard_private_key") or ""))
+	local wg_psk = api.trim(tostring(http.formvalue("wireguard_pre_shared_key") or ""))
+	for _, kv in ipairs({ wg_pub, wg_priv, wg_psk }) do
+		if kv ~= "" and not is_valid_b64_str(kv) then
+			http_write_json({ ok = false, message = i18n.translate("Invalid Base64 key format.") })
+			return
+		end
+	end
+
+	local raw_aips = tostring(http.formvalue("allowed_ips") or "")
+	local aip_list = {}
+	for tok in raw_aips:gmatch("[^,%s\r\n]+") do
+		local t = api.trim(tok)
+		if t ~= "" then
+			local ok_ip = (api.datatypes.ipaddr and api.datatypes.ipaddr(t))
+				or (api.datatypes.cidr4 and api.datatypes.cidr4(t))
+				or (api.datatypes.cidr6 and api.datatypes.cidr6(t))
+				or t:match("^%d+%.%d+%.%d+%.%d+/%d+$") ~= nil
+				or t:find(":", 1, true) ~= nil
+			if not ok_ip then
+				http_write_json({ ok = false, message = i18n.translatef("Invalid Allowed IPs entry: %s", t) })
+				return
+			end
+			aip_list[#aip_list + 1] = t
+		end
+	end
+
+	local uid = raw_id
+	if is_create then
+		for _ = 1, 8 do
+			local cand = "usr_" .. api.gen_random_char(6)
+			if not api.uci_get_s(cand) then
+				uid = cand
+				break
+			end
+		end
+		if uid == "" then uid = "usr_" .. api.gen_random_char(7) end
+		uci:section(s_cfg, "user", uid, {
+			username = username,
+			uuid = uuid,
+		})
+	else
+		if tostring(sec.username or "") ~= username then api.uci_set_s(uid, "username", username) end
+		if tostring(sec.uuid or "") ~= uuid then api.uci_set_s(uid, "uuid", uuid) end
+	end
+
+	local function set_or_del_opt(opt, val)
+		if val ~= "" then
+			if tostring(sec[opt] or "") ~= val then api.uci_set_s(uid, opt, val) end
+		elseif sec[opt] ~= nil then
+			uci:delete(s_cfg, uid, opt)
+		end
+	end
+
+	set_or_del_opt("password", auth_token)
+	set_or_del_opt("wireguard_public_key", wg_pub)
+	set_or_del_opt("wireguard_private_key", wg_priv)
+	set_or_del_opt("wireguard_pre_shared_key", wg_psk)
+
+	if #aip_list > 0 then
+		api.uci_set_s(uid, "allowed_ips", aip_list)
+	elseif sec.allowed_ips ~= nil then
+		uci:delete(s_cfg, uid, "allowed_ips")
+	end
+
+	local apply_now = (http.formvalue("apply") == "1")
+	local changes_cnt = persist_server_uci_without_procd_reload()
+	local srv_on = (tostring(api.uci_get_s("global", "enable") or "0") == "1")
+	local reloaded = false
+	if apply_now and srv_on then
+		luci.sys.call("(/etc/init.d/kwall_server restart) </dev/null >/dev/null 2>&1 &")
+		reloaded = true
+	end
+
+	http_write_json({
+		ok = true,
+		created = is_create or nil,
+		id = uid,
+		username = username,
+		uuid = uuid,
+		reloaded = reloaded,
+		uci_changes_count = changes_cnt,
+	})
+end
+
+local QUICK_CREATE_SRV_PROTOS = {
+	mixed = true, socks = true, http = true, shadowsocks = true,
+	trojan = true, hysteria2 = true, anytls = true, direct = true,
+}
+
+local ALL_SRV_PROTOS = {
+	mixed = true, socks = true, http = true, shadowsocks = true,
+	trojan = true, hysteria2 = true, anytls = true, direct = true,
+	vless = true, vmess = true, tuic = true, naive = true,
+	wireguard = true, masque = true,
+}
+
+local USER_MANDATORY_SRV_PROTOS = {
+	trojan = true, hysteria2 = true, anytls = true,
+	vmess = true, vless = true, tuic = true, naive = true,
+}
+
+local USER_CAPABLE_SRV_PROTOS = {
+	mixed = true, socks = true, http = true, shadowsocks = true,
+	trojan = true, hysteria2 = true, anytls = true,
+	vmess = true, vless = true, tuic = true, naive = true,
+	wireguard = true, masque = true,
+}
+
+local IMPLICIT_TLS_SRV_PROTOS = {
+	hysteria2 = true, anytls = true, tuic = true, naive = true, masque = true,
+}
+
+local OPTIONAL_TLS_SRV_PROTOS = {
+	http = true, trojan = true, vmess = true, vless = true,
+}
+
+local function normalize_pem_for_uci(raw)
+	local v = api.trim(tostring(raw or "")):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[ \t]*\n[ \t]*", "\n"):gsub("\n+", "\n")
+	if v == "" then return "" end
+	return (v:gsub("\n", "\\n"))
+end
+
+local function save_server_quick()
+	local s_cfg = api.s_config
+	local raw_id = api.trim(http.formvalue("id") or "")
+	local is_create = (raw_id == "")
+	local sec = {}
+	if not is_create then
+		sec = (raw_id:match("^[%w_%-]+$")) and api.uci_get_s(raw_id) or nil
+		if not sec or sec[".type"] ~= "server" then
+			http_write_json({ ok = false, message = i18n.translate("Server instance does not exist.") })
+			return
+		end
+	end
+
+	local enable = (http.formvalue("enable") == "0") and "0" or "1"
+	local auto_enable_main = (http.formvalue("auto_enable_main") == "1")
+	local remarks = api.trim(tostring(http.formvalue("remarks") or ""))
+	if remarks == "" then
+		http_write_json({ ok = false, message = i18n.translate("Remark cannot be empty.") })
+		return
+	end
+
+	local is_custom = (not is_create) and (tostring(sec.custom or "0") == "1")
+	local proto = is_create
+		and api.trim(tostring(http.formvalue("protocol") or "")):lower()
+		or tostring(sec.protocol or ""):lower()
+
+	if not is_custom then
+		if is_create and not QUICK_CREATE_SRV_PROTOS[proto] then
+			http_write_json({ ok = false, message = i18n.translate("Unsupported quick-create protocol.") })
+			return
+		elseif not is_create then
+			local req_p = api.trim(tostring(http.formvalue("protocol") or "")):lower()
+			if req_p ~= "" and QUICK_CREATE_SRV_PROTOS[proto] and QUICK_CREATE_SRV_PROTOS[req_p] then
+				proto = req_p
+			end
+			if not ALL_SRV_PROTOS[proto] then
+				http_write_json({ ok = false, message = i18n.translate("Unsupported quick-create protocol.") })
+				return
+			end
+		end
+	end
+
+	local port_num = nil
+	if not is_custom then
+		port_num = tonumber(api.trim(tostring(http.formvalue("port") or "")))
+		if not port_num or port_num ~= math.floor(port_num) or port_num < 1 or port_num > 65535 then
+			http_write_json({ ok = false, message = i18n.translate("Listen Port is required (1-65535).") })
+			return
+		end
+		if enable == "1" then
+			local conflict_rmk = nil
+			api.uci_foreach_s("server", function(sv)
+				if sv[".name"] ~= raw_id and sv.enable ~= "0" and sv.custom ~= "1" and tonumber(sv.port) == port_num then
+					conflict_rmk = sv.remarks or sv[".name"]
+					return false
+				end
+			end)
+			if conflict_rmk then
+				http_write_json({ ok = false, message = i18n.translatef("Listen Port %s is already used by server instance '%s'.", tostring(port_num), conflict_rmk) })
+				return
+			end
+		end
+	end
+
+	-- Parse selected users & optional inline new user creation (validated BEFORE any UCI write!)
+	local final_users = {}
+	local seen_u = {}
+	if not is_custom and USER_CAPABLE_SRV_PROTOS[proto] then
+		local raw_users = tostring(http.formvalue("users") or "")
+		for uid in raw_users:gmatch("[^,%s]+") do
+			if uid:match("^[%w_%-]+$") and not seen_u[uid] then
+				local usec = api.uci_get_s(uid)
+				if usec and usec[".type"] == "user" then
+					seen_u[uid] = true
+					final_users[#final_users + 1] = uid
+				end
+			end
+		end
+	end
+
+	local create_inline_user = (not is_custom) and (http.formvalue("create_user") == "1") and USER_CAPABLE_SRV_PROTOS[proto]
+	local new_uname = api.trim(tostring(http.formvalue("new_username") or ""))
+	local new_upass = tostring(http.formvalue("new_password") or "")
+	if create_inline_user and new_uname ~= "" then
+		if #new_uname > 64 or new_uname:find("[%c%s:]") then
+			http_write_json({ ok = false, message = i18n.translate("Username cannot be empty or contain spaces, colons (:), or control characters.") })
+			return
+		end
+		local u_dup = false
+		api.uci_foreach_s("user", function(u)
+			if tostring(u.username or "") == new_uname then u_dup = true; return false end
+		end)
+		if u_dup then
+			http_write_json({ ok = false, message = i18n.translate("This username already exists.") })
+			return
+		end
+		if new_upass ~= "" and new_upass:find("%c") then
+			http_write_json({ ok = false, message = i18n.translate("Password cannot contain control characters.") })
+			return
+		end
+		if (proto == "trojan" or proto == "hysteria2" or proto == "anytls" or proto == "tuic" or proto == "naive") and api.trim(new_upass) == "" then
+			http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
+			return
+		end
+	else
+		create_inline_user = false
+	end
+
+	if not is_custom and USER_MANDATORY_SRV_PROTOS[proto] and (#final_users == 0 and not create_inline_user) then
+		http_write_json({ ok = false, message = i18n.translate("Please select at least one authorized user (or create a new user inline).") })
+		return
+	end
+
+	-- Protocol-specific validations
+	local ss_method, ss_pwd = "", ""
+	local d_proto, d_addr, d_port = "tcp,udp", "", nil
+	local hy2_bbr, hy2_up, hy2_down, hy2_obfs_pw = "1", nil, nil, ""
+
+	if not is_custom and proto == "shadowsocks" then
+		ss_method = api.trim(tostring(http.formvalue("method") or "2022-blake3-aes-128-gcm"))
+		if ss_method == "" then ss_method = "2022-blake3-aes-128-gcm" end
+		ss_pwd = api.trim(tostring(http.formvalue("ss_password") or ""))
+		if ss_pwd == "" and #final_users == 0 and not create_inline_user then
+			http_write_json({ ok = false, message = i18n.translate("Shadowsocks password/key cannot be empty.") })
+			return
+		end
+		if ss_pwd:find("%c") then
+			http_write_json({ ok = false, message = i18n.translate("Password cannot contain control characters.") })
+			return
+		end
+	elseif not is_custom and proto == "direct" then
+		local rdp = api.trim(tostring(http.formvalue("d_protocol") or "tcp,udp")):lower()
+		if rdp == "tcp" or rdp == "udp" or rdp == "tcp,udp" then d_proto = rdp end
+		d_addr = api.normalize_net_token(http.formvalue("d_address") or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+		local dp_n = tonumber(api.trim(tostring(http.formvalue("d_port") or "")))
+		if d_addr == "" or not dp_n or dp_n ~= math.floor(dp_n) or dp_n < 1 or dp_n > 65535 then
+			http_write_json({ ok = false, message = i18n.translate("Destination address and valid port (1-65535) are required for Direct forwarding.") })
+			return
+		end
+		d_port = dp_n
+	elseif not is_custom and proto == "hysteria2" then
+		hy2_bbr = (http.formvalue("hysteria2_ignore_client_bandwidth") == "0") and "0" or "1"
+		if hy2_bbr == "0" then
+			hy2_up = tonumber(api.trim(tostring(http.formvalue("hysteria2_up_mbps") or "")))
+			hy2_down = tonumber(api.trim(tostring(http.formvalue("hysteria2_down_mbps") or "")))
+		end
+		hy2_obfs_pw = api.trim(tostring(http.formvalue("hysteria2_obfs_password") or ""))
+	end
+
+	-- TLS validation (skipped when reality == "1" on existing advanced instance)
+	local has_reality = (not is_create) and (tostring(sec.reality or "0") == "1")
+	local want_tls = false
+	if not is_custom then
+		if IMPLICIT_TLS_SRV_PROTOS[proto] then
+			want_tls = true
+		elseif OPTIONAL_TLS_SRV_PROTOS[proto] then
+			if http.formvalue("tls") ~= nil then
+				want_tls = (http.formvalue("tls") == "1")
+			elseif not is_create then
+				want_tls = (tostring(sec.tls or "0") == "1")
+			elseif proto == "trojan" then
+				want_tls = true
+			end
+		end
+	end
+
+	local tls_use_pem = (http.formvalue("tls_use_pem") ~= "0") and "1" or "0"
+	local tls_cert_pem, tls_key_pem, tls_cert_file, tls_key_file = "", "", "", ""
+	local edit_tls_supplied = (http.formvalue("tls_submitted") == "1")
+	if want_tls and not has_reality and (is_create or edit_tls_supplied) then
+		if tls_use_pem == "1" then
+			tls_cert_pem = normalize_pem_for_uci(http.formvalue("tls_certificate"))
+			tls_key_pem = normalize_pem_for_uci(http.formvalue("tls_key"))
+			if tls_cert_pem == "" or tls_key_pem == "" then
+				http_write_json({ ok = false, message = i18n.translate("Certificate and Private key PEM can not be empty!") })
+				return
+			end
+		else
+			tls_cert_file = api.trim(tostring(http.formvalue("tls_certificateFile") or ""))
+			tls_key_file = api.trim(tostring(http.formvalue("tls_keyFile") or ""))
+			if tls_cert_file == "" or tls_key_file == "" then
+				http_write_json({ ok = false, message = i18n.translate("Certificate and Private key path can not be empty!") })
+				return
+			end
+			if not fs.access(tls_cert_file) or not fs.access(tls_key_file) then
+				http_write_json({ ok = false, message = i18n.translate("Can't find this file!") })
+				return
+			end
+		end
+	end
+
+	-- All validations passed! Perform atomic UCI writes now.
+	local prev_srv_on = (tostring(api.uci_get_s("global", "enable") or "0") == "1")
+	local prev_menu_vis = api.is_server_menu_visible()
+
+	if create_inline_user then
+		local gm = api.gen_crypto_material and api.gen_crypto_material("uuid", "") or nil
+		local new_uuid = ((gm and gm.ok and gm.value) or api.gen_uuid()):lower()
+		local nuid = ""
+		for _ = 1, 8 do
+			local cand = "usr_" .. api.gen_random_char(6)
+			if not api.uci_get_s(cand) then nuid = cand; break end
+		end
+		if nuid == "" then nuid = "usr_" .. api.gen_random_char(7) end
+		local u_init = { username = new_uname, uuid = new_uuid }
+		if new_upass ~= "" then u_init.password = new_upass end
+		uci:section(s_cfg, "user", nuid, u_init)
+		final_users[#final_users + 1] = nuid
+	end
+
+	local sid = raw_id
+	if is_create then
+		for _ = 1, 8 do
+			local cand = "srv_" .. api.gen_random_char(6)
+			if not api.uci_get_s(cand) then sid = cand; break end
+		end
+		if sid == "" then sid = "srv_" .. api.gen_random_char(7) end
+		uci:section(s_cfg, "server", sid, {
+			enable = enable,
+			remarks = remarks,
+			type = "sing-box",
+			protocol = proto,
+			port = tostring(port_num),
+		})
+	else
+		if tostring(sec.enable or "") ~= enable then api.uci_set_s(sid, "enable", enable) end
+		if tostring(sec.remarks or "") ~= remarks then api.uci_set_s(sid, "remarks", remarks) end
+		if tostring(sec.type or "") ~= "sing-box" then api.uci_set_s(sid, "type", "sing-box") end
+		if not is_custom then
+			if tostring(sec.protocol or "") ~= proto then api.uci_set_s(sid, "protocol", proto) end
+			if tostring(sec.port or "") ~= tostring(port_num) then api.uci_set_s(sid, "port", tostring(port_num)) end
+		end
+	end
+
+	local function srv_set_or_del(opt, val)
+		if val ~= nil and val ~= "" then
+			if tostring(sec[opt] or "") ~= tostring(val) then api.uci_set_s(sid, opt, tostring(val)) end
+		elseif sec[opt] ~= nil then
+			uci:delete(s_cfg, sid, opt)
+		end
+	end
+
+	if not is_custom then
+		if USER_CAPABLE_SRV_PROTOS[proto] then
+			if #final_users > 0 then
+				api.uci_set_s(sid, "users", final_users)
+			elseif sec.users ~= nil then
+				uci:delete(s_cfg, sid, "users")
+			end
+		end
+
+		if proto == "shadowsocks" then
+			srv_set_or_del("method", ss_method)
+			srv_set_or_del("ss_password", ss_pwd)
+		elseif proto == "direct" then
+			srv_set_or_del("d_protocol", d_proto)
+			srv_set_or_del("d_address", d_addr)
+			srv_set_or_del("d_port", tostring(d_port))
+		elseif proto == "hysteria2" then
+			srv_set_or_del("hysteria2_ignore_client_bandwidth", (hy2_bbr == "1") and "1" or nil)
+			srv_set_or_del("hysteria2_up_mbps", (hy2_bbr == "0" and hy2_up and hy2_up > 0) and tostring(math.floor(hy2_up)) or nil)
+			srv_set_or_del("hysteria2_down_mbps", (hy2_bbr == "0" and hy2_down and hy2_down > 0) and tostring(math.floor(hy2_down)) or nil)
+			if hy2_obfs_pw ~= "" then
+				srv_set_or_del("hysteria2_obfs_type", "salamander")
+				srv_set_or_del("hysteria2_obfs_password", hy2_obfs_pw)
+			else
+				srv_set_or_del("hysteria2_obfs_type", nil)
+				srv_set_or_del("hysteria2_obfs_password", nil)
+			end
+		end
+
+		if want_tls then
+			srv_set_or_del("tls", "1")
+			if not has_reality and (is_create or edit_tls_supplied) then
+				if tls_use_pem == "1" then
+					srv_set_or_del("tls_use_pem", "1")
+					srv_set_or_del("tls_certificate", tls_cert_pem)
+					srv_set_or_del("tls_key", tls_key_pem)
+					srv_set_or_del("tls_certificateFile", nil)
+					srv_set_or_del("tls_keyFile", nil)
+				else
+					srv_set_or_del("tls_use_pem", nil)
+					srv_set_or_del("tls_certificateFile", tls_cert_file)
+					srv_set_or_del("tls_keyFile", tls_key_file)
+					srv_set_or_del("tls_certificate", nil)
+					srv_set_or_del("tls_key", nil)
+				end
+			end
+		elseif OPTIONAL_TLS_SRV_PROTOS[proto] and http.formvalue("tls") == "0" then
+			srv_set_or_del("tls", nil)
+		end
+
+		local fw_allow = (http.formvalue("firewall_allow") == "1")
+		if fw_allow then
+			srv_set_or_del("firewall_allow", "1")
+			local fw_src = api.trim(tostring(http.formvalue("firewall_allow_src") or tostring(sec.firewall_allow_src or "")))
+			if fw_src ~= "" and fw_src ~= "wan" and (fw_src == "*" or fw_src:match("^[A-Za-z0-9_%-]+$")) then
+				srv_set_or_del("firewall_allow_src", fw_src)
+			elseif fw_src == "wan" then
+				srv_set_or_del("firewall_allow_src", nil)
+			end
+		else
+			srv_set_or_del("firewall_allow", nil)
+			srv_set_or_del("firewall_allow_src", nil)
+		end
+
+		local acc_lan = (http.formvalue("accept_lan") == "1")
+		srv_set_or_del("accept_lan", acc_lan and "1" or nil)
+	end
+
+	local log_on = (http.formvalue("log") == "1")
+	srv_set_or_del("log", log_on and "1" or nil)
+
+	if auto_enable_main and enable == "1" and tostring(api.uci_get_s("global", "enable") or "0") ~= "1" then
+		if not api.uci_get_s("global") then
+			uci:section(s_cfg, "global", "global", { enable = "1" })
+		else
+			api.uci_set_s("global", "enable", "1")
+		end
+	end
+
+	local changes_cnt = persist_server_uci_without_procd_reload()
+	local now_srv_on = (tostring(api.uci_get_s("global", "enable") or "0") == "1")
+	local now_menu_vis = api.is_server_menu_visible()
+	if now_menu_vis ~= prev_menu_vis then
+		pcall(function() luci.sys.call("rm -rf /tmp/luci-modulecache /tmp/luci-indexcache* >/dev/null 2>&1") end)
+	end
+
+	local apply_now = (http.formvalue("apply") == "1")
+	local reloaded = false
+	if apply_now and (now_srv_on or prev_srv_on) then
+		luci.sys.call("(/etc/init.d/kwall_server restart) </dev/null >/dev/null 2>&1 &")
+		reloaded = true
+	end
+
+	http_write_json({
+		ok = true,
+		created = is_create or nil,
+		id = sid,
+		remarks = remarks,
+		port = port_num,
+		server_enabled = now_srv_on,
+		reloaded = reloaded,
+		uci_changes_count = changes_cnt,
+	})
 end
 
 local function server_status()
@@ -220,14 +743,10 @@ end
 local backup_files = {
 	"/etc/config/kwall",
 	"/etc/config/kwall_server",
-	"/etc/kwall/rules/block_host",
-	"/etc/kwall/rules/block_ip",
-	"/etc/kwall/rules/direct_host",
-	"/etc/kwall/rules/direct_ip",
-	"/etc/kwall/rules/proxy_host",
-	"/etc/kwall/rules/proxy_ip",
 	"/etc/kwall/rules/domains_excluded",
-	"/etc/kwall/rules/.builtin_migrated"
+}
+local legacy_backup_rule_files = {
+	"block_host", "block_ip", "direct_host", "direct_ip", "proxy_host", "proxy_ip"
 }
 
 local SNAPSHOT_DIR = "/etc/kwall/snapshots"
@@ -498,13 +1017,17 @@ end
 
 local SECRET_UCI_KEYS = {
 	password = true, uuid = true, auth_str = true, hysteria2_auth_password = true,
-	wireguard_secret_key = true, wireguard_preshared_key = true, warp_private_key = true,
-	warp_license = true, masque_private_key = true, masque_license = true,
-	masque_warp_private_key = true, reality_privateKey = true,
+	wireguard_secret_key = true, wireguard_private_key = true,
+	wireguard_preshared_key = true, wireguard_preSharedKey = true, wireguard_pre_shared_key = true,
+	warp_private_key = true, warp_auth_token = true, warp_license = true,
+	masque_private_key = true, masque_auth_token = true, masque_license = true, masque_headers = true,
+	masque_warp_private_key = true, reality_privateKey = true, reality_private_key = true,
 	reality_publicKey = true, reality_shortId = true, hysteria2_obfs_password = true,
+	shadowtls_password = true, encryption = true,
+	ss_password = true, tls_key = true, ech_key = true, outbound_node_password = true,
 	ssh_priv_key = true, ssh_priv_key_pp = true, tuic_uuid = true, tuic_password = true,
 	webdav_password = true, webdav_user = true, webdav_url = true,
-	custom_headers = true, info_url = true, custom_override_json = true,
+	custom_headers = true, info_url = true, custom_outbound_json = true, custom_override_json = true,
 }
 
 local function redact_uci_content(raw_text)
@@ -543,7 +1066,7 @@ local function build_backup_archive(mods_str, redact_secrets)
 	local mods = parse_mods_set(mods_str)
 	local date = os.date("%y%m%d%H%M")
 	local stage_root = "/tmp/kwl_bk_build_" .. api.gen_random_char(6)
-	local tar_file = "/tmp/kwall-" .. date .. "-backup.tar.gz"
+	local tar_file = stage_root .. ".tar.gz"
 	api.remove(tar_file)
 	fs.mkdirr(stage_root .. "/etc/config")
 	fs.mkdirr(stage_root .. "/etc/kwall/rules")
@@ -599,8 +1122,12 @@ local function build_backup_archive(mods_str, redact_secrets)
 		end
 	end
 
-	luci.sys.call("tar -czf " .. util.shellquote(tar_file) .. " -C " .. util.shellquote(stage_root) .. " " .. table.concat(items_to_tar, " ") .. " >/dev/null 2>&1")
+	local tar_rc = luci.sys.call("tar -czf " .. util.shellquote(tar_file) .. " -C " .. util.shellquote(stage_root) .. " " .. table.concat(items_to_tar, " ") .. " >/dev/null 2>&1")
 	api.remove(stage_root)
+	if tar_rc ~= 0 or (tonumber(fs.stat(tar_file, "size") or 0) or 0) < 20 then
+		api.remove(tar_file)
+		return nil, nil, i18n.translate("Failed to build backup archive (check /tmp free space).")
+	end
 
 	local dl_name = "kwall-" .. date .. (redact_secrets and "-redacted-backup.tar.gz" or "-backup.tar.gz")
 	return tar_file, dl_name, nil
@@ -768,25 +1295,23 @@ local function inspect_extracted_dir(temp_dir)
 	summary.diff_items = (#diff_items > 0) and diff_items or nil
 
 	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
-	if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
-		simple_util.ensure_user_rule_files_migrated(false)
+	local cur_rule_lines, bk_rule_lines = 0, 0
+	if ok_su and simple_util and simple_util.inspect_custom_rule_lists_ui then
+		local ui_st = simple_util.inspect_custom_rule_lists_ui()
+		cur_rule_lines = tonumber(ui_st and ui_st.user_total) or 0
 	end
 	local bk_is_migrated = is_safe_extracted_reg(temp_dir .. "/etc/kwall/rules/.builtin_migrated")
-	local cur_rule_lines, bk_rule_lines = 0, 0
-	for _, bf in ipairs(backup_files) do
-		local rname = bf:match("^/etc/kwall/rules/([%w_]+)$")
-		if rname and rname ~= "domains_excluded" then
-			cur_rule_lines = cur_rule_lines + count_non_empty_rule_lines(bf)
-			if is_safe_extracted_reg(temp_dir .. bf) then
-				if not bk_is_migrated and ok_su and simple_util and simple_util.strip_builtin_custom_rule_lines then
-					local cleaned = simple_util.strip_builtin_custom_rule_lines(rname, fs.readfile(temp_dir .. bf) or "")
-					for ln in cleaned:gmatch("[^\r\n]+") do
-						local s = api.trim(ln)
-						if s ~= "" and s:sub(1, 1) ~= "#" then bk_rule_lines = bk_rule_lines + 1 end
-					end
-				else
-					bk_rule_lines = bk_rule_lines + count_non_empty_rule_lines(temp_dir .. bf)
+	for _, rname in ipairs(legacy_backup_rule_files) do
+		local lbf = temp_dir .. "/etc/kwall/rules/" .. rname
+		if is_safe_extracted_reg(lbf) then
+			if not bk_is_migrated and ok_su and simple_util and simple_util.strip_builtin_custom_rule_lines then
+				local cleaned = simple_util.strip_builtin_custom_rule_lines(rname, fs.readfile(lbf) or "")
+				for ln in cleaned:gmatch("[^\r\n]+") do
+					local s = api.trim(ln)
+					if s ~= "" and s:sub(1, 1) ~= "#" then bk_rule_lines = bk_rule_lines + 1 end
 				end
+			else
+				bk_rule_lines = bk_rule_lines + count_non_empty_rule_lines(lbf)
 			end
 		end
 	end
@@ -926,21 +1451,26 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 
 	if mods.shunt_rules then
 		fs.mkdirr("/etc/kwall/rules")
-		local bk_has_mig = is_safe_extracted_reg(temp_dir .. "/etc/kwall/rules/.builtin_migrated")
-		if not bk_has_mig then
-			api.remove("/etc/kwall/rules/.builtin_migrated")
+		local de_src = temp_dir .. "/etc/kwall/rules/domains_excluded"
+		if is_safe_extracted_reg(de_src) then
+			luci.sys.call("cp -f " .. util.shellquote(de_src) .. " /etc/kwall/rules/domains_excluded")
+			touched_client = true
 		end
-		for _, bf in ipairs(backup_files) do
-			if bf:find("^/etc/kwall/rules/") and is_safe_extracted_reg(temp_dir .. bf) then
-				luci.sys.call("cp -f " .. util.shellquote(temp_dir .. bf) .. " " .. util.shellquote(bf))
-				touched_client = true
+		local has_legacy_rf = false
+		for _, rname in ipairs(legacy_backup_rule_files) do
+			local src = temp_dir .. "/etc/kwall/rules/" .. rname
+			if is_safe_extracted_reg(src) then
+				luci.sys.call("cp -f " .. util.shellquote(src) .. " " .. util.shellquote("/etc/kwall/rules/" .. rname))
+				has_legacy_rf = true
 			end
 		end
-		if not bk_has_mig then
+		if has_legacy_rf then
+			pcall(function() uci:load(c_config) end)
 			local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
-			if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
-				simple_util.ensure_user_rule_files_migrated(true)
+			if ok_su and simple_util and simple_util.migrate_custom_lists_to_simple_shunt then
+				simple_util.migrate_custom_lists_to_simple_shunt(uci)
 			end
+			touched_client = true
 		end
 	end
 
@@ -998,14 +1528,32 @@ local function inspect_backup()
 				result = { status = "error", message = "Missing upload chunk" }
 				return
 			end
+			local MAX_BACKUP_BYTES = 8 * 1024 * 1024
+			if not chunk_index or not total_chunks or chunk_index < 0 or total_chunks < 1 or total_chunks > 128 or chunk_index >= total_chunks or #chunk > 131072 then
+				local bad_tok = http.formvalue("upload_id") or ""
+				if bad_tok:match("^kwl_stage_[%w]+$") then api.remove("/tmp/" .. bad_tok) end
+				result = { status = "error", message = i18n.translate("Archive file exceeds the maximum allowed compressed size limit.") }
+				return
+			end
 			local token = http.formvalue("upload_id") or ""
 			if not token:match("^kwl_stage_[%w]+$") then
+				if chunk_index ~= 0 then
+					result = { status = "error", message = "Invalid upload session token" }
+					return
+				end
 				token = "kwl_stage_" .. api.gen_random_char(10)
 			end
 			file_path = "/tmp/" .. token
 			local decoded = nixio.bin.b64decode(chunk)
 			if not decoded then
+				api.remove(file_path)
 				result = { status = "error", message = "Base64 decode failed" }
+				return
+			end
+			local cur_sz = (chunk_index == 0) and 0 or (tonumber(fs.stat(file_path, "size") or 0) or 0)
+			if (cur_sz + #decoded) > MAX_BACKUP_BYTES then
+				api.remove(file_path)
+				result = { status = "error", message = i18n.translate("Archive file exceeds the maximum allowed compressed size limit.") }
 				return
 			end
 			local fp = io.open(file_path, (chunk_index == 0) and "wb" or "ab")
@@ -1196,10 +1744,10 @@ local function reset_config()
 				end
 			end)
 			fs.mkdirr("/etc/kwall/rules")
-			for _, f in ipairs({ "direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip" }) do
-				fs.writefile("/etc/kwall/rules/" .. f, "")
+			for _, f in ipairs(legacy_backup_rule_files) do
+				api.remove("/etc/kwall/rules/" .. f)
 			end
-			fs.writefile("/etc/kwall/rules/.builtin_migrated", "1\n")
+			api.remove("/etc/kwall/rules/.builtin_migrated")
 			luci.sys.call("cp -f /usr/share/kwall/rules/domains_excluded /etc/kwall/rules/domains_excluded")
 			api.log(" * 恢复默认配置成功。")
 		else
@@ -1226,15 +1774,7 @@ local function hot_flush_runtime_caches()
 	end
 	clash_api_request("POST", "/cache/fakeip/flush")
 	-- Flush only dynamic DNS-populated runtime sets; preserve WAN/LAN/VPS/static chnroute & device ACL sets
-	local dyn_sets = {
-		"kwl_shunt", "kwl_gfw", "kwl_chn", "kwl_black", "kwl_white", "kwl_block",
-		"kwl_shunt6", "kwl_gfw6", "kwl_chn6", "kwl_black6", "kwl_white6", "kwl_block6",
-	}
-	local nft_cmds = {}
-	for _, sname in ipairs(dyn_sets) do
-		nft_cmds[#nft_cmds + 1] = "nft flush set inet kwall " .. sname .. " 2>/dev/null"
-	end
-	luci.sys.call(table.concat(nft_cmds, "; ") .. "; killall -HUP dnsmasq 2>/dev/null")
+	api.flush_dynamic_nftsets(true)
 	return true
 end
 
@@ -1393,18 +1933,6 @@ local function srs_inspector()
 		-- Collect geosite:<tag> and geoip:<tag> references from user custom lists & simple_shunt_rule inline domains/ip_cidrs
 		local active_geosite_tags = { cn = true }
 		local active_geoip_tags = { cn = true, private = true }
-		for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
-			local txt = fs.readfile("/etc/kwall/rules/" .. fn) or ""
-			for tag in txt:gmatch("geosite[/:]([%w!@%.%_%-]+)") do
-				active_geosite_tags[tag:lower()] = true
-			end
-		end
-		for _, fn in ipairs({ "direct_ip", "proxy_ip", "block_ip" }) do
-			local txt = fs.readfile("/etc/kwall/rules/" .. fn) or ""
-			for tag in txt:gmatch("geoip[/:]([%w!@%.%_%-]+)") do
-				active_geoip_tags[tag:lower()] = true
-			end
-		end
 		local active_clash_stems = {}
 		uci_foreach("simple_shunt_rule", function(r)
 			for _, dtok in ipairs(simple_util.to_array(r.domains)) do
@@ -1510,7 +2038,7 @@ local function srs_inspector()
 			local st = fpath and fs.stat(fpath) or nil
 			items[#items + 1] = {
 				key = it.key,
-				label = it.label,
+				label = i18n.translate(it.label),
 				group = i18n.translate(it.group),
 				cached = (st ~= nil and (st.size or 0) > 0),
 				size = st and st.size or 0,
@@ -1788,19 +2316,20 @@ local function srs_inspector()
 			return nil
 		end
 
-		if simple_util.ensure_user_rule_files_migrated then
-			simple_util.ensure_user_rule_files_migrated(false)
-		end
+		local pin_uci_map = {
+			block_host  = { sec = "spl_pin_block",  opt = "domains"  },
+			block_ip    = { sec = "spl_pin_block",  opt = "ip_cidrs" },
+			direct_host = { sec = "spl_pin_direct", opt = "domains"  },
+			direct_ip   = { sec = "spl_pin_direct", opt = "ip_cidrs" },
+			proxy_host  = { sec = "spl_pin_proxy",  opt = "domains"  },
+			proxy_ip    = { sec = "spl_pin_proxy",  opt = "ip_cidrs" },
+		}
 		local function read_user_lines(fname)
-			local out = {}
-			local fp = "/etc/" .. c_config .. "/rules/" .. fname
-			if fs.access(fp) then
-				for ln in (fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
-					local s = api.trim(ln:gsub("#.*$", ""))
-					if s ~= "" then out[#out + 1] = s end
-				end
-			end
-			return out
+			local sp = pin_uci_map[fname]
+			if not sp then return {} end
+			local r = uci:get_all(c_config, sp.sec)
+			if not r or r.enabled == "0" then return {} end
+			return simple_util.to_array(r[sp.opt])
 		end
 		local function flatten_builtin_tokens(bkey)
 			local out = {}
@@ -2044,6 +2573,8 @@ M.rule_update_status = rule_update_status
 M.srs_inspector = srs_inspector
 M.rollback_rules = rollback_rules
 M.server_update_config = server_update_config
+M.save_server_user_quick = save_server_user_quick
+M.save_server_quick = save_server_quick
 M.server_status = server_status
 M.server_log = server_log
 M.server_get_log = server_get_log

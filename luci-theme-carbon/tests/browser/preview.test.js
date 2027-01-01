@@ -3157,3 +3157,80 @@ test('mwan3 overview cards and status views override late-loaded mwan3.css (#40)
 		}
 	}
 });
+
+test('settings page renders translated, styled and compact inside non-Carbon host themes (#45)', async () => {
+	for (const mount of ['src', 'min']) {
+		for (const variant of [
+			{ qs: `mount=${mount}&lang=zh-cn`, dark: false, width: 1280 },
+			{ qs: `mount=${mount}&lang=zh-cn&darkmode=true`, dark: true, width: 1280 },
+			{ qs: `mount=${mount}&lang=zh_Hant&argon-dark=1`, dark: true, width: 390 }
+		]) {
+			const { page, context, errors } = await open(`/src/tests/fixtures/settings-host-theme.html?${variant.qs}`, {
+				width: variant.width,
+				height: 900,
+				appearance: variant.dark ? 'dark' : 'light'
+			});
+			try {
+				await page.waitForSelector('body[data-ready]');
+				const info = await page.evaluate(() => {
+					const logo = document.querySelector('.cb-logo-preview');
+					const logoBox = logo.getBoundingClientRect();
+					const row = document.querySelector('.cb-update .cb-set-row');
+					const rowCs = getComputedStyle(row);
+					const cardCs = getComputedStyle(document.querySelector('.cb-update .cb-set-card'));
+					const h3Cs = getComputedStyle(row.querySelector('.cb-set-label > h3'));
+					const bubbles = [...document.querySelectorAll('.cb-update .cb-hint-bubble')].map((b) => {
+						const cs = getComputedStyle(b);
+						return { visibility: cs.visibility, opacity: cs.opacity, position: cs.position };
+					});
+					const hiddenNodes = [...document.querySelectorAll('.cb-update [hidden]')].map((el) => ({
+						tag: el.tagName,
+						display: getComputedStyle(el).display,
+						width: Math.round(el.getBoundingClientRect().width)
+					}));
+					return {
+						h2: document.querySelector('.cb-update > h2')?.textContent?.trim(),
+						headings: [...document.querySelectorAll('.cb-update .cb-set-heading')].map((el) => el.textContent.trim()),
+						logoWidth: Math.round(logoBox.width),
+						logoHeight: Math.round(logoBox.height),
+						rowBg: rowCs.backgroundColor,
+						rowShadow: rowCs.boxShadow,
+						h3BorderBottom: h3Cs.borderBottomWidth,
+						cardBg: cardCs.backgroundColor,
+						bubbles,
+						hiddenNodes,
+						favicon: document.getElementById('host-favicon')?.getAttribute('href'),
+						overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth
+					};
+				});
+				const label = `${mount} ${variant.qs}`;
+				assert.match(info.h2, /^Carbon 主题|^Carbon 主題/, `${label}: h2 is translated`);
+				assert.equal(info.headings.length, 3, `${label}: renders all 3 settings groups`);
+				assert.ok(!info.headings.includes('Appearance') && !info.headings.includes('Customize'), `${label}: group headings are translated (${info.headings.join(', ')})`);
+				assert.equal(info.logoWidth, 44, `${label}: logo width stays 44px`);
+				assert.equal(info.logoHeight, 44, `${label}: logo height stays 44px`);
+				assert.equal(info.rowBg, 'rgba(0, 0, 0, 0)', `${label}: neutralizes host .cbi-section row background`);
+				assert.equal(info.rowShadow, 'none', `${label}: neutralizes host .cbi-section row box-shadow`);
+				assert.equal(info.h3BorderBottom, '0px', `${label}: neutralizes host .cbi-section h3 border`);
+				assert.ok(info.bubbles.length >= 6 && info.bubbles.every((b) => b.visibility === 'hidden' && b.opacity === '0' && b.position === 'absolute'),
+					`${label}: all toggletip bubbles start hidden`);
+				assert.ok(info.hiddenNodes.length >= 3 && info.hiddenNodes.every((n) => n.display === 'none' && n.width === 0),
+					`${label}: all [hidden] controls stay display:none over host theme rules`);
+				assert.equal(info.favicon, "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'/%3E", `${label}: preserves host favicon`);
+				assert.ok(info.overflowX <= 1, `${label}: no horizontal overflow (${info.overflowX}px)`);
+				if (variant.dark) {
+					const m = info.cardBg.match(/\d+/g).map(Number);
+					assert.ok(m[0] < 60 && m[1] < 60 && m[2] < 70, `${label}: uses dark card surface (${info.cardBg})`);
+				}
+
+				/* Clicking a "?" button opens and pins its tooltip bubble cleanly */
+				await page.locator('.cb-update .cb-hint-btn').first().click();
+				await page.waitForFunction(() => {
+					const b = document.querySelector('.cb-update .cb-hint.open .cb-hint-bubble');
+					return b && getComputedStyle(b).visibility === 'visible' && getComputedStyle(b).opacity === '1';
+				});
+				assert.deepEqual(errors, []);
+			} finally { await context.close(); }
+		}
+	}
+});

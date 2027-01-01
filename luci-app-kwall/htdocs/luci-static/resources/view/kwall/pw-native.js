@@ -621,41 +621,6 @@
 	}, true);
 
 
-	function pwInitCompactFieldRows() {
-		var groups = [
-			["failover_testing_time", "failover_connect_timeout", "failover_retry_num"],
-			["update_week_mode", "update_time_mode", "update_interval_mode"]
-		];
-		groups.forEach(function (sfxList) {
-			var rows = [];
-			sfxList.forEach(function (sfx) {
-				var el = document.querySelector('[name$=".' + sfx + '"]');
-				var r = el && el.closest ? el.closest('.cbi-value') : null;
-				if (r && rows.indexOf(r) === -1) rows.push(r);
-			});
-			if (rows.length < 2) return;
-			var parent = rows[0].parentNode;
-			if (!parent || (parent.classList && parent.classList.contains('pw-cbi-inline-trio'))) return;
-			for (var i = 1; i < rows.length; i++) {
-				if (rows[i].parentNode !== parent) return;
-			}
-			var wrap = document.createElement('div');
-			wrap.className = 'pw-cbi-inline-trio';
-			parent.insertBefore(wrap, rows[0]);
-			rows.forEach(function (r) { wrap.appendChild(r); });
-			var syncWrapVis = function () {
-				var anyVis = rows.some(function (r) {
-					return r.style.display !== 'none' && !r.hasAttribute('hidden');
-				});
-				wrap.style.display = anyVis ? '' : 'none';
-			};
-			syncWrapVis();
-			if (window.MutationObserver) {
-				var mo = new MutationObserver(syncWrapVis);
-				rows.forEach(function (r) { mo.observe(r, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] }); });
-			}
-		});
-	}
 
 
 	/* ======================================================================
@@ -764,48 +729,6 @@
 		}
 	};
 
-	function gsT(key, zhFb) {
-		var dict = window.KW_GSEARCH_I18N || {};
-		return pwDecodePcdata(dict[key] || zhFb);
-	}
-
-	var KWALL_SETTINGS_CATALOG = [
-		{ cat: '概览与基础', title: '主开关与运行场景 (出国代理 / 回国模式)', desc: '总开关、运行模式预设与全局主节点切换', kw: 'main switch enabled outbound returnhome 主开关 出国 回国 运行场景 全局节点', path: '/settings', hl: 'enabled' },
-		{ cat: '概览与基础', title: '零重载实时切换台与隐藏超时节点', desc: '毫秒级热切主节点、按调用链自动定向排空旧连接、隐藏超时节点、一键快切全局/分流/直连模式', kw: 'live switchboard hot switch drain old connections hide timeout degraded self heal sparkline route mode quick switch 实时切换 热切换 秒切 定向清流 隐藏超时 零重载 亚健康', path: '/settings', hl: 'pw_ls_toggle_btn' },
-		{ cat: '节点与订阅', title: '单订阅协议过滤白名单与节点名称幂等前缀', desc: '按 VLESS / Hysteria2 / TUIC / AnyTLS 协议类型筛选订阅节点并自动冠以机场专属前缀', kw: 'subscription protocol filter whitelist blacklist remark prefix 订阅 协议过滤 白名单 黑名单 节点前缀 幂等前缀', path: '/node_list?tab=overview', tab: 'overview', hl: 'pw_nm_overview_panel' },
-		{ cat: '连接与诊断', title: '定时更新结构化执行台账与事件日志簿 (Logbook)', desc: '查看订阅与分流规则集定时更新起止耗时、304 状态、节点变更数及系统自愈台账', kw: 'cron ledger scheduled task execution history logbook 定时任务 执行台账 历史 耗时 304 订阅日志 规则更新台账', path: '/log?type=logbook', hl: '' },
-		{ cat: '概览与基础', title: '基础 DNS / 一键智能测速调优', desc: '直连 DNS、远程 DoH/DoH3 与自动测速择优（默认常驻展开）', kw: 'base dns auto tune doh doh3 基础dns 智能测速 自动调优 223.5.5.5 8.8.8.8 1.1.1.1', path: '/settings', hl: 'v2ray_dns_mode' },
-		{ cat: '高级 DNS', title: 'FakeDNS 总开关与真实 IP 场景豁免', desc: '统一总开关：为所有代理域名与分流代理通道返回虚拟 FakeIP，并为游戏/银行/STUN 自动保留真实 IP', kw: 'fakedns fakeip bypass presets remote_fakedns 虚拟ip 秒开 游戏 网银 stun', path: '/other?tab=adv', tab: 'adv', hl: 'remote_fakedns' },
-		{ cat: '透明转发', title: '禁用代理 QUIC (UDP 443 回退 TCP)', desc: '权威单一开关：规避晚高峰运营商对海外 UDP 443 的 QoS 限速丢包，无感回退 TCP', kw: 'quic udp 443 http3 youtube 卡顿 限速 丢包 disable proxy quic', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'udp_proxy_drop_ports' },
-		{ cat: '智能优选', title: '智能优选与故障自动切换 (Smart Optimal)', desc: '多备选节点健康探测、高倍率剔除、故障秒切与自动回切主节点', kw: 'smart optimal failover backup health check 智能优选 故障转移 自动切换 备选池 回切', path: '/failover', hl: 'failover_enable' },
-		{ cat: '节点与订阅', title: '节点列表、单进程极速批量真测速、真 UDP 探测与清理超时', desc: '单实例批量 URL 测速、真 UDP 连通探测、一键清理超时节点、解锁探测与二维码分享', kw: 'node list urltest tcping udp stun speed microtest mbps keep_top keep top chain timeline clean timeout clean_timeout custom json custom_json security plaintext unlock qrcode share 节点列表 批量测速 真udp 带宽微测 智能瘦身 链式轨道 清理超时 自定义出站 安全风险 解锁 二维码 分享链接 去重', path: '/node_list?tab=list', tab: 'list', hl: 'pw_nodelist_toolbar' },
-		{ cat: '节点与订阅', title: '全格式机场订阅管理 (Clash / Sing-Box / Surge / Surfboard)、地区策略组与悬空引用巡检', desc: '兼容 Surge/Surfboard .conf 订阅与 [Panel] 公告、自动测速排序、无 UDP 预警与悬空节点引用一键修复', kw: 'subscription airport surge surfboard managed-config panel dangling references no-udp filter cron quota profile-title support-url post_update_workflow workflow region group 机场 订阅 悬空引用 无udp 定时更新 自动命名 官网 失败定责 地区策略组', path: '/node_list?tab=overview', tab: 'overview', hl: 'pw_nm_overview_panel' },
-		{ cat: '分流与设备', title: '简洁分流与通道策略 (Simple Shunt)', desc: '按 AI / 流媒体 / 游戏 / 国内直连将流量分流至不同节点或动态区域池', kw: 'simple shunt rules openai netflix telegram youtube 简洁分流 分流规则 通道 策略 极简分流', path: '/simple_shunt?tab=rules', tab: 'rules', hl: 'cbi-kwall-simple_shunt_rule' },
-		{ cat: '分流与设备', title: '分流拓扑全景图与规则试运行 (Dry-Run)', desc: '可视化检视分流链路与输入任意域名/IP 模拟命中通道', kw: 'shunt topology dry run simulate 分流拓扑 试运行 模拟匹配 全景图', path: '/simple_shunt?tab=topology', tab: 'topology', hl: 'pw_shunt_flat_tabs' },
-		{ cat: '分流与设备', title: '局域网设备访问控制 (按 MAC / IP 分流或免代理)', desc: '指定手机、电视、NAS、游戏机走全局、直连免代理或专属节点', kw: 'device access control lan acl mac ip 局域网设备 访问控制 旁路 免代理 电视 游戏机 nas', path: '/devices', hl: 'cbi-kwall' },
-		{ cat: '分流与设备', title: '自定义列表（直连 / 代理 / 屏蔽）', desc: '单节点与分流模式通用的三栏域名/IP/CIDR 混贴编辑器（直连列表、代理列表、屏蔽黑洞，保存即热生效）', kw: 'custom lists rule lists whitelist blacklist block direct proxy 自定义列表 自定义规则 白名单 黑名单 直连列表 代理列表 屏蔽列表 固定直连 固定代理 固定屏蔽', path: '/simple_shunt?tab=pin_lists', tab: 'pin_lists', hl: 'pw_pin_lists_panel' },
-		{ cat: '分流与设备', title: '规则集透视镜 (SRS / Geosite 查询)', desc: '检索内置规则集中包含哪些具体域名与网段，一键核查归属', kw: 'rule-set inspector srs geosite geoip 规则集透视 搜索域名 包含查询', path: '/rule?tab=srs_view', tab: 'srs_view', hl: 'pw_shunt_flat_tabs' },
-		{ cat: '分流与设备', title: '规则库更新与外部规则集防毒化缓存管家 (External Rulesets)', desc: '更新 GFWList/Chnroute，管理自定义远程 SRS/JSON 规则集缓存并一键清理孤儿缓存', kw: 'rule library update external rulesets srs magic orphan cache gfwlist chnroute chnlist geosite 规则更新 外部规则集 缓存管家 孤儿清理 防毒化', path: '/rule?tab=rule_update', tab: 'rule_update', hl: 'pw_shunt_flat_tabs' },
-		{ cat: '高级 DNS', title: '外部 DNS 协同模式 (AdGuardHome / MosDNS / SmartDNS)', desc: '固定本地分流 DNS 端口供上游 AdGuardHome 或 MosDNS 无冲突串联', kw: 'external dns coop adguardhome mosdns smartdns 外部dns 协同模式 串联 固定端口 1253', path: '/other?tab=adv', tab: 'adv', hl: 'dns_coop_enable' },
-		{ cat: '高级 DNS', title: 'DNS 劫持重定向与过滤代理 IPv6 (AAAA)', desc: '拦截局域网 53 端口防污染（已原生豁免 Tailscale MagicDNS）及过滤海外 AAAA', kw: 'dns redirect hijack filter proxy ipv6 aaaa magicdns tailscale dns重定向 劫持 过滤ipv6', path: '/other?tab=adv', tab: 'adv', hl: 'filter_proxy_ipv6' },
-		{ cat: '高级 DNS', title: 'Always-Real-IP 免劫持场景白名单 & 按域名专属 DNS / 本地 CNAME 别名', desc: '游戏主机 STUN、Google Voice、网银绕过 FakeIP 拿真实 IP，以及多 IP Hosts 与 CNAME 域名别名', kw: 'always-real-ip always real ip fakeip bypass game console stun google voice cname alias hosts per-domain dns overrides intranet 真实ip 游戏联机 网银 域名别名 企业内网 专属dns', path: '/other?tab=adv&expand=dns_overrides', tab: 'adv', expand: 'dns_overrides', hl: 'fakeip_bypass_presets' },
-		{ cat: '透明转发', title: '透明代理引擎 (标准 nftables / TUN 混合 / 全量 TUN)', desc: '切换 Redirect+TProxy 标准模式与 Sing-Box TUN 虚拟网卡引擎', kw: 'transparent proxy engine tun hybrid tproxy redirect 透明代理引擎 虚拟网卡 混合模式', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'proxy_engine' },
-		{ cat: '透明转发', title: '双栈海外 IPv6 防漏护盾 & IPv6 TProxy', desc: '保留国内 IPv6 满速直连，自动阻断海外直连 IPv6 泄漏或启用 IPv6 代理', kw: 'dual-stack ipv6 leak guard ipv6 tproxy 双栈 ipv6防漏 ipv6代理 泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'ipv6_leak_guard' },
-		{ cat: '透明转发', title: 'WebRTC 真实公网 IP 防漏保护', desc: '阻断浏览器 STUN 旁路探测真实宽带公网 IP', kw: 'webrtc stun leak protection 防漏 真实ip 浏览器泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'webrtc_leak_guard' },
-		{ cat: '透明转发', title: '重载零泄漏护盾 (Reload Zero-Leak Shield)', desc: '完整重载窗口期通过独立内核护盾表原子拦截代理流量外泄，国内直连零中断并防止 TUN 路由回落泄漏', kw: 'reload zero leak shield guard blackhole quic fallback tun table 106 重载 零泄漏 防漏 护盾 黑洞 重启泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'reload_leak_guard' },
-		{ cat: '透明转发', title: '路由器本机代理与本机直连豁免服务 (DDNS / Tailscale / Samba)', desc: '控制路由器自身流量是否走代理，并豁免本机 BT/PT、DDNS、ZeroTier 等进程', kw: 'localhost proxy local bypass daemons ddns tailscale zerotier aria2 qbittorrent 本机代理 本机豁免', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'localhost_proxy' },
-		{ cat: '透明转发', title: 'TCP/UDP 转发端口、不转发豁免与 DSCP/FWMark 标记', desc: '统一管理透明代理拦截端口、PT 下载豁免端口及 DSCP/fwmark 免代理标记', kw: 'redir ports no redir ports bypass dscp fwmark mwan3 转发端口 不转发端口 端口豁免 标记', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'tcp_redir_ports' },
-		{ cat: '核心与抗封锁', title: '本地 Socks5 / HTTP 混合代理监听', desc: '开启局域网显式代理端口 (Socks5 / HTTP Mixed Port)', kw: 'socks5 http mixed port 本地代理 混合端口 显式代理', path: '/other?tab=Socks', tab: 'Socks', hl: 'socks_enabled' },
-		{ cat: '核心与抗封锁', title: '抗 SNI 分片与伪装 (TLS Fragment / SNI Spoof)', desc: '切分 TLS ClientHello 握手报文对抗极端环境下的 SNI 嗅探阻断', kw: 'tls record tcp fragment sni spoof 抗封锁 分片 伪装 阻断', path: '/other?tab=core', tab: 'core', hl: '_tls_fragment_mode' },
-		{ cat: '核心与抗封锁', title: '全局 Cloudflare WARP 洁净出口 (防 Google 送中 / 验证码)', desc: '为代理出站套一层免配置 Cloudflare WARP 洁净落地出口，治愈 Google 送中、频繁验证码与机房 IP 封禁', kw: 'warp clean exit cloudflare 送中 验证码 洁净出口 洗白 落地', path: '/other?tab=core', tab: 'core', hl: '_warp_clean_exit' },
-		{ cat: '系统维护', title: '配置备份、快照回滚、WebDAV 云同步与开机延迟启动', desc: '本地备份恢复、WebDAV 云盘一键同步回滚、进程守护与开机延迟', kw: 'backup restore snapshot webdav cloud nas jianguoyun alist nextcloud reset start delay 备份 恢复 快照 云备份 云盘 坚果云 群晖 重置 开机延迟', path: '/other?tab=maintain', tab: 'maintain', hl: '_webdav_cloud_div' },
-		{ cat: '系统维护', title: '核心组件版本与 OpenWrt 软件包在线更新', desc: '查看 KWall / Sing-Box / ChinaDNS-NG 版本并通过 opkg / apk 检查与更新软件包', kw: 'app update pkg opkg apk sing-box chinadns-ng version 组件状态 核心版本 软件包更新 升级', path: '/other?tab=maintain', tab: 'maintain', hl: 'app_version' },
-		{ cat: '连接与诊断', title: '实时连接监控、直连域名嗅探与一键分流固定', desc: '查看当前局域网所有活跃连接、展开完整路由链路、过滤正则并一键改分流', kw: 'live connections sniff direct pin rule regex 实时连接 活跃连接 嗅探 一键分流 正则', path: '/log?type=conns', tab: 'conns', hl: 'pw_conn_filter_inp' },
-		{ cat: '连接与诊断', title: '网络诊断：故障自检、送中检测、受控抓包 (PCAP) 与 NAT 探测', desc: '检测出口 IP 是否被 Google 标记送中、生成 Wireshark SSH 远程抓包命令或导出 2MB 封顶微抓包', kw: 'network diagnostics selfcheck google area check cn marked sshdump wireshark pcap tcpdump packet capture leak shield underlay wan censorship nat fullcone 网络诊断 诊断 自检 送中检测 抓包 远程抓包 隐私防漏 宽带封锁 nat类型', path: '/log?type=diag', tab: 'diag', hl: '_log_fieldset' },
-		{ cat: '连接与诊断', title: '结构化事件账本 (Logbook · 异常断电 / 熔断 / 崩溃恢复)', desc: '零闪存磨损折叠记录配置拒绝、异常断电重启、进程守护自愈与订阅/规则更新故障', kw: 'logbook event ledger crash oom power cut unclean exit emergency bypass 事件账本 异常断电 崩溃恢复 熔断历史 故障记录', path: '/log?type=logbook', tab: 'logbook', hl: '_log_fieldset' },
-		{ cat: '连接与诊断', title: '运行日志与当前生效 Sing-Box 完整配置检视', desc: '实时查看服务脚本日志、Sing-Box 核心日志（默认凭据脱敏）与当前运行 JSON 配置', kw: 'service log core log mask redact credentials trace session 10m debug running config json 服务日志 核心日志 凭据脱敏 排障录制 限时debug 运行配置', path: '/log?type=main', tab: 'main', hl: 'pw_log_filter_inp' },
-		{ cat: '服务端', title: 'KWall 服务端 (回家 VPN / 入站节点部署)', desc: '在公网或家庭有公网 IP 的路由器上一键搭建回家代理服务端', kw: 'server side inbound vpn home 服务端 回家 入站搭建', path: '/server', hl: 'cbi-kwall_server' }
-	];
 
 	function pwSwitchTargetSubTab(tabKey) {
 		if (!tabKey) return false;
@@ -1008,519 +931,6 @@
 		};
 	};
 
-	function pwLoadCmdkContext(baseSvc, forceRefresh, cb) {
-		var cacheKey = 'kwl_cmdk_ctx_v1';
-		if (!forceRefresh && window.sessionStorage) {
-			try {
-				var raw = sessionStorage.getItem(cacheKey);
-				if (raw) {
-					var obj = JSON.parse(raw);
-					if (obj && obj.ts && (Date.now() - obj.ts) < 30000 && obj.data && obj.data.ok) {
-						cb(obj.data);
-						return;
-					}
-				}
-			} catch (e) {}
-		}
-		fetch(baseSvc + '/cmdk_context', { credentials: 'same-origin' })
-			.then(function (r) { return r.json(); })
-			.then(function (res) {
-				if (res && res.ok) {
-					try {
-						if (window.sessionStorage) {
-							sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: res }));
-						}
-					} catch (e) {}
-					cb(res);
-				}
-			})
-			.catch(function () {});
-	}
-
-	function pwInvalidateCmdkCache() {
-		try { if (window.sessionStorage) sessionStorage.removeItem('kwl_cmdk_ctx_v1'); } catch (e) {}
-	}
-
-	window.pwOpenSettingsSearch = function () {
-		if (!document.body) return;
-		var existing = document.getElementById('pw_gsearch_modal_mask');
-		if (existing) {
-			existing.remove();
-			return;
-		}
-		syncThemeMetrics();
-		var baseSvc = resolveKwallServiceBase();
-		var curPath = ((window.location && window.location.pathname) || '').replace(/\/+$/, '');
-
-		var mask = document.createElement('div');
-		mask.id = 'pw_gsearch_modal_mask';
-		mask.className = 'pw-modal-mask is-open';
-
-		var card = document.createElement('div');
-		card.className = 'cbi-section pw-modal-card';
-		card.style.width = 'min(610px, 100%)';
-
-		var headRow = document.createElement('div');
-		headRow.className = 'pw-gs-head-row';
-		var h3 = document.createElement('h3');
-		h3.style.cssText = 'margin:0 !important;padding:0 !important;font-size:15px;';
-		h3.textContent = '⚡ ' + gsT('title', '全局命令与设置面板');
-		var headRight = document.createElement('div');
-		headRight.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
-		var closeBtn = document.createElement('button');
-		closeBtn.type = 'button';
-		closeBtn.className = 'btn cbi-button cbi-button-neutral';
-		closeBtn.style.cssText = 'margin:0 !important;min-width:30px;min-height:30px !important;height:30px;padding:0 8px !important;font-size:12px;';
-		closeBtn.textContent = '✕';
-		headRight.appendChild(closeBtn);
-
-		var body = document.createElement('div');
-		body.className = 'cbi-section-node pw-pad-node';
-		body.style.paddingTop = '6px';
-
-		var sWrap = document.createElement('div');
-		sWrap.className = 'pw-gs-search-wrap';
-		var inp = document.createElement('input');
-		inp.type = 'search';
-		inp.className = 'cbi-input-text';
-		inp.placeholder = gsT('placeholder', '输入命令或设置关键词（如：> 切节点、全局、WARP、更新订阅、Debug、FakeDNS）...');
-		inp.autocomplete = 'off';
-		sWrap.appendChild(inp);
-
-		var listBox = document.createElement('div');
-		listBox.className = 'pw-gs-list';
-
-		var footHint = document.createElement('div');
-		footHint.style.cssText = 'margin-top:8px;font-size:11.5px;opacity:0.68;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;';
-		var fhLeft = document.createElement('span');
-		fhLeft.textContent = '↑↓ ' + gsT('nav_hint', '选择 · Enter 执行命令或直达设置 · 输入 ">" 仅看快捷命令');
-		var fhRight = document.createElement('span');
-		fhRight.textContent = 'Ctrl+K / /';
-		footHint.appendChild(fhLeft);
-		footHint.appendChild(fhRight);
-
-		headRow.appendChild(h3);
-		headRow.appendChild(headRight);
-		body.appendChild(sWrap);
-		body.appendChild(listBox);
-		body.appendChild(footHint);
-		card.appendChild(headRow);
-		card.appendChild(body);
-		mask.appendChild(card);
-		document.body.appendChild(mask);
-
-		var filtered = [];
-		var activeIdx = 0;
-		var liveCmdCatalog = [];
-
-		var close = function () {
-			if (mask.parentNode) mask.parentNode.removeChild(mask);
-		};
-		closeBtn.onclick = close;
-		mask.onclick = function (ev) { if (ev.target === mask) close(); };
-
-		function runPostAction(url, formMap, okMsg, tier) {
-			close();
-			pwInvalidateCmdkCache();
-			var fd = new FormData();
-			if (formMap) {
-				Object.keys(formMap).forEach(function (k) { fd.append(k, formMap[k]); });
-			}
-			fetch(baseSvc + url, { method: 'POST', body: fd, credentials: 'same-origin' })
-				.then(function (r) { return r.json(); })
-				.then(function (res) {
-					if (res && res.ok) {
-						var effTier = res.reload_tier || (res.hot ? 'hot' : tier) || 'core';
-						if (window.pwToast) window.pwToast(window.pwFormatReloadTierMsg(effTier, okMsg), 'ok');
-						if (typeof window.pwRefreshIp === 'function') setTimeout(function () { window.pwRefreshIp(true); }, 950);
-						if (typeof window.pwLoadNodeOverview === 'function') setTimeout(function () { window.pwLoadNodeOverview(true); }, 700);
-					} else {
-						var errM = (res && res.message) || '操作未能完成';
-						if (window.pwToast) window.pwToast('⚠ ' + errM, 'warn');
-					}
-				})
-				.catch(function () {});
-		}
-
-		function buildCommandsFromCtx(ctx) {
-			if (!ctx || !ctx.ok) return [];
-			var cmds = [];
-			var isRun = !!ctx.running;
-			var curMode = ctx.route_mode || 'chnroute';
-			var modeDefs = [
-				{ k: 'shunt', lbl: '规则分流 (Simple Shunt)', kw: 'mode route shunt 规则分流 简洁分流' },
-				{ k: 'chnroute', lbl: '绕过大陆 (Bypass CN · 临时)', kw: 'mode route chnroute 绕过大陆 大陆白名单' },
-				{ k: 'gfwlist', lbl: '仅 GFW 列表 (GFWList · 临时)', kw: 'mode route gfwlist 仅gfw' },
-				{ k: 'global', lbl: '全局代理 (Global Proxy · 排障)', kw: 'mode route global 全局代理' },
-				{ k: 'direct', lbl: '全局直连 (Global Direct · 临时旁路)', kw: 'mode route direct 全局直连' }
-			];
-			if (ctx.override_active) {
-				cmds.push({
-					kind: 'cmd',
-					title: '↺ 恢复已保存的常规路由模式',
-					desc: '清除 /tmp 内存临时路由覆盖，立即恢复原分流模式',
-					cat: '⚡ 快捷命令',
-					badge: '可立即执行',
-					kw: 'restore mode 恢复路由模式 取消临时',
-					run: function () { runPostAction('/quick_switch_route_mode', { mode: 'restore' }, '已恢复常规路由模式', 'core'); }
-				});
-			}
-			modeDefs.forEach(function (m) {
-				var isCur = (curMode === m.k && (m.k !== 'shunt' || !ctx.override_active));
-				cmds.push({
-					kind: 'cmd',
-					title: '🔀 切换路由模式 → ' + m.lbl,
-					desc: '零 Flash 磨损切换路由器全局流量转发策略',
-					cat: '⚡ 路由模式',
-					badge: isCur ? '当前生效' : '⚡ 执行',
-					blocked: isCur ? '当前生效' : '',
-					kw: 'switch切换 ' + m.kw,
-					run: function () {
-						runPostAction('/quick_switch_route_mode', { mode: m.k, persist: m.k === 'shunt' ? '1' : '0' }, '路由模式已切换为 ' + m.lbl, 'core');
-					}
-				});
-			});
-
-			if (ctx.warp_supported) {
-				var wOn = !!ctx.warp_active;
-				cmds.push({
-					kind: 'cmd',
-					title: wOn ? '☁ 关闭全局 Cloudflare WARP 洁净落地出口' : '☁ 开启全局 Cloudflare WARP 洁净落地出口（一键防送中）',
-					desc: '在当前代理隧道内部套一层免配置免费 WARP 出口，治愈 Google 送中/验证码与机房 IP 封禁',
-					cat: '⚡ 出口保护',
-					badge: wOn ? '已开启 · 点击关闭' : '⚡ 一键开启',
-					kw: 'warp clean exit 送中 验证码 cloudflare 洗白 落地',
-					run: function () {
-						runPostAction('/toggle_warp_clean_exit', { scope: 'global', enable: wOn ? '0' : '1' }, wOn ? '已关闭全局 WARP 洁净出口' : '已开启全局 WARP 洁净落地出口', 'core');
-					}
-				});
-			}
-
-			var subCnt = (ctx.subs && ctx.subs.length) || 0;
-			cmds.push({
-				kind: 'cmd',
-				title: '↻ 立即更新全部机场订阅 (' + subCnt + ')',
-				desc: '后台拉取全部订阅最新节点并生成变更差异账单',
-				cat: '⚡ 订阅维护',
-				badge: subCnt > 0 ? '⚡ 执行' : '无订阅源',
-				blocked: subCnt > 0 ? '' : '请先添加订阅源',
-				kw: 'update refresh subscribe 更新订阅 刷新机场',
-				run: function () {
-					close();
-					pwInvalidateCmdkCache();
-					fetch(baseSvc + '/subscribe_manual_all', { method: 'POST', credentials: 'same-origin' })
-						.then(function () {
-							if (window.pwToast) window.pwToast('↻ 已在后台启动全部订阅更新', 'ok');
-						}).catch(function () {});
-				}
-			});
-
-			var trOn = !!ctx.trace_active;
-			cmds.push({
-				kind: 'cmd',
-				title: trOn ? '⏹ 停止 10 分钟 Debug 抓错会话（恢复 Warn）' : '⏺ 开启 10 分钟 /tmp 内存 Debug 抓错会话',
-				desc: '仅在 /tmp 内存记录详细核心日志，到期自动恢复默认级别，零闪存损耗',
-				cat: '⚡ 排障工具',
-				badge: trOn ? '抓错中 · 点击停止' : (isRun ? '⚡ 执行' : '需先启动服务'),
-				blocked: (!trOn && !isRun) ? '服务未运行' : '',
-				kw: 'debug trace log 抓错 调试日志 排障',
-				run: function () {
-					runPostAction('/trace_session_action', { act: trOn ? 'stop' : 'start', duration: '600' }, trOn ? '已免重启停止 Debug 抓错会话' : '已免重启开启 10 分钟 Debug 抓错', 'hot');
-				}
-			});
-
-			cmds.push({
-				kind: 'cmd',
-				title: '🌍 运行 Google 送中与区域可用性检测',
-				desc: '跳转到网络诊断页并测量当前出口在 Google / YouTube 的识别地区',
-				cat: '⚡ 排障工具',
-				badge: '⚡ 跳转检测',
-				kw: 'google area check 送中 区域 诊断',
-				run: function () {
-					close();
-					window.location.href = baseSvc + '/log?type=diag&autorun=google_area';
-				}
-			});
-
-			(ctx.nodes || []).forEach(function (n) {
-				var lat = n.stalled ? ' · ⚠ 断流' : (n.ms > 0 ? (' · ' + n.ms + 'ms') : '');
-				var grp = n.group ? ('[' + n.group + '] ') : '';
-				cmds.push({
-					kind: 'cmd',
-					title: '🚀 切换主节点 → ' + grp + n.remark,
-					desc: (n.proto || 'sing-box').toUpperCase() + lat + (isRun ? '（Clash API 零断流热切）' : '（保存为主节点）'),
-					cat: '🚀 节点直切',
-					badge: n.active ? '当前使用中' : (n.stalled ? '⚠ 假通断流' : (n.ms > 0 ? (n.ms + ' ms') : '⚡ 切换')),
-					blocked: n.active ? '当前正在使用' : '',
-					kw: 'node switch 切节点 ' + (n.group || '') + ' ' + (n.remark || '') + ' ' + (n.proto || ''),
-					run: function () {
-						runPostAction('/live_switch_outbound', { scope: 'global', target: n.id }, '已切换至 ' + n.remark, isRun ? 'hot' : 'saved');
-					}
-				});
-			});
-			return cmds;
-		}
-
-		function executeEntry(item) {
-			if (!item) return;
-			if (item.kind === 'cmd') {
-				if (item.blocked) {
-					if (window.pwToast) window.pwToast('ℹ ' + item.blocked, 'info');
-					return;
-				}
-				if (typeof item.run === 'function') item.run();
-				return;
-			}
-			close();
-			var targetFull = baseSvc + item.path;
-			var qPos = targetFull.indexOf('?');
-			var targetPathname = (qPos >= 0 ? targetFull.slice(0, qPos) : targetFull).replace(/\/+$/, '');
-			var isSamePage = (curPath === targetPathname) || (curPath === baseSvc && targetPathname === (baseSvc + '/settings'));
-			if (isSamePage) {
-				pwApplySettingFocus({ tab: item.tab || '', expand: item.expand || '', hl: item.hl || '' }, false);
-				return;
-			}
-			var sep = targetFull.indexOf('?') >= 0 ? '&' : '?';
-			var jumpUrl = targetFull + (item.hl ? (sep + 'kwl_hl=' + encodeURIComponent(item.hl)) : '');
-			window.location.href = jumpUrl;
-		}
-
-		function syncActiveRow(scrollInto) {
-			var btns = listBox.querySelectorAll('.pw-gs-item');
-			for (var i = 0; i < btns.length; i++) {
-				var on = (i === activeIdx);
-				btns[i].classList.toggle('is-active', on);
-				if (on && scrollInto) {
-					try { btns[i].scrollIntoView({ block: 'nearest' }); } catch (e) {}
-				}
-			}
-		}
-
-		function renderList() {
-			var rawQ = String(inp.value || '').trim();
-			var cmdOnly = false;
-			if (rawQ.charAt(0) === '>') {
-				cmdOnly = true;
-				rawQ = rawQ.slice(1).trim();
-			}
-			var q = rawQ.toLowerCase();
-			var terms = q ? q.split(/\s+/).filter(Boolean) : [];
-			var pool = cmdOnly ? liveCmdCatalog : liveCmdCatalog.concat(KWALL_SETTINGS_CATALOG);
-			var scored = [];
-
-			for (var i = 0; i < pool.length; i++) {
-				var it = pool[i];
-				var isCmd = (it.kind === 'cmd');
-				if (!terms.length) {
-					// When query is empty, show top 7 high-frequency commands + all settings cleanly
-					if (isCmd && !cmdOnly && i >= 8) continue;
-					scored.push({ it: it, score: (isCmd ? 220 : 100) - i });
-					continue;
-				}
-				var tLow = (it.title || '').toLowerCase();
-				var cLow = (it.cat || '').toLowerCase();
-				var dLow = (it.desc || '').toLowerCase();
-				var kLow = (it.kw || '').toLowerCase();
-				var allHit = true;
-				var sc = isCmd ? 8 : 0;
-				for (var t = 0; t < terms.length; t++) {
-					var w = terms[t];
-					if (tLow.indexOf(w) >= 0) sc += 32;
-					else if (kLow.indexOf(w) >= 0) sc += 22;
-					else if (cLow.indexOf(w) >= 0) sc += 12;
-					else if (dLow.indexOf(w) >= 0) sc += 8;
-					else { allHit = false; break; }
-				}
-				if (allHit) scored.push({ it: it, score: sc });
-			}
-			scored.sort(function (a, b) { return b.score - a.score; });
-			filtered = scored.slice(0, 60).map(function (x) { return x.it; });
-			if (activeIdx >= filtered.length) activeIdx = 0;
-
-			while (listBox.firstChild) listBox.removeChild(listBox.firstChild);
-			if (!filtered.length) {
-				var empty = document.createElement('div');
-				empty.style.cssText = 'padding:22px 12px;text-align:center;font-size:12.5px;opacity:0.68;';
-				empty.textContent = gsT('empty', '未找到匹配的命令或设置项，可尝试输入 ">" 查看可执行命令，或输入 DNS、WARP、QUIC、分流');
-				listBox.appendChild(empty);
-				return;
-			}
-			filtered.forEach(function (item, idx) {
-				var btn = document.createElement('button');
-				btn.type = 'button';
-				btn.className = 'pw-bare-btn pw-gs-item' + (idx === activeIdx ? ' is-active' : '');
-				if (item.blocked) btn.style.opacity = '0.62';
-				var main = document.createElement('div');
-				main.className = 'pw-gs-main';
-				var ttl = document.createElement('div');
-				ttl.className = 'pw-gs-title';
-				ttl.textContent = item.title;
-				var dsc = document.createElement('div');
-				dsc.className = 'pw-gs-desc';
-				dsc.textContent = item.desc;
-				main.appendChild(ttl);
-				main.appendChild(dsc);
-				var rightWrap = document.createElement('div');
-				rightWrap.style.cssText = 'display:inline-flex;align-items:center;gap:5px;flex-shrink:0;';
-				if (item.kind === 'cmd' && (item.blocked || item.badge)) {
-					var bPill = document.createElement('span');
-					bPill.className = 'pw-gs-cat';
-					bPill.style.fontWeight = '700';
-					if (item.blocked) {
-						bPill.textContent = item.blocked;
-					} else {
-						bPill.textContent = item.badge;
-					}
-					rightWrap.appendChild(bPill);
-				} else {
-					var cat = document.createElement('span');
-					cat.className = 'pw-gs-cat';
-					cat.textContent = item.cat;
-					rightWrap.appendChild(cat);
-				}
-				btn.appendChild(main);
-				btn.appendChild(rightWrap);
-				btn.addEventListener('mouseenter', function () {
-					activeIdx = idx;
-					syncActiveRow(false);
-				});
-				btn.addEventListener('click', function () {
-					executeEntry(item);
-				});
-				listBox.appendChild(btn);
-			});
-		}
-
-		inp.addEventListener('input', function () { activeIdx = 0; renderList(); });
-		inp.addEventListener('keydown', function (ev) {
-			if (ev.key === 'Escape') {
-				ev.preventDefault();
-				close();
-			} else if (ev.key === 'ArrowDown') {
-				ev.preventDefault();
-				if (filtered.length) {
-					activeIdx = (activeIdx + 1) % filtered.length;
-					syncActiveRow(true);
-				}
-			} else if (ev.key === 'ArrowUp') {
-				ev.preventDefault();
-				if (filtered.length) {
-					activeIdx = (activeIdx - 1 + filtered.length) % filtered.length;
-					syncActiveRow(true);
-				}
-			} else if (ev.key === 'Enter') {
-				ev.preventDefault();
-				if (filtered[activeIdx]) executeEntry(filtered[activeIdx]);
-			}
-		});
-
-		renderList();
-		pwLoadCmdkContext(baseSvc, false, function (ctx) {
-			if (!document.body.contains(mask)) return;
-			liveCmdCatalog = buildCommandsFromCtx(ctx);
-			renderList();
-		});
-		setTimeout(function () { inp.focus(); }, 20);
-	};
-	function isKwallPageContext() {
-		if (document.getElementById('cbi-kwall') || document.getElementById('cbi-kwall-log') || document.getElementById('cbi-kwall_server')) {
-			return true;
-		}
-		var p = (window.location && window.location.pathname) || '';
-		return p.indexOf('/services/kwall') !== -1;
-	}
-
-	function pwMountGlobalSearchTrigger(allowFallback) {
-		if (!document.body || !isKwallPageContext()) return;
-		if (document.getElementById('pw_gsearch_open_btn')) return;
-
-		var root = document.getElementById('cbi-kwall') || document.getElementById('cbi-kwall-log') || document.getElementById('cbi-kwall_server');
-		if (!root) return;
-
-		var targetTabBar = document.getElementById('pw_shunt_flat_tabs')
-			|| document.getElementById('pw_log_tabs')
-			|| document.getElementById('pw_nodemgr_tabs')
-			|| root.querySelector('ul.cbi-tabmenu');
-		if (targetTabBar && window.getComputedStyle(targetTabBar).display === 'none') {
-			targetTabBar = null;
-		}
-		if (!targetTabBar && !allowFallback && root.querySelector('[data-tab-title], .cbi-tabcontainer[data-tab]')) {
-			return;
-		}
-
-		var btn = document.createElement('button');
-		btn.type = 'button';
-		btn.id = 'pw_gsearch_open_btn';
-		btn.className = 'pw-bare-btn pw-gsearch-trigger';
-		btn.title = gsT('btn_tip', '快速搜索并跳转至任意 KWall 设置项 (Ctrl+K 或按 /)');
-		var btnLbl = document.createElement('span');
-		btnLbl.textContent = '⚡ ' + gsT('btn', '命令 / 搜设置');
-		var btnKbd = document.createElement('kbd');
-		btnKbd.textContent = 'Ctrl+K';
-		btn.appendChild(btnLbl);
-		btn.appendChild(btnKbd);
-		btn.onclick = function (ev) {
-			ev.preventDefault();
-			window.pwOpenSettingsSearch();
-		};
-
-		if (targetTabBar) {
-			var parentEl = targetTabBar.parentElement;
-			var tabCs = window.getComputedStyle(targetTabBar);
-			var tabBg = (tabCs && tabCs.backgroundColor) || '';
-			var hasSegmentedTrackBg = tabBg !== '' && tabBg !== 'transparent' && tabBg !== 'rgba(0, 0, 0, 0)';
-			var isShrinkTrack = parentEl && targetTabBar.offsetWidth > 0 && (targetTabBar.offsetWidth < parentEl.clientWidth - 24);
-			var isCustomKwallTabs = (targetTabBar.id === 'pw_shunt_flat_tabs' || targetTabBar.id === 'pw_log_tabs' || targetTabBar.id === 'pw_nodemgr_tabs');
-			var nextSib = targetTabBar.nextElementSibling;
-			var isNativeTabGroup = !isCustomKwallTabs && !!(
-				(nextSib && (
-					nextSib.hasAttribute('data-initialized') ||
-					nextSib.classList.contains('cbi-tabcontainer') ||
-					nextSib.classList.contains('cbi-section-node-tabbed')
-				)) ||
-				(targetTabBar.querySelector && targetTabBar.querySelector('li[id^="tab."]'))
-			);
-
-			if (isShrinkTrack || hasSegmentedTrackBg) {
-				if (isNativeTabGroup && parentEl) {
-					btn.classList.add('pw-gsearch-float-right');
-					parentEl.insertBefore(btn, targetTabBar);
-				} else if (parentEl) {
-					var row = document.createElement('div');
-					row.className = 'pw-tabbar-row';
-					var mb = parseFloat(tabCs.marginBottom) || 0;
-					if (mb > 0) row.style.marginBottom = Math.max(14, Math.round(mb)) + 'px';
-					parentEl.insertBefore(row, targetTabBar);
-					row.appendChild(targetTabBar);
-					row.appendChild(btn);
-				}
-			} else {
-				var prevAuto = false;
-				var lis = targetTabBar.children;
-				for (var i = 0; i < lis.length; i++) {
-					var stAttr = lis[i].getAttribute && (lis[i].getAttribute('style') || '');
-					if (stAttr.replace(/\s+/g, '').indexOf('margin-left:auto') !== -1) {
-						prevAuto = true;
-						break;
-					}
-				}
-				var li = document.createElement('li');
-				li.className = 'pw-gsearch-tab-slot' + (prevAuto ? ' has-prev-auto' : '');
-				li.appendChild(btn);
-				targetTabBar.appendChild(li);
-			}
-		} else {
-			var bar = document.createElement('div');
-			bar.className = 'pw-gsearch-standalone-bar';
-			bar.appendChild(btn);
-			var firstSec = root.querySelector('.cbi-section');
-			if (firstSec && firstSec.parentNode === root) {
-				root.insertBefore(bar, firstSec);
-			} else {
-				root.insertBefore(bar, root.firstChild);
-			}
-		}
-	}
 
 	window.pwHasNativeQrDecoder = function () {
 		return typeof window.BarcodeDetector === 'function' && typeof window.createImageBitmap === 'function';
@@ -1569,11 +979,6 @@
 	document.addEventListener('keydown', function (ev) {
 		if (ev.isComposing || ev.keyCode === 229) return;
 		if (!isKwallPageContext()) return;
-		if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'k' || ev.key === 'K')) {
-			ev.preventDefault();
-			window.pwOpenSettingsSearch();
-			return;
-		}
 		if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 's' || ev.key === 'S')) {
 			var nqd = document.getElementById('pw_node_quick_drawer_mask');
 			if (nqd && nqd.classList.contains('is-open') && typeof window.pwSaveNodeQuickDrawer === 'function') {
@@ -1595,7 +1000,7 @@
 			}
 		}
 		if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-			if (!document.querySelector('.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open, #pw_cmd_palette_mask.is-open')) {
+			if (!document.querySelector('.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open')) {
 				if (typeof window.dechecked_all_node === 'function' && document.querySelector('#node_list input.nodes_select:checked')) {
 					window.dechecked_all_node();
 					return;
@@ -1613,7 +1018,7 @@
 			if (document.querySelector('.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open')) {
 				return;
 			}
-			var localInputs = document.querySelectorAll('.cbi-tabcontainer:not([style*="none"]) .pw-filter input[type="search"], #pw_conn_filter_inp, #pw_log_filter_inp, #kw_dev_search, #pw_sri_lookup_inp, #pw_sri_filter_inp, #pw_cl_search_inp');
+			var localInputs = document.querySelectorAll('.cbi-tabcontainer:not([style*="none"]) .pw-filter input[type="search"], #pw_conn_filter_inp, #pw_log_filter_inp, #pw_diag_inp, #kw_dev_search, #pw_sri_filter_inp, #pw_cl_search_inp');
 			for (var li = 0; li < localInputs.length; li++) {
 				if (localInputs[li] && localInputs[li].offsetParent !== null) {
 					ev.preventDefault();
@@ -1622,26 +1027,18 @@
 					return;
 				}
 			}
-			ev.preventDefault();
-			window.pwOpenSettingsSearch();
 		}
 	});
 
-	function pwBootGlobalSearch() {
-		pwMountGlobalSearchTrigger(false);
-		setTimeout(function () { pwMountGlobalSearchTrigger(true); }, 450);
-		pwCheckPendingDeepLink();
-	}
-
 	document.addEventListener('luci-loaded', function () {
-		setTimeout(function () { pwMountGlobalSearchTrigger(true); }, 30);
+		setTimeout(pwCheckPendingDeepLink, 30);
 	});
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', function () {
-			setTimeout(pwBootGlobalSearch, 50);
+			setTimeout(pwCheckPendingDeepLink, 50);
 		});
 	} else {
-		setTimeout(pwBootGlobalSearch, 50);
+		setTimeout(pwCheckPendingDeepLink, 50);
 	}
 
 
@@ -1652,7 +1049,7 @@
 	var _pwActiveFloatAnchor = null;
 	var _pwFloatListenersBound = false;
 
-	window.pwCloseFloatingMenu = function () {
+	window.pwCloseFloatingMenu = window.pwCloseFloatingMenus = function () {
 		if (_pwActiveFloatMenu) {
 			_pwActiveFloatMenu.style.display = 'none';
 			_pwActiveFloatMenu = null;
@@ -1813,14 +1210,15 @@
 						var bar = document.createElement('div');
 						bar.style.cssText = 'margin:0 0 6px 0;padding:5px 9px;border-radius:6px;border:1px solid rgba(217,119,6,0.35);background:rgba(217,119,6,0.08);font-size:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;';
 						var txt = document.createElement('span');
-						txt.textContent = '📝 ' + gsT('draft_found', '当前会话存在未保存的编辑草稿');
+						var dDict = window.KW_DRAFT_I18N || {};
+						txt.textContent = '📝 ' + pwDecodePcdata(dDict.found || '当前会话存在未保存的编辑草稿');
 						var acts = document.createElement('span');
 						acts.style.cssText = 'display:inline-flex;gap:6px;';
 						var rBtn = document.createElement('button');
 						rBtn.type = 'button';
 						rBtn.className = 'btn cbi-button cbi-button-apply';
 						rBtn.style.cssText = 'margin:0 !important;padding:1px 8px;font-size:11.5px;';
-						rBtn.textContent = gsT('draft_restore', '恢复草稿');
+						rBtn.textContent = pwDecodePcdata((window.KW_DRAFT_I18N && window.KW_DRAFT_I18N.restore) || '恢复草稿');
 						rBtn.onclick = function () {
 							ta.value = obj.val;
 							ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1830,7 +1228,7 @@
 						dBtn.type = 'button';
 						dBtn.className = 'btn cbi-button cbi-button-neutral';
 						dBtn.style.cssText = 'margin:0 !important;padding:1px 8px;font-size:11.5px;';
-						dBtn.textContent = gsT('draft_discard', '丢弃');
+						dBtn.textContent = pwDecodePcdata((window.KW_DRAFT_I18N && window.KW_DRAFT_I18N.discard) || '丢弃');
 						dBtn.onclick = function () {
 							try { sessionStorage.removeItem(storeKey); } catch (e) {}
 							bar.remove();
@@ -1872,20 +1270,119 @@
 		});
 	}
 
-	// Ensure anonymous CBI tblsection Add/Remove submit buttons set cbi_state so cbi_validate_form allows section creation/removal
+	// Direct zero-POST GET navigation for ephemeral-draft detail tables; set cbi_state for remaining stock tblsections
+	var DIRECT_DRAFT_CTS = {
+		'cbi.cts.kwall.socks.': { route: '/socks_config/socks_new_', len: 5 },
+		'cbi.cts.kwall_server.server.': { route: '/server_config/srv_new_', len: 6 },
+		'cbi.cts.kwall_server.user.': { route: '/server_user_config/usr_new_', len: 6 }
+	};
 	document.addEventListener('click', function (ev) {
+		if (typeof window.pwOpenSocksDrawer === 'function' && ev.target && ev.target.closest) {
+			var skAdd = ev.target.closest('input[type="submit"][name="cbi.cts.kwall.socks."], button[type="submit"][name="cbi.cts.kwall.socks."]');
+			if (skAdd) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				window.pwOpenSocksDrawer('');
+				return;
+			}
+			var skEdit = ev.target.closest('#cbi-kwall-socks .cbi-button-edit');
+			if (skEdit) {
+				var sid = skEdit.getAttribute('data-socks-id') || '';
+				if (!sid) {
+					var oc = skEdit.getAttribute('onclick') || '';
+					var om = oc.match(/\/socks_config\/([A-Za-z0-9_-]+)/);
+					if (om) sid = om[1];
+				}
+				if (!sid) {
+					var tr = skEdit.closest('tr[id^="cbi-kwall-"]');
+					if (tr) sid = tr.id.replace(/^cbi-kwall-/, '');
+				}
+				if (sid) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					window.pwOpenSocksDrawer(sid);
+					return;
+				}
+			}
+		}
+		if (typeof window.pwOpenServerDrawer === 'function' && ev.target && ev.target.closest) {
+			var srvAdd = ev.target.closest('input[type="submit"][name="cbi.cts.kwall_server.server."], button[type="submit"][name="cbi.cts.kwall_server.server."]');
+			if (srvAdd) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				window.pwOpenServerDrawer('');
+				return;
+			}
+			var srvEdit = ev.target.closest('#cbi-kwall_server-server .cbi-button-edit');
+			if (srvEdit) {
+				var svId = srvEdit.getAttribute('data-server-id') || '';
+				if (!svId) {
+					var soc = srvEdit.getAttribute('onclick') || '';
+					var som = soc.match(/\/server_config\/([A-Za-z0-9_-]+)/);
+					if (som) svId = som[1];
+				}
+				if (!svId) {
+					var str = srvEdit.closest('tr[id^="cbi-kwall_server-"]');
+					if (str) svId = str.id.replace(/^cbi-kwall_server-/, '');
+				}
+				if (svId) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					window.pwOpenServerDrawer(svId);
+					return;
+				}
+			}
+		}
+		if (typeof window.pwOpenServerUserDrawer === 'function' && ev.target && ev.target.closest) {
+			var usrAdd = ev.target.closest('input[type="submit"][name="cbi.cts.kwall_server.user."], button[type="submit"][name="cbi.cts.kwall_server.user."]');
+			if (usrAdd) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				window.pwOpenServerUserDrawer('');
+				return;
+			}
+			var usrEdit = ev.target.closest('#cbi-kwall_server-user .cbi-button-edit');
+			if (usrEdit) {
+				var usId = usrEdit.getAttribute('data-user-id') || '';
+				if (!usId) {
+					var uoc = usrEdit.getAttribute('onclick') || '';
+					var uom = uoc.match(/\/server_user_config\/([A-Za-z0-9_-]+)/);
+					if (uom) usId = uom[1];
+				}
+				if (!usId) {
+					var utr = usrEdit.closest('tr[id^="cbi-kwall_server-"]');
+					if (utr) usId = utr.id.replace(/^cbi-kwall_server-/, '');
+				}
+				if (usId) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					window.pwOpenServerUserDrawer(usId);
+					return;
+				}
+			}
+		}
 		var btn = ev.target && ev.target.closest ? ev.target.closest('input[type="submit"][name^="cbi.cts."], input[type="submit"][name^="cbi.rts."], button[type="submit"][name^="cbi.cts."], button[type="submit"][name^="cbi.rts."]') : null;
+		if (btn && btn.name && DIRECT_DRAFT_CTS[btn.name]) {
+			var spec = DIRECT_DRAFT_CTS[btn.name];
+			var bm = (window.location && window.location.pathname || '').match(/^(.*\/admin\/services\/kwall)\b/);
+			if (bm) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				var r = (Math.random().toString(36).slice(2, 10) + 'abcdef').slice(0, spec.len);
+				window.location.href = bm[1] + spec.route + r;
+				return;
+			}
+		}
 		if (btn && btn.form && btn.name) {
 			btn.form.cbi_state = (btn.name.indexOf('cbi.rts.') === 0) ? 'del-section' : 'add-section';
 		}
 	}, true);
 
 	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', function() { setTimeout(pwInitCompactFieldRows, 40); setTimeout(pwInitEphemeralDraftGuard, 80); });
+		document.addEventListener('DOMContentLoaded', function() { setTimeout(pwInitEphemeralDraftGuard, 80); });
 		document.addEventListener('DOMContentLoaded', boot);
 	} else {
 		boot();
-		setTimeout(pwInitCompactFieldRows, 40);
 		setTimeout(pwInitEphemeralDraftGuard, 80);
 	}
 })();

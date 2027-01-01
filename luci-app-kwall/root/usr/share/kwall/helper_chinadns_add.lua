@@ -350,9 +350,6 @@ end
 
 local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
-	if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
-		simple_util.ensure_user_rule_files_migrated(false)
-	end
 	local eff_rh = (filter_stock_in_rh and IS_RETURNHOME) and true or false
 	local cache_base = CACHE_RULES_PATH .. "/" .. rule_basename .. (eff_rh and "_rh" or "")
 	local sig_path = cache_base .. ".sig"
@@ -436,7 +433,7 @@ local only_global = (DEFAULT_MODE == "proxy" and CHNLIST == "0" and GFWLIST == "
 
 config_lines = {
 	LOG_FILE ~= "/dev/null" and "verbose" or "",
-	"bind-addr ::",
+	(fs.access("/proc/net/if_inet6") and "bind-addr ::" or "bind-addr 0.0.0.0"),
 	"bind-port " .. LISTEN_PORT,
 	"china-dns " .. DNS_LOCAL,
 	"trust-dns " .. DNS_TRUST,
@@ -474,7 +471,6 @@ if not is_file_nonzero(file_vpslist) then
 		api.uci_foreach_c("nodes", function(t)
 			process_address(t.address)
 			process_address(t.download_address)
-			process_address(t.override_address)
 		end)
 		f_out:close()
 	end

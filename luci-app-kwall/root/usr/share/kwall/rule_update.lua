@@ -111,18 +111,10 @@ local BUILTIN_RULE_SOURCES = {
 		"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt",
 		"https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/HEAD/accelerated-domains.china.conf",
 	},
-	geosite_candidates = {
-		"https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/geosite.dat",
-		"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat",
-		"https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat",
-	},
 }
-local asset_location = uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
-asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
 local log = function(...) api.log(...) end
 local tmpfs_asset_dir = "/tmp/etc/kwall_assets/"
 local FLASH_SAFE_RESERVE_BYTES = 1048576
-local backup_path = "/tmp/kwall_bak_v2ray/"
 
 local function get_mount_avail_bytes(target_path)
 	local sim_kb = tonumber(os.getenv("KWALL_SIM_FREE_KB") or "")
@@ -277,7 +269,7 @@ end
 
 --gen cache for nftset from file
 local function gen_cache(set_name, ip_type, input_file, output_file)
-	local tmp_set_name = set_name .. "_tmp_" .. os.time()
+	local tmp_set_name = set_name .. "_tmp_" .. tostring(os.time()) .. "_" .. tostring((api.nixio and api.nixio.getpid and api.nixio.getpid()) or api.gen_random_char(4))
 	local final_set_name = set_name .. "_static"
 	local f_in = io.open(input_file, "r")
 	if not f_in then return false end
@@ -633,98 +625,6 @@ local function non_file_check(file_path, header_content)
 	return false
 end
 
--- 检查 Geo 所有分类的边界，每个分类抽查首条规则，仅用于识别 Geo 格式。
-local function validate_geo_file(file_path, geo_type)
-	if geo_type ~= "geoip" and geo_type ~= "geosite" then return false end
-	local file = io.open(file_path, "rb")
-	if not file then return false end
-	local size = file:seek("end")
-	if not size or size == 0 or not file:seek("set", 0) then file:close(); return false end
-	local pos, rules = 0, 0
-	-- 使用文件自身的读取缓冲，跳过内容时直接定位，无需维护额外缓冲区。
-	local function skip(length, limit)
-		assert(length <= limit - pos)
-		pos = pos + length
-		assert(file:seek("set", pos))
-	end
-	-- 未指定数值上限时，仅检查并跳过变长整数，避免 64 位属性值的精度问题。
-	local function varint(limit, maximum)
-		local value, factor = 0, 1
-		for i = 1, 10 do
-			assert(pos < limit)
-			local byte = assert(file:read(1)):byte()
-			pos = pos + 1
-			assert(i < 10 or byte <= 1)
-			if maximum then
-				local digit = byte % 128
-				assert(digit <= math.floor((maximum - value) / factor))
-				value = value + digit * factor
-			end
-			if byte < 128 then return value end
-			factor = factor * 128
-		end
-		error(false)
-	end
-	-- 字段定义：编码类型、子消息类型（可选）、数值上限（可选）。
-	local schema = {
-		list = {{2, geo_type}},
-		geoip = {{2}, {2, "cidr"}, {0}},
-		geosite = {{2}, {2, "domain"}},
-		cidr = {{2}, {0, nil, 4294967295}},
-		domain = {{0, nil, 3}, {2}, {2, "attribute"}},
-		attribute = {{2}, {0}, {0}}
-	}
-	local parse
-	parse = function(kind, limit)
-		local values, entries = {}, 0
-		local is_entry = kind == "geoip" or kind == "geosite"
-		while pos < limit do
-			if is_entry and values[1] and values[1] > 0 and entries > 0 then
-				skip(limit - pos, limit)
-				return
-			end
-			local tag = varint(limit, 4294967295)
-			local field, wire = math.floor(tag / 8), tag % 8
-			local spec = schema[kind][field]
-			assert(field > 0 and (not spec or wire == spec[1]))
-			local value
-			if wire == 0 then
-				value = varint(limit, spec and spec[3])
-			elseif wire == 2 then
-				value = varint(limit, limit - pos)
-				assert(value <= limit - pos)
-				if spec and spec[2] and not (is_entry and entries > 0) then
-					parse(spec[2], pos + value)
-				else
-					skip(value, limit)
-				end
-				if spec and spec[2] then entries = entries + 1 end
-			elseif wire == 1 or wire == 5 then
-				skip(wire == 1 and 8 or 4, limit)
-			else
-				-- Geo 格式不使用 Protobuf 分组字段。
-				error(false)
-			end
-			if spec then values[field] = value end
-		end
-		if kind == "list" then
-			assert(entries > 0 and rules > 0)
-		elseif kind == "geoip" or kind == "geosite" or kind == "attribute" then
-			assert(values[1] and values[1] > 0)
-		elseif kind == "cidr" then
-			assert(values[1] == 4 or values[1] == 16)
-			assert((values[2] or 0) <= (values[1] == 4 and 32 or 128))
-			rules = rules + 1
-		elseif kind == "domain" then
-			assert(values[2] and values[2] > 0)
-			rules = rules + 1
-		end
-	end
-	local valid = pcall(parse, "list", size)
-	file:close()
-	return valid
-end
-
 -- O(N log N) Reversed-Label Suffix-Trie Subdomain Pruner:
 -- Eliminates redundant child domains (e.g. `mail.google.com`) when a parent suffix domain (`google.com`)
 -- is already present in a domain-suffix rule table, without ever mis-pruning `google.com.hk` or `mygoogle.com`.
@@ -992,126 +892,6 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 	return 0
 end
 
-local function fetch_geofile(geo_name, geo_type, url, quiet_on_fail)
-	local tmp_path = "/tmp/kwall_" .. geo_name
-	local asset_path = asset_location .. geo_name
-	local down_filename = tostring(url or ""):match("^.*/([^/?#]+)")
-	local sha_url = (down_filename and down_filename ~= "")
-		and url:gsub((down_filename:gsub("(%W)", "%%%1")), down_filename .. ".sha256sum")
-		or nil
-	local sha_path = tmp_path .. ".sha256sum"
-
-	local function fail_msg(msg)
-		api.remove(tmp_path)
-		api.remove(sha_path)
-		if not quiet_on_fail then
-			log(msg)
-		end
-		return 1
-	end
-
-	local digest
-	local sha_verify = (sha_url ~= nil) and (select(1, curl(sha_url, sha_path)) == 0)
-	if sha_verify then
-		local f = io.open(sha_path, "r")
-		if f then
-			local content = f:read("*l")
-			f:close()
-			local hash = content and content:match("^(%x+)%s")
-			if hash and #hash == 64 then
-				digest = "sha256:" .. hash
-			end
-		end
-		api.remove(sha_path)
-		if not digest then
-			return fail_msg(geo_type .. " SHA256 校验信息无效，更新失败。")
-		end
-		if fs.access(asset_path) and api.verify_sha256(asset_path, digest) then
-			log(geo_type .. " 版本一致，无需更新。")
-			return 0
-		end
-	end
-
-	local sret_tmp, geo_http_code, header = curl(url, tmp_path, (not sha_verify and fs.access(asset_path)) and asset_path or nil)
-	if sret_tmp == 0 and tonumber(geo_http_code) == 304 and fs.access(asset_path) then
-		api.remove(tmp_path)
-		if api.record_etag_304_ram_hit then
-			pcall(api.record_etag_304_ram_hit, geo_type, url)
-		end
-		log(geo_type .. " 远端未变更 (HTTP 304)，无需更新。")
-		return 0
-	end
-	if sret_tmp == 0 and non_file_check(tmp_path, header) then
-		api.remove(tmp_path)
-		local _dummy
-		sret_tmp, _dummy, header = curl(url, tmp_path)
-		if sret_tmp == 0 and non_file_check(tmp_path, header) then
-			sret_tmp = 1
-		end
-	end
-	if sret_tmp == 0 then
-		local q_bak = api.util.shellquote(backup_path)
-		local q_dir = api.util.shellquote(asset_location)
-		local q_asset = api.util.shellquote(asset_path)
-		local q_tmp = api.util.shellquote(tmp_path)
-		if sha_verify then
-			if api.verify_sha256(tmp_path, digest) then
-				if fs.access(asset_path) then
-					sys.call(string.format("mkdir -p %s && cp -f %s %s", q_bak, q_asset, q_bak))
-				end
-				local ok_inst, mode_inst = safe_install_flash_file(tmp_path, asset_path, geo_type, true)
-				if not ok_inst then
-					return 1
-				end
-				reboot = 1
-				changed_rules[geo_type] = true
-				if mode_inst == "ok" and api.save_http_etag_from_headers then pcall(api.save_http_etag_from_headers, url, header) end
-				log(geo_type .. " 更新成功。")
-			else
-				return fail_msg(geo_type .. " SHA256 校验未通过，更新失败。")
-			end
-		else
-			if not validate_geo_file(tmp_path, geo_type) then
-				return fail_msg(geo_type .. " 文件格式校验错误，更新失败。")
-			end
-			local cur_asset = fs.access(asset_path) and asset_path or (fs.access(tmpfs_asset_dir .. geo_name) and (tmpfs_asset_dir .. geo_name) or nil)
-			if cur_asset and sys.call(string.format("cmp -s %s %s", q_tmp, api.util.shellquote(cur_asset))) == 0 then
-				api.remove(tmp_path)
-				log(geo_type .. " 版本一致，无需更新。")
-				return 0
-			end
-			if cur_asset then
-				sys.call(string.format("mkdir -p %s && cp -f %s %s", q_bak, api.util.shellquote(cur_asset), q_bak))
-			end
-			local ok_inst, mode_inst = safe_install_flash_file(tmp_path, asset_path, geo_type, true)
-			if not ok_inst then
-				return 1
-			end
-			reboot = 1
-			changed_rules[geo_type] = true
-			if mode_inst == "ok" and api.save_http_etag_from_headers then pcall(api.save_http_etag_from_headers, url, header) end
-			log(geo_type .. " 更新成功。")
-		end
-	else
-		return fail_msg(geo_type .. " 更新失败，所有内置数据源均暂不可达。")
-	end
-	return 0
-end
-
-local function fetch_geofile_candidates(geo_name, geo_type, candidates)
-	local list = to_url_list(candidates, {})
-	for idx, cand in ipairs(list) do
-		local is_last = (idx == #list)
-		if fetch_geofile(geo_name, geo_type, cand, not is_last) == 0 then
-			return 0
-		end
-		if not is_last then
-			log(string.format("警告：%s 第%d条内置源暂不可达，自动切换下一备用源重试...", geo_type, idx))
-		end
-	end
-	return 1
-end
-
 local function fetch_gfwlist()
 	fetch_rule("gfwlist", "domain", BUILTIN_RULE_SOURCES.gfwlist_primary, true, 2, BUILTIN_RULE_SOURCES.gfwlist_fallback)
 end
@@ -1128,15 +908,10 @@ local function fetch_chnlist()
 	fetch_rule("chnlist", "domain", BUILTIN_RULE_SOURCES.chnlist_primary, false, 2, BUILTIN_RULE_SOURCES.chnlist_fallback)
 end
 
-local function fetch_geosite()
-	fetch_geofile_candidates("geosite.dat", "geosite", BUILTIN_RULE_SOURCES.geosite_candidates)
-end
-
 local sched_gfwlist = uci_get("@global_rules[0]", "gfwlist_update") or "1"
 local sched_chnroute = uci_get("@global_rules[0]", "chnroute_update") or "1"
 local sched_chnroute6 = uci_get("@global_rules[0]", "chnroute6_update") or "1"
 local sched_chnlist = uci_get("@global_rules[0]", "chnlist_update") or "1"
-local sched_geosite = uci_get("@global_rules[0]", "geosite_update") or "0"
 
 if arg2 then
 	string.gsub(arg2, '[^' .. "," .. ']+', function(w)
@@ -1152,18 +927,14 @@ if arg2 then
 		if w == "chnlist" then
 			chnlist_update = "1"
 		end
-		if w == "geosite" then
-			geosite_update = "1"
-		end
 	end)
 else
 	gfwlist_update = sched_gfwlist
 	chnroute_update = sched_chnroute
 	chnroute6_update = sched_chnroute6
 	chnlist_update = sched_chnlist
-	geosite_update = sched_geosite
 end
-if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geosite_update == "0" then
+if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" then
 	append_rule_log("未勾选需要更新的规则项。")
 	write_rule_state("warn")
 	update_lock:close()
@@ -1177,11 +948,6 @@ local function safe_call(func, err_msg)
 		log(debug.traceback())
 		log(err_msg)
 	end)
-end
-
-local function remove_tmp_geofile(name)
-	api.remove("/tmp/kwall_" .. name .. ".dat")
-	api.remove("/tmp/kwall_" .. name .. ".dat.sha256sum")
 end
 
 if gfwlist_update == "1" then
@@ -1200,44 +966,10 @@ if chnlist_update == "1" then
 	safe_call(fetch_chnlist, "更新chnlist发生错误...")
 end
 
-if geosite_update == "1" then
-	log("geosite 开始更新...")
-	safe_call(fetch_geosite, "更新geosite发生错误...")
-	remove_tmp_geofile("geosite")
-end
-
-local function custom_lists_reference_geosite()
-	for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
-		local content = fs.readfile("/etc/" .. appname .. "/rules/" .. fn) or ""
-		for line in content:gmatch("[^\r\n]+") do
-			local s = api.trim((line or ""):gsub("#.*$", ""))
-			if s ~= "" and s:find("^geosite[/:]") then
-				return true
-			end
-		end
-	end
-	local found_uci_gs = false
-	uci:foreach(appname, "simple_shunt_rule", function(r)
-		if found_uci_gs or r.enabled == "0" then return end
-		local dlist = type(r.domains) == "table" and r.domains or (type(r.domains) == "string" and { r.domains } or {})
-		for _, item in ipairs(dlist) do
-			for line in tostring(item or ""):gmatch("[^\r\n,;]+") do
-				local s = api.trim(line:gsub("#.*$", ""))
-				if s ~= "" and s:find("^geosite[/:]") then
-					found_uci_gs = true
-					return false
-				end
-			end
-		end
-	end)
-	return found_uci_gs
-end
-
 local function inspect_runtime_rule_consumers()
 	local global_en = (uci_get("@global[0]", "enabled") == "1")
 	local any_socks_en = false
 	local uses_legacy_lists = false
-	local uses_hybrid_geosite = false
 
 	local function check_node_id(nid, is_transparent)
 		if not nid or nid == "" or nid == "nil" then return end
@@ -1246,12 +978,7 @@ local function inspect_runtime_rule_consumers()
 			n = uci_get(n.node)
 		end
 		if type(n) ~= "table" then return end
-		if n.protocol == "_shunt" then
-			if is_transparent and n.simple_takeover == "0" then
-				uses_legacy_lists = true
-				uses_hybrid_geosite = true
-			end
-		elseif is_transparent then
+		if n.protocol ~= "_shunt" and is_transparent then
 			uses_legacy_lists = true
 		end
 	end
@@ -1272,7 +999,6 @@ local function inspect_runtime_rule_consumers()
 	return {
 		service_active = global_en or any_socks_en or live_cache,
 		uses_legacy_lists = uses_legacy_lists,
-		uses_chinadns_geosite = uses_hybrid_geosite or (uses_legacy_lists and custom_lists_reference_geosite()),
 	}
 end
 
@@ -1280,7 +1006,7 @@ local function try_hot_reload_nft_chnsets()
 	if not api.is_finded("fw4") then return false end
 	if changed_rules.chnroute then
 		local nft4 = rule_path .. "/chnroute.nft"
-		if not fs.access(nft4) then return false end
+		if not fs.access(nft4) or (tonumber(fs.stat(nft4, "size") or 0) or 0) < 32 then return false end
 		if sys.call("nft list set inet kwall kwl_chn_static >/dev/null 2>&1") == 0 then
 			if sys.call('{ echo "flush set inet kwall kwl_chn_static"; cat ' .. api.util.shellquote(nft4) .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
 				return false
@@ -1289,7 +1015,7 @@ local function try_hot_reload_nft_chnsets()
 	end
 	if changed_rules.chnroute6 then
 		local nft6 = rule_path .. "/chnroute6.nft"
-		if not fs.access(nft6) then return false end
+		if not fs.access(nft6) or (tonumber(fs.stat(nft6, "size") or 0) or 0) < 32 then return false end
 		if sys.call("nft list set inet kwall kwl_chn6_static >/dev/null 2>&1") == 0 then
 			if sys.call('{ echo "flush set inet kwall kwl_chn6_static"; cat ' .. api.util.shellquote(nft6) .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
 				return false
@@ -1304,9 +1030,6 @@ if reboot == 1 and not is_auto_sync then
 	local rt = inspect_runtime_rule_consumers()
 	local need_dns_or_core_reload = false
 	if rt.uses_legacy_lists and (changed_rules.gfwlist or changed_rules.chnlist) then
-		need_dns_or_core_reload = true
-	end
-	if rt.uses_chinadns_geosite and changed_rules.geosite then
 		need_dns_or_core_reload = true
 	end
 

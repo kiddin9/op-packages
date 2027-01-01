@@ -46,12 +46,26 @@ function pwPreview(params) {
 	["node", "type", "protocol", "shunt_group"].forEach(function(key) {
 		url.searchParams.delete("pw_" + key);
 	});
+	const draftMatch = (url.pathname || "").match(/\/node_config\/(new_[A-Za-z0-9_]+)/);
+	if (draftMatch) {
+		const dSid = draftMatch[1];
+		const rmkEl = document.querySelector('input[name="cbid.kwall.' + dSid + '.remarks"]');
+		const grpEl = document.querySelector('input[name="cbid.kwall.' + dSid + '.group"], select[name="cbid.kwall.' + dSid + '.group"]');
+		if (rmkEl && rmkEl.value.trim() !== "") url.searchParams.set("remarks", rmkEl.value.trim());
+		if (grpEl) {
+			const gv = grpEl.value.trim();
+			if (gv && gv.toLowerCase() !== "default") url.searchParams.set("group", gv);
+			else url.searchParams.delete("group");
+		}
+	}
 	Object.keys(params || {}).forEach(function(key) {
 		if (params[key] !== undefined && params[key] !== null) {
 			url.searchParams.set("pw_" + key, params[key]);
+			if (draftMatch && key === "protocol") url.searchParams.set("protocol", params[key]);
 		}
 	});
-	window.location.replace(url.toString());
+	const cleanSearch = url.search ? url.search.replace(/\+/g, "%20") : "";
+	window.location.replace(url.origin + url.pathname + cleanSearch + (url.hash || ""));
 }
 
 function getOption(config, section, opt) {
@@ -108,7 +122,7 @@ function getOption(config, section, opt) {
 		['GB', ['英国', '伦敦', '曼彻斯特'], ['united kingdom', 'britain', 'england', 'london', 'uk', 'gbr', 'lhr']],
 		['DE', ['德国', '法兰克福', '慕尼黑', '柏林'], ['germany', 'frankfurt', 'munich', 'berlin', 'fra', 'deu']],
 		['NL', ['荷兰', '阿姆斯特丹'], ['netherlands', 'holland', 'amsterdam', 'ams', 'nld']],
-		['FR', ['法国', '巴黎', '马赛'], ['france', 'paris', 'cdg', 'fra']],
+		['FR', ['法国', '巴黎', '马赛'], ['france', 'paris', 'cdg', 'mrs']],
 		['RU', ['俄罗斯', '莫斯科', '圣彼得堡', '伯力', '海参崴'], ['russia', 'moscow', 'svo', 'dme', 'rus']],
 		['AU', ['澳大利亚', '澳洲', '悉尼', '墨尔本'], ['australia', 'sydney', 'melbourne', 'syd', 'mel', 'aus']],
 		['IN', ['印度', '孟买', '新德里', '班加罗尔'], ['india', 'mumbai', 'delhi', 'bom']],

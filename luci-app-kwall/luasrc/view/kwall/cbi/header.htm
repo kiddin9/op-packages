@@ -1,29 +1,20 @@
 <%
 local map = self.map
 local api = map.api
-local _pw_ver = pcdata(api.get_version()) .. ".r113"
+local _pw_ver = pcdata(api.get_version())
 local _shunt_parent = api.finded_com("sing-box") and "simple_shunt" or "rule"
 local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 -%>
 <!-- map header -->
 <link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css?v=<%=_pw_ver%>" />
+<script src="<%=resource%>/view/<%=api.appname%>/kwall-core.js?v=<%=_pw_ver%>"></script>
 <script src="<%=resource%>/view/<%=api.appname%>/pw-native.js?v=<%=_pw_ver%>"></script>
 <script src="<%=resource%>/view/<%=api.appname%>/cbi.js?v=<%=_pw_ver%>"></script>
 <script src="<%=resource%>/view/<%=api.appname%>/func.js?v=<%=_pw_ver%>"></script>
 
 <script type="text/javascript">
 	//<![CDATA[
-	window.KW_GSEARCH_I18N = {
-		btn: "<%:Search Settings%>",
-		btn_tip: "<%:Quickly search & jump to any KWall setting (Ctrl+K or /)%>",
-		title: "<%:Global Settings Quick Jump%>",
-		placeholder: "<%:Search any setting or keyword (e.g. FakeDNS, TUN, QUIC, AdGuard, WARP, QR)...%>",
-		nav_hint: "<%:Navigate · Enter to jump & auto-expand · Esc to close%>",
-		empty: "<%:No matching settings found. Try keywords like DNS, TUN, QUIC, or Shunt.%>",
-		draft_found: "<%:Unsaved edit draft found in current session%>",
-		draft_restore: "<%:Restore Draft%>",
-		draft_discard: "<%:Discard%>"
-	};
+	window.KW_DRAFT_I18N = { found: "<%:Unsaved edit draft found in current session%>", restore: "<%:Restore Draft%>", discard: "<%:Discard%>" };
 	(function() {
 		var APP = "<%=api.appname%>";
 		var PARENT_TAB_MAP = {
@@ -144,6 +135,7 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 			var cur = parseInt(sessionStorage.getItem("kwl_state_rev") || "1", 10) || 1;
 			var nxt = String(cur + 1);
 			sessionStorage.setItem("kwl_state_rev", nxt);
+			sessionStorage.removeItem("kwl_swr_node_ov");
 			return nxt;
 		} catch (e) {
 			return String(Date.now());
@@ -174,3 +166,71 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 	}
 	//]]>
 </script>
+<%
+local _is_draft = map.pw_ephemeral_draft and true or false
+local _back_url = map.redirect and tostring(map.redirect) or ""
+local _seed_key = map.pw_ephemeral_seed_key and tostring(map.pw_ephemeral_seed_key) or ""
+local _draft_sid = map.pw_ephemeral_sec_id and tostring(map.pw_ephemeral_sec_id) or ""
+-%>
+<% if _back_url ~= "" then -%>
+<div class="cbi-section" id="pw_subpage_topbar" style="margin-bottom:10px;padding:8px 14px;">
+	<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;">
+		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;min-width:0;">
+			<% if _is_draft then -%>
+			<span class="pw-pill pw-pill-blue" style="font-size:11.5px;font-weight:700;">✨ <%:New Draft (Not Saved Yet)%></span>
+			<span style="opacity:0.78;"><%:Leaving or discarding creates zero blank config residue; click Save or Save & Apply below when ready.%></span>
+			<% else -%>
+			<span style="font-weight:600;opacity:0.82;"><%:Detail Configuration%></span>
+			<% end -%>
+		</div>
+		<div style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
+			<a href="<%=pcdata(_back_url)%>" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;text-decoration:none;">← <% if _is_draft then -%><%:Back to List (Discard)%><% else -%><%:Back to List%><% end -%></a>
+		</div>
+	</div>
+</div>
+<%- end %>
+<% if _is_draft and _seed_key ~= "" and _draft_sid ~= "" then -%>
+<script type="text/javascript">
+	(function() {
+		var sk = "<%=pcdata(_seed_key)%>";
+		var sid = "<%=pcdata(_draft_sid)%>";
+		var cfg = "<%=pcdata(map.config or 'kwall')%>";
+		function applyDraftSeed() {
+			if (!window.sessionStorage) return;
+			try {
+				var raw = sessionStorage.getItem(sk);
+				if (!raw) return;
+				sessionStorage.removeItem(sk);
+				var parsed = JSON.parse(raw);
+				if (!parsed || !parsed.fields || (Date.now() - (parsed.ts || 0) > 120000)) return;
+				Object.keys(parsed.fields).forEach(function(k) {
+					var v = parsed.fields[k];
+					if (v == null || String(v) === "") return;
+					var names = [
+						"cbid." + cfg + "." + sid + "." + k,
+						"cbid." + cfg + "." + sid + ".singbox_" + k
+					];
+					names.forEach(function(nm) {
+						var els = document.getElementsByName(nm);
+						for (var i = 0; i < els.length; i++) {
+							if (!els[i].value || els[i].value === "") {
+								els[i].value = String(v);
+								try {
+									els[i].dispatchEvent(new Event("input", { bubbles: true }));
+									els[i].dispatchEvent(new Event("change", { bubbles: true }));
+								} catch (e2) {}
+							}
+						}
+					});
+				});
+			} catch (e) {}
+		}
+		if (document.readyState === "loading") {
+			document.addEventListener("DOMContentLoaded", applyDraftSeed);
+		} else {
+			applyDraftSeed();
+		}
+	})();
+</script>
+<%- end %>
+

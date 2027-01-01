@@ -50,6 +50,8 @@ function errorText(code) {
 	if (code === 'upgrade_failed') return _('The upgrade exited with an error. See the log below for details.');
 	if (code === 'partial_upgrade') return _('Some packages did not reach the versions shown. Reload the page and check for updates again.');
 	if (code === 'no_change') return _('The package manager finished without upgrading the selected packages. See the log below for details.');
+	if (code === 'unconfirmed') return _('The upgrade ended without a saved result. Look at the installed versions below, then check for updates again.');
+	if (code === 'inventory') return _('The package database could not be read in full, so no upgrade is offered.');
 	if (code === 'interrupted') return _('The previous run stopped unexpectedly. Check the log and try again.');
 	if (code === 'launch_failed') return _('Could not start the background worker.');
 	return _('The updater returned an unexpected error.');
@@ -323,7 +325,15 @@ return view.extend({
 			]));
 		}
 
-		if (!st.busy && st.status === 'failed' && st.error) {
+		/* part of the database would show packages as not installed */
+		var unread = !!st.inventory && st.inventory !== 'complete' && !!st.manager;
+		if (unread) {
+			out.push(E('div', { 'class': 'vtu-banner vtu-banner-err', 'role': 'alert' }, [
+				E('span', { 'class': 'vtu-banner-text' }, [ errorText('inventory') ])
+			]));
+		}
+
+		if (!st.busy && st.status === 'failed' && st.error && !(unread && st.error === 'inventory')) {
 			out.push(E('div', { 'class': 'vtu-banner vtu-banner-err', 'role': 'alert' }, [
 				E('span', { 'class': 'vtu-banner-text' }, [ errorText(st.error) ])
 			]));
@@ -372,7 +382,7 @@ return view.extend({
 	paintTable: function() {
 		var list = this.st && Array.isArray(this.st.packages) ? this.st.packages : [];
 		var checked = this.st && this.st.checked_at;
-		this.el.emptyNote.hidden = list.length > 0;
+		this.el.emptyNote.hidden = list.length > 0 || !!(this.st && this.st.inventory && this.st.inventory !== 'complete');
 		dom.content(this.el.tableBody, list.map(function(p) {
 			var avail = p.available ? p.available : '—';
 			var badge;

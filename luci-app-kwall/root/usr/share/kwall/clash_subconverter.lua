@@ -305,7 +305,10 @@ local function encode_vless(node)
 		return 1, "订阅转换 → 丢弃 VLESS 节点：" .. tostring(node.name or "") .. "，已移除旧版传输层 (" .. tostring(o._unsupported_transport) .. ")"
 	end
 
-	local link = "vless://" .. node.uuid .. "@" .. o.server .. ":" .. o.port
+	if not node.uuid or tostring(node.uuid) == "" or not o.server or o.server == "" or not o.port then
+		return 1, "订阅转换 → 丢弃 VLESS 节点：" .. tostring(node.name or "") .. "，缺少 UUID、地址或端口"
+	end
+	local link = "vless://" .. tostring(node.uuid) .. "@" .. o.server .. ":" .. tostring(o.port)
 	local p = {}
 
 	if type(node.flow) == "string" and node.flow:sub(1, 5) == "xtls-" then
@@ -354,7 +357,10 @@ local function encode_trojan(node)
 		return 1, "订阅转换 → 丢弃 Trojan 节点：" .. tostring(node.name or "") .. "，已移除旧版传输层 (" .. tostring(o._unsupported_transport) .. ")"
 	end
 
-	local link = "trojan://" .. urlencode(node.password) .. "@" .. o.server .. ":" .. o.port
+	if node.password == nil or tostring(node.password) == "" or not o.server or o.server == "" or not o.port then
+		return 1, "订阅转换 → 丢弃 Trojan 节点：" .. tostring(node.name or "") .. "，缺少密码、地址或端口"
+	end
+	local link = "trojan://" .. urlencode(tostring(node.password)) .. "@" .. o.server .. ":" .. tostring(o.port)
 	local p = {}
 
 	add_param(p, "security", o.tls.security)
@@ -388,7 +394,7 @@ local function encode_trojan(node)
 end
 
 -- VMess
-local function encode_vmess(node)
+local function encode_vmess(node, direct_mode)
 	if (tonumber(node.alterId) or 0) > 0 then
 		return 1, "订阅转换 → 丢弃 VMess 节点：" .. tostring(node.name or "") .. "，已移除非 AEAD 旧版 VMess (alterId > 0)"
 	end
@@ -431,6 +437,9 @@ local function encode_vmess(node)
 		obj.path = o.transport.serviceName or ""
 	end
 
+	if direct_mode then
+		return 0, { _direct_scheme = "vmess", _direct_content = obj }
+	end
 	return 0, "vmess://" .. base64(json.stringify(obj))
 end
 
@@ -449,8 +458,11 @@ local function encode_ss(node)
 		return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，加密算法 '" .. tostring(node.cipher or "empty") .. "' 已被现代内核弃用（建议改用 aes-128-gcm / chacha20-ietf-poly1305 / 2022-blake3 系列）"
 	end
 
-	local userinfo = node.cipher .. ":" .. node.password
-	local base = userinfo .. "@" .. host_format(node.server) .. ":" .. node.port
+	if not node.server or tostring(node.server) == "" or not node.port then
+		return 1, "订阅转换 → 丢弃 SS 节点：" .. tostring(node.name or "") .. "，缺少地址或端口"
+	end
+	local userinfo = tostring(node.cipher) .. ":" .. tostring(node.password or "")
+	local base = userinfo .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
 	local link = "ss://" .. base64(base)
 
 	local p = {}
@@ -493,9 +505,12 @@ local function encode_hysteria2(node)
 	if node.obfs and node.obfs ~= "" and node.obfs ~= "salamander" then
 		return 1, "订阅转换 → 丢弃 Hysteria2 节点：" .. tostring(node.name or "") .. "，已移除 " .. tostring(node.obfs) .. " 混淆（仅支持 salamander）"
 	end
+	if not node.server or tostring(node.server) == "" then
+		return 1, "订阅转换 → 丢弃 Hysteria2 节点：" .. tostring(node.name or "") .. "，缺少服务器地址"
+	end
 	-- Hopping subscriptions may omit port; keep a valid fallback for all cores.
-	local port = node.port or tostring(node.ports or ""):match("^%s*(%d+)")
-	local link = "hysteria2://" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. port
+	local port = node.port or tostring(node.ports or ""):match("(%d+)") or "443"
+	local link = "hysteria2://" .. urlencode(tostring(node.password or "")) .. "@" .. host_format(node.server) .. ":" .. tostring(port)
 	local p = {}
 
 	add_param(p, "mport", node.ports)
@@ -528,7 +543,10 @@ local function encode_tuic(node)
 	if not node.uuid or tostring(node.uuid) == "" then
 		return 1, "订阅转换 → 丢弃 TUIC 节点：" .. tostring(node.name or "") .. "，认证信息不完整。"
 	end
-	local link = "tuic://" .. urlencode(node.uuid) .. ":" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. node.port
+	if not node.server or tostring(node.server) == "" or not node.port then
+		return 1, "订阅转换 → 丢弃 TUIC 节点：" .. tostring(node.name or "") .. "，缺少地址或端口"
+	end
+	local link = "tuic://" .. urlencode(tostring(node.uuid)) .. ":" .. urlencode(tostring(node.password or "")) .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
 	local p = {}
 
 	add_param(p, "congestion_control", node["congestion-controller"])
@@ -566,7 +584,10 @@ local function encode_anytls(node)
 
 	local o = build_common(node)
 
-	local link = "anytls://" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. node.port
+	if not node.server or tostring(node.server) == "" or not node.port then
+		return 1, "订阅转换 → 丢弃 AnyTLS 节点：" .. tostring(node.name or "") .. "，缺少地址或端口"
+	end
+	local link = "anytls://" .. urlencode(tostring(node.password or "")) .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
 	local p = {}
 
 	add_param(p, "security", o.tls.security)
@@ -606,16 +627,20 @@ end
 local function encode_wireguard(node)
 	local amz = type(node["amnezia-wg-option"]) == "table" and node["amnezia-wg-option"] or nil
 	if amz and not api.is_singbox_extended() then
-		return 1, "订阅转换 → 丢弃 WireGuard 节点：" .. node.name .. "，当前 Core 不支持 AmneziaWG。"
+		return 1, "订阅转换 → 丢弃 WireGuard 节点：" .. tostring(node.name or "") .. "，当前 Core 不支持 AmneziaWG。"
 	end
-	local link = "wireguard://" .. urlencode(node["private-key"] or "") .. "@" .. host_format(node.server) .. ":" .. node.port
+	if not node.server or tostring(node.server) == "" or not node.port then
+		return 1, "订阅转换 → 丢弃 WireGuard 节点：" .. tostring(node.name or "") .. "，缺少地址或端口。"
+	end
+	local link = "wireguard://" .. urlencode(tostring(node["private-key"] or "")) .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
 	local p = {}
 
 	add_param(p, "publickey", node["public-key"])
 	add_param(p, "presharedkey", node["pre-shared-key"])
 	add_param(p, "address", build_local_address(node))
 	add_param(p, "reserved", type(node.reserved) == "table" and table.concat(node.reserved, ",") or node.reserved)
-	add_param(p, "mtu", tonumber(node.mtu) ~= 0 and node.mtu or 1408)
+	local wg_mtu = tonumber(node.mtu)
+	add_param(p, "mtu", (wg_mtu and wg_mtu > 0) and wg_mtu or 1408)
 	add_param(p, "persistent-keepalive", node["persistent-keepalive"])
 	if amz then
 		add_param(p, "awg", "1")
@@ -688,7 +713,7 @@ local function encode_masque(node)
 	return 0, link .. "#" .. urlencode(node.name or "")
 end
 
-local function encode_node(node)
+local function encode_node(node, direct_mode)
 	if type(node) ~= "table" or not node.type or not node.name then
 		return 1, "订阅转换 → 跳过格式不完整的节点。"
 	end
@@ -750,7 +775,7 @@ local function encode_node(node)
 	local rc, res
 	if t == "vless" then rc, res = encode_vless(node)
 	elseif t == "trojan" then rc, res = encode_trojan(node)
-	elseif t == "vmess" then rc, res = encode_vmess(node)
+	elseif t == "vmess" then rc, res = encode_vmess(node, direct_mode)
 	elseif t == "ss" or t == "shadowsocks" then rc, res = encode_ss(node)
 	elseif t == "socks5" or t == "socks" then rc, res = encode_socks_or_http(node, false)
 	elseif t == "http" or t == "https" then
@@ -784,6 +809,12 @@ local function encode_node(node)
 			pre = pre or res
 			local sep = pre:find("?", 1, true) and "&" or "?"
 			res = pre .. sep .. table.concat(extra_q, "&") .. (frag and ("#" .. frag) or "")
+		end
+	end
+	if direct_mode and rc == 0 and type(res) == "string" then
+		local sc, rest = res:match("^([%w%+%-]+)://(.+)$")
+		if sc and rest then
+			res = { _direct_scheme = sc:lower(), _direct_content = rest:gsub("&amp;", "&"):gsub("%s*#%s*", "#") }
 		end
 	end
 	return rc, res
@@ -2783,7 +2814,7 @@ function detect_structured_sub_format(raw)
 	return nil, nil, nil
 end
 
-function parseClashNode(raw, remark, auto_dns, fetch_fn)
+function parseClashNode(raw, remark, auto_dns, fetch_fn, direct_mode)
 	if not raw then return "" end
 	domain_redir = {}
 	raw = unwrap_subscription_payload(raw)
@@ -2865,6 +2896,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 	elseif json_kind == "wg_quick_conf" then
 		api.log('    - 检测到标准 WireGuard / WARP .conf 配置文件，正在进行无损转换 ...')
 		local wg_links = parse_wg_quick_to_links(data._raw_wg, remark, push_skip)
+		if direct_mode then return wg_links, {}, skipped end
 		return table.concat(wg_links, "\n"), {}, skipped
 	elseif json_kind == "surge_conf" then
 		api.log('    - 检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
@@ -2998,7 +3030,7 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 	local links, nodes = {}, {}
 	for _, node in ipairs(proxy_entries) do
 		local n_name = type(node) == "table" and (node.name or node.type) or ""
-		local converted, err, link = pcall(encode_node, node)
+		local converted, err, link = pcall(encode_node, node, direct_mode)
 		if not converted then
 			api.log('订阅转换 → 丢弃节点：' .. tostring(n_name) .. '，转换失败，已跳过。')
 			push_skip(n_name, "参数转换异常")
@@ -3027,6 +3059,9 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 		elseif not json_kind then
 			resolver = extract_clash_dns(data, nodes)
 		end
+	end
+	if direct_mode then
+		return links, resolver, skipped
 	end
 	return #links > 0 and table.concat(links, "\n") or "", resolver, skipped
 end

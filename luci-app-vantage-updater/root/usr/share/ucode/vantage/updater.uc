@@ -17,6 +17,8 @@ const RE_NUM = /^[0-9]+$/;
 const RE_FEED_URL = /luci-theme-vantage/i;
 const RE_FEED_OPKG = /^src(\/gz)?[ \t]+vantage[ \t]+/i;
 const RE_APK_PIN = /^([a-z0-9-]+)></;
+// bytes of a package database: some thirty times a plain image's
+const MAX_DB_BYTES = 4194304;
 
 function str(v) {
 	return type(v) == 'string' && index(v, "\x00") < 0;
@@ -134,6 +136,18 @@ function parse_opkg_status(text) {
 	}
 	flush();
 	return out;
+}
+
+// What is installed, from the package database as read up to one byte over
+// MAX_DB_BYTES: { state, packages }, state 'complete', 'oversized' or
+// 'unreadable'. Packages only from all of it: one left out of a part
+// would look as if it were not installed.
+function inventory(mgr, text) {
+	if (!mgr || type(text) != 'string')
+		return { state: 'unreadable', packages: {} };
+	if (length(text) > MAX_DB_BYTES)
+		return { state: 'oversized', packages: {} };
+	return { state: 'complete', packages: (mgr == 'apk') ? parse_apk_installed(text) : parse_opkg_status(text) };
 }
 
 // Parse JSON array from apk query --from repositories --fields name,version --format json.
@@ -321,7 +335,7 @@ function tail_log(text, max_bytes) {
 }
 
 export {
-	RE_PKG, RE_VER, valid_pkg, valid_ver, cmp_ver,
-	parse_apk_installed, parse_opkg_status, parse_apk_query, parse_opkg_list,
+	RE_PKG, RE_VER, MAX_DB_BYTES, valid_pkg, valid_ver, cmp_ver,
+	parse_apk_installed, parse_opkg_status, inventory, parse_apk_query, parse_opkg_list,
 	has_vantage_feed, apk_pinned_pkgs, diff_packages, snapshot, valid_confirmation, tail_log
 };

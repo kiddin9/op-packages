@@ -1480,8 +1480,10 @@ start() {
 		fi
 	fi
 
+	local _empty_pool_logged=0
 	while [ -n "$backup_node" ]; do
-		[ "$id" = "socks_failover" ] && {
+		if [ "$id" = "socks_failover" ]; then
+			is_switch_daemon_enabled || break
 			local prev_strategy="$strategy"
 			reload_runtime_params
 			[ "$prev_strategy" != "$strategy" ] && {
@@ -1490,8 +1492,20 @@ start() {
 				streak_count=0
 				restore_ok_streak=0
 			}
-			prepare_backup_list || break
-		}
+			if ! prepare_backup_list; then
+				if [ "$_empty_pool_logged" = "0" ]; then
+					echolog "  - ${log_prefix} 候选节点池暂时为空（可能正在更新订阅），等待 ${delay}s 后自动恢复..."
+					_empty_pool_logged=1
+				fi
+				sleep "${delay}" 8>&- 9>&- &
+				sleep_pid=$!
+				wait "$sleep_pid" 2>/dev/null
+				sleep_pid=""
+				backup_node="__waiting_pool__"
+				continue
+			fi
+			_empty_pool_logged=0
+		fi
 		force_now=0
 		if [ -f "$force_file" ]; then
 			rm -f "$force_file"

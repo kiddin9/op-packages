@@ -201,13 +201,20 @@ test('apk system with an installer that has no .apk falls back to files', () => 
 
 test('no package manager: copies files', () => {
 	const r = router('none');
+	fs.mkdirSync(path.join(r.root, 'usr/lib/lua/luci/i18n'), { recursive: true });
+	fs.writeFileSync(path.join(r.root, 'usr/lib/lua/luci/i18n/base.zh-cn.lmo'), 'keep');
 	assert.equal(r.run().code, 0);
 	assert.ok(r.exists('www/luci-static/carbon/carbon.css'));
+	assert.ok(r.exists('www/luci-static/carbon/update-page.css'));
 	assert.ok(r.exists('www/luci-static/carbon/topology.js'));
 	assert.ok(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'));
+	assert.ok(r.exists('usr/lib/lua/luci/i18n/carbon-menu.zh-cn.lmo'));
 	assert.equal(r.run(['uninstall']).code, 0);
 	assert.equal(r.exists('www/luci-static/carbon/topology.js'), false);
+	assert.equal(r.exists('www/luci-static/carbon/update-page.css'), false);
 	assert.equal(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'), false);
+	assert.equal(r.exists('usr/lib/lua/luci/i18n/carbon-menu.zh-cn.lmo'), false);
+	assert.ok(r.exists('usr/lib/lua/luci/i18n/base.zh-cn.lmo'), 'preserves system LuCI LMO files');
 });
 
 test('--files refuses to overwrite a registered package', () => {

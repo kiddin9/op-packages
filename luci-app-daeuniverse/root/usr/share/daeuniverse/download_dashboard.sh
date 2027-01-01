@@ -115,8 +115,10 @@ download_file() {
         --max-filesize "$limit" --connect-timeout 15 --max-time 180 -o "$output" "$url" >> "$LOG_FILE" 2>&1
 }
 
+AUTO_DOONA=0
 case "$DOWNLOAD_URL" in
     https://github.com/Zakkaus/doona|https://github.com/Zakkaus/doona/|https://ghfast.top/https://github.com/Zakkaus/doona|https://ghproxy.net/https://github.com/Zakkaus/doona)
+        AUTO_DOONA=1
         PREFIX="${DOWNLOAD_URL%%https://github.com/*}"
         . /usr/share/daeuniverse/release_asset.sh
         DOWNLOAD_URL=$(doona_release_url "${TARGET_TYPE:-doona}" "$PREFIX" "$TMP_DIR" 2>> "$LOG_FILE") || fail 'Cannot resolve release asset'
@@ -205,6 +207,10 @@ STAGE_DIR=$(mktemp -d "$ROOT_DIR/.dashboard.XXXXXX") || fail 'Cannot create stag
 mkdir "$STAGE_DIR/new" || fail 'Cannot create staged dashboard'
 cp -R "$DEPLOY_SRC/." "$STAGE_DIR/new/" || fail 'Failed to copy complete dashboard'
 [ -f "$STAGE_DIR/new/index.html" ] && [ ! -L "$STAGE_DIR/new/index.html" ] || fail 'Staged index.html missing'
+if [ "$AUTO_DOONA" = 1 ]; then
+    doona_check_update "$DOWNLOAD_URL" "$TARGET_DIR" "$STAGE_DIR/new" 2>> "$LOG_FILE" ||
+        fail 'Doona version check failed; keeping the installed dashboard'
+fi
 find "$STAGE_DIR/new" -type d -exec chmod 755 {} + &&
 find "$STAGE_DIR/new" -type f -exec chmod 644 {} + || fail 'Cannot set dashboard permissions'
 if [ -d "$TARGET_DIR" ]; then

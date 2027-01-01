@@ -3,8 +3,6 @@ config global
 	option enabled '0'
 	option failover_enable '1'
 
-config global_delay
-
 config global_forwarding
 
 config global_singbox
@@ -13,8 +11,6 @@ config global_other
 
 config global_rules
 	option update_week_mode '7'
-
-config global_app
 
 config global_subscribe
 	option post_update_workflow '1'

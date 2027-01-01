@@ -128,33 +128,21 @@ resolve_effective_doh() {
 			printf '%s' "$raw"
 			return 0
 		;;
-	esac
-	if [ "$is_rh" = "1" ]; then
-		case "$raw" in
-			""|*1.1.1.*|*1.0.0.*|*cloudflare*|*8.8.*|*dns.google*|*9.9.9.9*|*149.112.*|*quad9*|*208.67.*|*146.112.*|*opendns*|*adguard*|*controld*|*libredns*|*mullvad*)
+		"")
+			if [ "$is_rh" = "1" ]; then
 				raw="https://223.5.5.5/dns-query"
-			;;
-		esac
-		if [ "$proto" = "http3" ]; then
-			case "$raw" in
-				*1.12.12.12*|*120.53.53.53*|*doh.pub*|*dot.pub*|*360.cn*|*101.226.*)
-					raw="https://223.5.5.5/dns-query"
-				;;
-			esac
-		fi
-	else
-		case "$raw" in
-			""|*223.5.5.5*|*223.6.6.6*|*alidns*|*1.12.12.12*|*120.53.53.53*|*doh.pub*|*dot.pub*|*360.cn*|*101.226.*)
+			else
 				raw="https://1.1.1.1/dns-query"
+			fi
+		;;
+	esac
+	if [ "$proto" = "http3" ]; then
+		local low=$(printf '%s' "$raw" | tr 'A-Z' 'a-z')
+		case "$low" in
+			*9.9.9.9*|*149.112.*|*quad9*|*208.67.*|*146.112.*|*opendns*|*libredns*|*1.12.12.12*|*120.53.53.53*|*doh.pub*|*dot.pub*|*360.cn*|*101.226.*)
+				echolog "DNS 协议提示：当前 HTTP/3 (DoH3) 上游 ${raw} 可能未开启 QUIC H3 监听，已按原样保留；若解析超时请切换为标准 DoH。" >/dev/null 2>&1 || true
 			;;
 		esac
-		if [ "$proto" = "http3" ]; then
-			case "$raw" in
-				*9.9.9.9*|*149.112.*|*quad9*|*208.67.*|*146.112.*|*opendns*|*libredns*)
-					raw="https://1.1.1.1/dns-query"
-				;;
-			esac
-		fi
 	fi
 	printf '%s' "$raw"
 }
@@ -163,56 +151,43 @@ resolve_effective_dot_doq() {
 	local raw=$(sanitize_dns_endpoint "$1")
 	local is_rh="${2:-0}"
 	local proto="${3:-tls}"
+	if [ -z "$raw" ]; then
+		if [ "$is_rh" = "1" ]; then
+			raw="dns.alidns.com,223.5.5.5"
+		elif [ "$proto" = "quic" ]; then
+			raw="dns.adguard-dns.com,94.140.14.14"
+		else
+			raw="1.1.1.1"
+		fi
+		printf '%s' "$raw"
+		return 0
+	fi
 	local low=$(printf '%s' "$raw" | tr 'A-Z' 'a-z')
 	local host="${low%%,*}"
 	host="${host%%[:#]*}"
-	if [ "$is_rh" = "1" ]; then
-		case "$host" in
-			""|1.1.1.*|1.0.0.*|*cloudflare*|one.one.one.one|8.8.*|*dns.google*|9.9.9.9|149.112.*|*quad9*|208.67.*|146.112.*|*opendns*|94.140.*|*adguard*|76.76.*|*controld*|*libredns*|*mullvad*|119.29.*|119.28.*|114.114.*|180.184.*)
-				raw="dns.alidns.com,223.5.5.5"
-			;;
-		esac
-		if [ "$proto" = "quic" ]; then
-			host=$(printf '%s' "${raw%%,*}" | tr 'A-Z' 'a-z')
-			host="${host%%[:#]*}"
+	# Complete same-provider TLS SNI hostname when user supplied a bare IP whose certificate lacks IP SAN
+	case "$raw" in
+		*,*) ;;
+		*)
 			case "$host" in
-				1.12.12.12|120.53.53.53|dot.pub|doh.pub|dot.360.cn|doh.360.cn|101.226.*)
-					raw="dns.alidns.com,223.5.5.5"
-				;;
-				223.5.5.5) raw="dns.alidns.com,223.5.5.5" ;;
-				223.6.6.6) raw="dns.alidns.com,223.6.6.6" ;;
-			esac
-		fi
-	else
-		case "$host" in
-			""|223.5.5.5|223.6.6.6|*alidns*|1.12.12.12|120.53.53.53|dot.pub|doh.pub|119.29.*|119.28.*|114.114.*|180.184.*|*360.cn*|101.226.*)
-				if [ "$proto" = "quic" ]; then
-					raw="dns.adguard-dns.com,94.140.14.14"
-				else
-					raw="1.1.1.1"
-				fi
-			;;
-		esac
-		if [ "$proto" = "quic" ]; then
-			host=$(printf '%s' "${raw%%,*}" | tr 'A-Z' 'a-z')
-			host="${host%%[:#]*}"
-			case "$host" in
-				1.1.1.*|1.0.0.*|*cloudflare*|one.one.one.one|8.8.*|*dns.google*|9.9.9.9|149.112.*|*quad9*|208.67.*|146.112.*|*opendns*|*libredns*)
-					raw="dns.adguard-dns.com,94.140.14.14"
-				;;
+				223.5.5.5|223.6.6.6) raw="dns.alidns.com,${host}" ;;
+				1.12.12.12|120.53.53.53) raw="dot.pub,${host}" ;;
+				101.226.4.6) raw="dot.360.cn,101.226.4.6" ;;
 				94.140.14.14) raw="dns.adguard-dns.com,94.140.14.14" ;;
 				94.140.14.140) raw="unfiltered.adguard-dns.com,94.140.14.140" ;;
+				208.67.222.222|208.67.220.220) raw="dns.opendns.com,${host}" ;;
 				76.76.2.11) raw="p0.freedns.controld.com,76.76.2.11" ;;
 			esac
-		else
-			host=$(printf '%s' "${raw%%,*}" | tr 'A-Z' 'a-z')
-			host="${host%%[:#]*}"
-			case "$host" in
-				208.67.222.222|208.67.220.220) raw="dns.opendns.com,${host}" ;;
-				94.140.14.14) raw="dns.adguard-dns.com,94.140.14.14" ;;
-				94.140.14.140) raw="unfiltered.adguard-dns.com,94.140.14.140" ;;
-			esac
-		fi
+		;;
+	esac
+	if [ "$proto" = "quic" ]; then
+		host=$(printf '%s' "${raw%%,*}" | tr 'A-Z' 'a-z')
+		host="${host%%[:#]*}"
+		case "$host" in
+			1.1.1.*|1.0.0.*|*cloudflare*|one.one.one.one|8.8.*|*dns.google*|9.9.9.9|149.112.*|*quad9*|208.67.*|146.112.*|*opendns*|*libredns*|1.12.12.12|120.53.53.53|dot.pub|doh.pub|*360.cn*|101.226.*|119.29.*|119.28.*|114.114.*|180.184.*)
+				echolog "DNS 协议提示：当前 DoQ (UDP/853) 上游 ${raw} 可能未开放 RFC 9250 DoQ 服务，已按原样保留；若解析失败请改用 AdGuard/AliDNS DoQ 或切换为 DoH/DoT。" >/dev/null 2>&1 || true
+			;;
+		esac
 	fi
 	printf '%s' "$raw"
 }
@@ -772,7 +747,7 @@ start_global() {
 					NEXT_DNS_LISTEN_PORT=$(expr $REALIP_DNS_PORT + 1)
 				fi
 			fi
-			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
+			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl 30)"
 		}
 		_args="${_args} use_direct_list=$USE_DIRECT_LIST use_proxy_list=$USE_PROXY_LIST use_block_list=$USE_BLOCK_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
 		if [ "${SIMPLE_TRAFFIC_TAKEOVER:-$SIMPLE_DNS_PASSTHROUGH}" = "1" ]; then
@@ -1017,8 +992,7 @@ socks_node_switch() {
 					if [ "$(get_cache_var "NFT_READY")" = "1" ]; then
 						local _nhost=$(config_n_get "$new_node" address)
 						local _ndhost=$(config_n_get "$new_node" download_address)
-						local _nohost=$(config_n_get "$new_node" override_address)
-						[ -n "$_nhost$_ndhost$_nohost" ] && "$APP_PATH/nftables.sh" filter_vps_addr $_nhost $_ndhost $_nohost </dev/null >/dev/null 2>&1 7>&- &
+						[ -n "$_nhost$_ndhost" ] && "$APP_PATH/nftables.sh" filter_vps_addr $_nhost $_ndhost </dev/null >/dev/null 2>&1 7>&- &
 					fi
 					local is_in_api=0
 					[ -f "${TMP_PATH}/clash_api_nodes.list" ] && grep -Fxq "$new_node" "${TMP_PATH}/clash_api_nodes.list" 2>/dev/null && is_in_api=1
@@ -1362,7 +1336,22 @@ housekeep_ram_logs() {
 		case "$_until:$_now" in
 			[0-9]*:[0-9]*)
 				if [ "$_now" -ge "$_until" ] 2>/dev/null; then
-					lua -e "local api = require 'luci.kwall.api'; local st = api.stop_trace_session(); if api.apply_runtime_core_loglevel then api.apply_runtime_core_loglevel(st.prev_level or 'warn', false) end" >/dev/null 2>&1 || rm -f "$_tf" 2>/dev/null || true
+					local _prev_lv=$(sed -n 's/.*"prev_level"[[:space:]]*:[[:space:]]*"\([a-zA-Z]*\)".*/\1/p' "$_tf" 2>/dev/null | head -n 1)
+					case "$_prev_lv" in trace|debug|info|warn|warning|error|fatal|panic) ;; *) _prev_lv="warn" ;; esac
+					[ "$_prev_lv" = "warn" ] && _prev_lv="warning"
+					rm -f "${TMP_PATH2}/trace_session.json" "${TMP_PATH}/trace_session.json" 2>/dev/null || true
+					local _gjson="${TMP_PATH}/acl/default/global.json"
+					if [ -r "$_gjson" ] && command -v curl >/dev/null 2>&1; then
+						local _ec_addr=$(sed -n 's/.*"external_controller"[[:space:]]*:[[:space:]]*"\(127\.0\.0\.1:[0-9][0-9]*\)".*/\1/p' "$_gjson" 2>/dev/null | head -n 1)
+						local _ec_sec=$(sed -n 's/.*"secret"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_gjson" 2>/dev/null | head -n 1)
+						if [ -n "$_ec_addr" ]; then
+							if [ -n "$_ec_sec" ]; then
+								curl -s -m 1 -X PATCH -H "Authorization: Bearer ${_ec_sec}" -H "Content-Type: application/json" -d "{\"log-level\":\"${_prev_lv}\"}" "http://${_ec_addr}/configs" >/dev/null 2>&1 || true
+							else
+								curl -s -m 1 -X PATCH -H "Content-Type: application/json" -d "{\"log-level\":\"${_prev_lv}\"}" "http://${_ec_addr}/configs" >/dev/null 2>&1 || true
+							fi
+						fi
+					fi
 					echolog "排障录制会话：10 分钟限时 Debug 录制已到期，已通过 Clash API 免重启恢复默认日志级别。"
 				fi
 				;;
@@ -1379,7 +1368,6 @@ housekeep_ram_logs() {
 				;;
 		esac
 	fi
-	check_emergency_fallback
 }
 
 is_global_core_alive() {
@@ -1391,9 +1379,24 @@ is_global_core_alive() {
 	return 1
 }
 
+has_procd_respawn_exhausted() {
+	local _rs_f="${TMP_PATH}/procd_sb_respawn.state"
+	[ -r "$_rs_f" ] || return 1
+	local _rs_ts=0 _rs_cnt=0 _rs_win=0 _now_s=$(date +%s 2>/dev/null || echo 0)
+	read -r _rs_ts _rs_cnt _rs_win < "$_rs_f" 2>/dev/null || return 1
+	case "$_rs_ts:$_rs_cnt:$_now_s" in
+		[0-9]*:[0-9]*:[0-9]*) ;;
+		*) return 1 ;;
+	esac
+	[ "$_rs_cnt" -ge 4 ] 2>/dev/null || return 1
+	[ "$_now_s" -gt 0 ] && [ "$_rs_ts" -gt 0 ] && [ $((_now_s - _rs_ts)) -gt 180 ] 2>/dev/null && return 1
+	return 0
+}
+
 check_emergency_fallback() {
 	[ -d "$TMP_PATH" ] || return 0
 	[ -f "${TMP_PATH}/core_emergency_fallback" ] && return 0
+	has_procd_respawn_exhausted || return 0
 	[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || return 0
 	[ "$(get_cache_var "NFT_READY")" = "1" ] || return 0
 	is_global_core_alive && return 0
@@ -1404,6 +1407,7 @@ check_emergency_fallback() {
 		flock -xn 9 || exit 0
 
 		[ -f "${TMP_PATH}/core_emergency_fallback" ] && exit 0
+		has_procd_respawn_exhausted || exit 0
 		[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || exit 0
 		[ "$(get_cache_var "NFT_READY")" = "1" ] || exit 0
 		is_global_core_alive && exit 0
@@ -1414,6 +1418,7 @@ check_emergency_fallback() {
 		fi
 
 		[ -f "${TMP_PATH}/core_emergency_fallback" ] && exit 0
+		has_procd_respawn_exhausted || exit 0
 		[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || exit 0
 		[ "$(get_cache_var "NFT_READY")" = "1" ] || exit 0
 		is_global_core_alive && exit 0
@@ -1468,7 +1473,7 @@ check_emergency_fallback() {
 		set_cache_var "NFT_READY" "0"
 		date '+%Y-%m-%d %H:%M:%S' > "${TMP_PATH}/core_emergency_fallback" 2>/dev/null || : > "${TMP_PATH}/core_emergency_fallback"
 		echolog "⚠ [KW-SAFE-001] 检测到 Sing-Box 核心连续崩溃达 procd 重拉上限并已停摆，已自动卸载 nftables 透明劫持与代理 DNS 转发，恢复全屋基础直连网络！"
-		lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'engine.emergency_fallback', 'error', 'sing-box', '核心连续异常崩溃达 procd 守护重拉上限，已自动卸载 nftables 透明劫持并恢复系统直连 DNS（KW-SAFE-001），保障局域网基础联网不中断。', true)" >/dev/null 2>&1 || true
+		lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'engine.emergency_fallback', 'error', 'sing-box', '核心连续异常崩溃达 procd 守护重拉上限，已自动卸载 nftables 透明劫持并恢复系统直连 DNS（KW-SAFE-001），保障局域网基础联网不中断。')" >/dev/null 2>&1 || true
 	)
 	return 0
 }
@@ -1727,7 +1732,7 @@ start_dns() {
 				USE_FAKEDNS=0
 				echolog "  * 当前处于智能优选或跨进程透明代理模式，独立 DNS 进程不共享 FakeIP 映射表，已自动回退为真实远程 DNS 解析。"
 			}
-			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
+			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl 30)"
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
 			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
 			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
@@ -1877,7 +1882,7 @@ start_dns() {
 			_default_tag=$(config_n_get @global[0] chinadns_ng_default_tag none) \
 			_no_logic_log=0 \
 			_node=${NODE} \
-			_filter_https=$(config_n_get @global[0] force_https_soa 0) \
+			_filter_https=0 \
 			_log=$(config_n_get @global[0] log_chinadns_ng 0) \
 			_returnhome=${_global_rh} || {
 			china_ng_listen=0
@@ -2169,7 +2174,7 @@ finalize_start() {
 	if [ "$ENABLED_DEFAULT_ACL" = "1" ]; then
 		if ! wait_core_ready; then
 			echolog "核心监听端口或虚拟网卡就绪探测超时/异常退出，已自动解除重载防漏护盾并执行安全回滚。"
-			lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'engine.core_ready_timeout', 'error', 'sing-box', '核心监听端口或 TUN 网卡未能在预期时间内就绪，已自动解除重载防漏护盾并回滚清理，避免设备断网。', true)" >/dev/null 2>&1
+			lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'engine.core_ready_timeout', 'error', 'sing-box', '核心监听端口或 TUN 网卡未能在预期时间内就绪，已自动解除重载防漏护盾并回滚清理，避免设备断网。')" >/dev/null 2>&1
 			KWALL_RESTART="" KWALL_FORCE_CLEAR_GUARD=1 stop
 			return 1
 		fi
@@ -2211,22 +2216,6 @@ finalize_start() {
 	if [ "${_tl_t0:-0}" -gt 0 ] 2>/dev/null && [ "${_tl_end:-0}" -ge "${_tl_t0:-0}" ] 2>/dev/null; then
 		echolog "⏱ [启动时间线] 总耗时 $((_tl_end - _tl_t0))ms (环境预检 $((_tl_env - _tl_t0))ms · 核心与DNS $((_tl_core - _tl_env))ms · 防火墙规则 $((_tl_nft - _tl_core))ms · 收尾守护 $((_tl_end - _tl_nft))ms)"
 	fi
-	if [ ! -f "/var/run/${CONFIG}_boot_checked" ]; then
-		mkdir -p /var/run 2>/dev/null
-		: > "/var/run/${CONFIG}_boot_checked"
-		if [ "$_boot_arg" = "boot" ] && [ -f "/etc/kwall/.run_sentinel" ]; then
-			local _boot_up=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 9999)
-			if [ "${_boot_up:-9999}" -lt 600 ] 2>/dev/null; then
-				lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'engine.unclean_exit', 'warn', 'system', '检测到路由器上次在服务运行期间发生非正常重启（断电、复位或内核 OOM），本次开机已自动恢复代理管线。', true)" >/dev/null 2>&1
-			fi
-		fi
-	fi
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$SOCKS_ENABLED" = "1" ]; then
-		if [ ! -f "/etc/kwall/.run_sentinel" ]; then
-			mkdir -p /etc/kwall 2>/dev/null
-			: > /etc/kwall/.run_sentinel 2>/dev/null
-		fi
-	fi
 	lua -e "local api = require 'luci.kwall.api'; pcall(api.save_hot_reload_snapshot, 'full_reload')" >/dev/null 2>&1
 	echolog "运行完成！\n"
 
@@ -2247,13 +2236,12 @@ record_config_check_rejected() {
 	[ -z "$_reason" ] && _reason="${_fallback_msg:-Sing-Box check failed}"
 	_reason=$(KWALL_RAW_ERR="$_reason" lua -e "local api = require 'luci.kwall.api'; local r = os.getenv('KWALL_RAW_ERR') or ''; local ok, ex = pcall(api.explain_core_startup_error, r); io.write((ok and ex and ex ~= '') and ex or r)" 2>/dev/null || printf '%s' "$_reason")
 	printf '%s|%s\n' "$(date +%s)" "$_reason" > "${TMP_PATH}/config_check_rejected"
-	KWALL_REJ_MSG="$_reason" lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'config.rejected', 'error', 'sing-box', '新配置预校验未通过，已拦截切换并保留原运行核心：' .. (os.getenv('KWALL_REJ_MSG') or ''), false)" >/dev/null 2>&1
+	KWALL_REJ_MSG="$_reason" lua -e "local api = require 'luci.kwall.api'; pcall(api.record_logbook_event, 'config.rejected', 'error', 'sing-box', '新配置预校验未通过，已拦截切换并保留原运行核心：' .. (os.getenv('KWALL_REJ_MSG') or ''))" >/dev/null 2>&1
 }
 
 stop() {
 	if [ -z "$KWALL_RESTART" ]; then
-		rm -f "/etc/kwall/.run_sentinel" "${TMP_PATH2}/mode_override.json" "${TMP_PATH2}/trace_session.json" 2>/dev/null
-		lua -e "local api = require 'luci.kwall.api'; pcall(api.sync_logbook_to_flash)" >/dev/null 2>&1
+		rm -f "${TMP_PATH2}/mode_override.json" "${TMP_PATH2}/trace_session.json" 2>/dev/null
 	fi
 	rm -f "${TMP_PATH}/core_emergency_fallback" "${TMP_PATH}/procd_sb_respawn.state" "${TMP_PATH}/config_check_rejected" 2>/dev/null
 	clean_log
@@ -2412,15 +2400,9 @@ get_config() {
 	CLIENT_PROXY=$(config_n_get @global[0] client_proxy 1)
 	SIMPLE_TRAFFIC_TAKEOVER=0
 	SIMPLE_DNS_PASSTHROUGH=0
-	DNS_MODE=$(config_n_get @global[0] dns_mode sing-box)
-	DNS_MODE_AUTO=$(config_n_get @global[0] dns_mode_auto 1)
-	if [ "$DNS_MODE_AUTO" != "0" ] && [ "$DNS_MODE" != "tcp" ] && [ "$DNS_MODE" != "udp" ]; then
-		if [ -n "$SINGBOX_BIN" ]; then
-			DNS_MODE="sing-box"
-		else
-			DNS_MODE="tcp"
-		fi
-	elif [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; then
+	if [ -n "$SINGBOX_BIN" ]; then
+		DNS_MODE="sing-box"
+	else
 		DNS_MODE="tcp"
 	fi
 	local _init_v2_proto=$(config_n_get @global[0] v2ray_dns_mode doh)
@@ -2434,7 +2416,21 @@ get_config() {
 			;;
 		esac
 		REMOTE_DNS=$(normalize_dns "$_raw_rdns")
-		local _raw_rdot=$(config_n_get @global[0] remote_dns_dot "${REMOTE_DNS}")
+		local _raw_rdot
+		if [ "$_init_v2_proto" = "quic" ]; then
+			_raw_rdot=$(config_n_get @global[0] remote_dns_doq "")
+			if [ -z "$_raw_rdot" ]; then
+				local _leg_doq=$(config_n_get @global[0] remote_dns_dot "")
+				local _leg_h=$(printf '%s' "${_leg_doq%%,*}" | tr 'A-Z' 'a-z')
+				_leg_h="${_leg_h%%[:#]*}"
+				case "$_leg_h" in
+					""|1.1.1.*|1.0.0.*|one.one.one.one|*cloudflare*|8.8.*|*dns.google*|9.9.9.9|149.112.*|*quad9*|208.67.*|146.112.*|*opendns*|1.12.12.12|120.53.53.53|dot.pub|doh.pub|119.29.*|119.28.*|114.114.*|180.184.*) ;;
+					*) _raw_rdot="$_leg_doq" ;;
+				esac
+			fi
+		else
+			_raw_rdot=$(config_n_get @global[0] remote_dns_dot "${REMOTE_DNS}")
+		fi
 		EFFECTIVE_REMOTE_DOT=$(resolve_effective_dot_doq "$_raw_rdot" "1" "$_init_v2_proto")
 		EFFECTIVE_REMOTE_DOH=$(resolve_effective_doh "$(config_n_get @global[0] remote_dns_doh "https://223.5.5.5/dns-query")" "1" "$_init_v2_proto")
 		if [ "$(config_n_get $NODE protocol)" != "_shunt" ]; then
@@ -2463,7 +2459,21 @@ get_config() {
 			;;
 		esac
 		REMOTE_DNS=$(normalize_dns "$_raw_rdns")
-		local _raw_rdot=$(config_n_get @global[0] remote_dns_dot "${REMOTE_DNS}")
+		local _raw_rdot
+		if [ "$_init_v2_proto" = "quic" ]; then
+			_raw_rdot=$(config_n_get @global[0] remote_dns_doq "")
+			if [ -z "$_raw_rdot" ]; then
+				local _leg_doq=$(config_n_get @global[0] remote_dns_dot "")
+				local _leg_h=$(printf '%s' "${_leg_doq%%,*}" | tr 'A-Z' 'a-z')
+				_leg_h="${_leg_h%%[:#]*}"
+				case "$_leg_h" in
+					""|1.1.1.*|1.0.0.*|one.one.one.one|*cloudflare*|8.8.*|*dns.google*|9.9.9.9|149.112.*|*quad9*|208.67.*|146.112.*|*opendns*|1.12.12.12|120.53.53.53|dot.pub|doh.pub|119.29.*|119.28.*|114.114.*|180.184.*) ;;
+					*) _raw_rdot="$_leg_doq" ;;
+				esac
+			fi
+		else
+			_raw_rdot=$(config_n_get @global[0] remote_dns_dot "${REMOTE_DNS}")
+		fi
 		EFFECTIVE_REMOTE_DOT=$(resolve_effective_dot_doq "$_raw_rdot" "0" "$_init_v2_proto")
 		EFFECTIVE_REMOTE_DOH=$(resolve_effective_doh "$(config_n_get @global[0] remote_dns_doh "https://cloudflare-dns.com/dns-query,1.1.1.1")" "0" "$_init_v2_proto")
 	fi
@@ -2506,7 +2516,7 @@ get_config() {
 			LOCALHOST_UDP_PROXY_MODE=$UDP_PROXY_MODE
 		}
 	fi
-	if [ "$MODE_OVERRIDE_ACTIVE" != "direct" ] && [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
+	if [ "$MODE_OVERRIDE_ACTIVE" != "direct" ] && [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ]; then
 		SIMPLE_TRAFFIC_TAKEOVER=1
 		USE_DIRECT_LIST=0
 		USE_PROXY_LIST=0
@@ -2671,9 +2681,8 @@ fast_core_reload() {
 		if [ -n "$_new_gn" ]; then
 			local _nh="$(config_n_get "$_new_gn" address)"
 			local _ndh="$(config_n_get "$_new_gn" download_address)"
-			local _noh="$(config_n_get "$_new_gn" override_address)"
-			if [ -n "$_nh" ] || [ -n "$_ndh" ] || [ -n "$_noh" ]; then
-				"$APP_PATH/nftables.sh" filter_vps_addr $_nh $_ndh $_noh >/dev/null 2>&1
+			if [ -n "$_nh" ] || [ -n "$_ndh" ]; then
+				"$APP_PATH/nftables.sh" filter_vps_addr $_nh $_ndh >/dev/null 2>&1
 			fi
 		fi
 	fi

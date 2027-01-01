@@ -28,8 +28,8 @@ boot() {
 		local start_delay=""
 		start_delay=$(uci -q get kwall_server.global.start_delay 2>/dev/null || uci -q get kwall_server.@global[0].start_delay 2>/dev/null)
 		case "$start_delay" in
-			''|*[!0-9]*) start_delay=5 ;;
-			*) [ "$start_delay" -le 600 ] 2>/dev/null || start_delay=5 ;;
+			''|*[!0-9]*) start_delay=0 ;;
+			*) [ "$start_delay" -le 600 ] 2>/dev/null || start_delay=0 ;;
 		esac
 		[ "$start_delay" -gt 0 ] && sleep "$start_delay"
 		server_enabled && /etc/init.d/kwall_server start

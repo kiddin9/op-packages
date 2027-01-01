@@ -52,28 +52,28 @@ if [ ! -s "/etc/config/kwall" ]; then
 fi
 
 if [ ! -s "/etc/config/kwall_server" ]; then
-	printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
+	printf "\nconfig global 'global'\n\toption enable '0'\n" > /etc/config/kwall_server
 fi
 [ -f "/etc/config/kwall_server" ] && chmod 0600 /etc/config/kwall_server
 
 mkdir -p /etc/kwall/rules
 [ -f "/etc/kwall/rules/domains_excluded" ] || cp "/usr/share/kwall/rules/domains_excluded" "/etc/kwall/rules/domains_excluded"
-for file in direct_host direct_ip proxy_host proxy_ip block_host block_ip; do
-	[ -f "/etc/kwall/rules/$file" ] || : > "/etc/kwall/rules/$file"
-done
-rm -f /etc/kwall/.run_sentinel 2>/dev/null
+rm -f /etc/kwall/.run_sentinel /etc/kwall/logbook.json /etc/kwall_cache/cron_ledger.json /tmp/etc/kwall_tmp/cron_ledger.json 2>/dev/null || true
 if [ -f "/etc/crontabs/root" ]; then
 	if grep -q "/etc/init.d/kwall restart cron" /etc/crontabs/root 2>/dev/null; then
 		sed -i '\|/etc/init.d/kwall restart cron|d' /etc/crontabs/root 2>/dev/null || true
 	fi
-	if [ "$(grep -c "/usr/share/kwall/app.sh housekeep" /etc/crontabs/root 2>/dev/null || echo 0)" -gt 1 ]; then
-		awk '!(/\/usr\/share\/kwall\/app\.sh[[:space:]]+housekeep/ && seen++)' /etc/crontabs/root > /tmp/.kwl_cron_dedup.$$ 2>/dev/null && mv -f /tmp/.kwl_cron_dedup.$$ /etc/crontabs/root || rm -f /tmp/.kwl_cron_dedup.$$
+	_hk_cnt=$(grep -c "/usr/share/kwall/app.sh housekeep" /etc/crontabs/root 2>/dev/null) || _hk_cnt=0
+	case "$_hk_cnt" in ''|*[!0-9]*) _hk_cnt=0 ;; esac
+	if [ "$_hk_cnt" -gt 1 ]; then
+		awk '!(/\/usr\/share\/kwall\/app\.sh[ \t]+housekeep/ && seen++)' /etc/crontabs/root > /tmp/.kwl_cron_dedup.$$ 2>/dev/null && mv -f /tmp/.kwl_cron_dedup.$$ /etc/crontabs/root || rm -f /tmp/.kwl_cron_dedup.$$
 	fi
 	[ -z "$IPKG_INSTROOT" ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1 || true
 fi
 if [ -z "$IPKG_INSTROOT" ] && command -v lua >/dev/null 2>&1; then
-	lua -e "local ok_a, a = pcall(require, 'luci.kwall.api'); if ok_a and a then if a.migrate_legacy_configs then pcall(a.migrate_legacy_configs) end; if a.ack_logbook_unclean then pcall(a.ack_logbook_unclean) end end; local ok, s = pcall(require, 'luci.kwall.util_simple_shunt'); if ok and s then if ok_a and a and a.finded_com and a.finded_com('sing-box') and s.ensure_singleton_shunt then pcall(s.ensure_singleton_shunt) end; if s.migrate_custom_lists_to_simple_shunt then pcall(s.migrate_custom_lists_to_simple_shunt) end end" >/dev/null 2>&1 || true
+	lua -e "local ok_a, a = pcall(require, 'luci.kwall.api'); if ok_a and a then if a.migrate_legacy_configs then pcall(a.migrate_legacy_configs) end end; local ok, s = pcall(require, 'luci.kwall.util_simple_shunt'); if ok and s then if ok_a and a and a.finded_com and a.finded_com('sing-box') and s.ensure_singleton_shunt then pcall(s.ensure_singleton_shunt) end; if s.migrate_custom_lists_to_simple_shunt then pcall(s.migrate_custom_lists_to_simple_shunt) end end" >/dev/null 2>&1 || true
 fi
+rm -f /etc/kwall/rules/direct_host /etc/kwall/rules/direct_ip /etc/kwall/rules/proxy_host /etc/kwall/rules/proxy_ip /etc/kwall/rules/block_host /etc/kwall/rules/block_ip /etc/kwall/rules/.builtin_migrated 2>/dev/null || true
 if [ -f "/etc/kwall/rules/domains_excluded" ]; then
 	sed -i 's/^regexp:.*c2c\\\.wechat\\\.com\$$/c2c.wechat.com/' /etc/kwall/rules/domains_excluded 2>/dev/null || true
 fi

@@ -63,14 +63,8 @@ cleanup_netns() {
     rm -f "$NETNS_PATH" 2>/dev/null || true
 }
 
-hijack_resolv_conf() {
-    local dns_list WANS status mounted=0 next backup dns
-    if grep -q ' /tmp/resolv\.conf ' /proc/mounts; then
-        [ /tmp/resolv.conf -ef "$RESOLV_FILE" ] || return 1
-        chmod 644 "$RESOLV_FILE" || return 1
-        mounted=1
-    fi
-
+get_wan_dns() {
+    local WANS status dns_list=
     . /lib/functions/network.sh
     unset -v __NETWORK_CACHE
     __network_ifstatus WANS "" "[@.route[@.target='0.0.0.0' && !@.table]].interface" 2>/dev/null
@@ -83,18 +77,59 @@ hijack_resolv_conf() {
     if [ -z "$dns_list" ] && [ -f /tmp/resolv.conf.d/resolv.conf.auto ]; then
         dns_list=$(awk '/^nameserver[ \t]/{print $2}' /tmp/resolv.conf.d/resolv.conf.auto) || dns_list=
     fi
+    printf '%s\n' "$dns_list"
+}
+
+# A retained snapshot in /tmp must be a regular, single-link file owned by
+# root. OpenWrt does not enable the BusyBox stat applet by default.
+prepare_resolv_snapshot() {
+    [ -f "$RESOLV_FILE" ] && [ ! -L "$RESOLV_FILE" ] || return 1
+    ls -nd "$RESOLV_FILE" | awk '$2 == 1 && $3 == 0 { ok=1 } END { exit !ok }' || return 1
+    chmod 644 "$RESOLV_FILE"
+}
+
+# ujail may still bind this inode after the host undoes its own mount.
+# Never unlink it or rename over it. Verify writes and roll back on error.
+update_resolv_snapshot() {
+    local src="$1" backup
+    [ -s "$src" ] || return 1
+    cmp -s "$src" "$RESOLV_FILE" && return 0
+    backup=$(mktemp "${RESOLV_FILE}.XXXXXX") || return 1
+    if ! cp "$RESOLV_FILE" "$backup" || ! cmp -s "$RESOLV_FILE" "$backup"; then
+        rm -f "$backup"
+        return 1
+    fi
+    if ! cat "$src" > "$RESOLV_FILE" || ! cmp -s "$src" "$RESOLV_FILE"; then
+        if cat "$backup" > "$RESOLV_FILE" && cmp -s "$backup" "$RESOLV_FILE"; then
+            rm -f "$backup"
+        else
+            logger -t daeuniverse "DNS snapshot restore failed; last good copy retained at $backup"
+        fi
+        return 1
+    fi
+    rm -f "$backup"
+}
+
+hijack_resolv_conf() {
+    local dns_list mounted=0 next dns
+    if grep -q ' /tmp/resolv\.conf ' /proc/mounts; then
+        [ /tmp/resolv.conf -ef "$RESOLV_FILE" ] || return 1
+        mounted=1
+    fi
+
+    dns_list=$(get_wan_dns) || dns_list=
 
     # A failed/empty WAN read must not replace the last working snapshot.
     if [ -z "$dns_list" ]; then
         if [ "$mounted" -eq 1 ]; then
-            [ -s "$RESOLV_FILE" ] && return 0
+            prepare_resolv_snapshot && [ -s "$RESOLV_FILE" ] && return 0
             return 1
         fi
         dns_list="119.29.29.29 223.5.5.5"
     fi
 
     next=$(mktemp "${RESOLV_FILE}.XXXXXX") || return 1
-    [ -f /tmp/resolv.conf ] || touch /tmp/resolv.conf || { rm -f "$next"; return 1; }
+    [ -f /tmp/resolv.conf ] || (umask 022; touch /tmp/resolv.conf) || { rm -f "$next"; return 1; }
     # awk returns success for an empty search/domain set, but fails on read errors.
     if ! awk '/^(search|domain)[ \t]/' /tmp/resolv.conf > "$next"; then
         rm -f "$next"
@@ -104,41 +139,39 @@ hijack_resolv_conf() {
         printf 'nameserver %s\n' "$dns" >> "$next" || { rm -f "$next"; return 1; }
     done
 
-    if [ "$mounted" -eq 1 ]; then
-        # Keep the bind source inode. This avoids stacking mounts on every reload.
-        # Checked backup/restore handles I/O errors; this is not power-loss atomic.
-        backup=$(mktemp "${RESOLV_FILE}.XXXXXX") || { rm -f "$next"; return 1; }
-        if ! cp "$RESOLV_FILE" "$backup" || ! cmp -s "$RESOLV_FILE" "$backup"; then
-            rm -f "$next" "$backup"
-            return 1
-        fi
-        if ! cp "$next" "$RESOLV_FILE" || ! cmp -s "$next" "$RESOLV_FILE"; then
-            if cp "$backup" "$RESOLV_FILE" && cmp -s "$backup" "$RESOLV_FILE"; then
-                rm -f "$backup"
-            else
-                logger -t daeuniverse "DNS snapshot restore failed; last good copy retained at $backup"
-            fi
+    if [ -e "$RESOLV_FILE" ] || [ -L "$RESOLV_FILE" ]; then
+        if ! prepare_resolv_snapshot || ! update_resolv_snapshot "$next"; then
             rm -f "$next"
             return 1
         fi
-        rm -f "$next" "$backup"
+        rm -f "$next"
     else
-        chmod 644 "$next" || { rm -f "$next"; return 1; }
         mv -f "$next" "$RESOLV_FILE" || { rm -f "$next"; return 1; }
-        mount --bind "$RESOLV_FILE" /tmp/resolv.conf || return 1
-        if ! mount -o remount,ro,bind /tmp/resolv.conf; then
-            umount /tmp/resolv.conf
-            return 1
-        fi
+    fi
+    [ "$mounted" -eq 0 ] || return 0
+
+    # Set the final bind source mode explicitly, even under umask 0077.
+    chmod 644 "$RESOLV_FILE" || return 1
+    if ! mount --bind "$RESOLV_FILE" /tmp/resolv.conf; then
+        update_resolv_snapshot /tmp/resolv.conf || logger -t daeuniverse "DNS snapshot restore failed after bind failure"
+        return 1
+    fi
+    if ! mount -o remount,ro,bind /tmp/resolv.conf; then
+        restore_resolv_conf
+        return 1
     fi
 }
 
 restore_resolv_conf() {
+    local unmounted=0
     while grep -q ' /tmp/resolv\.conf ' /proc/mounts; do
         [ /tmp/resolv.conf -ef "$RESOLV_FILE" ] || return 0
         umount /tmp/resolv.conf || return 1
+        unmounted=1
     done
-    rm -f "$RESOLV_FILE"
+    [ "$unmounted" -eq 1 ] || return 0
+    # Leave the inode alive for jailed readers and give them the host DNS.
+    prepare_resolv_snapshot && update_resolv_snapshot /tmp/resolv.conf
 }
 
 get_running_bin() {
@@ -206,7 +239,7 @@ start_service() {
 }
 
 service_stopped() {
-    restore_resolv_conf
+    restore_resolv_conf || logger -p daemon.warn -t daeuniverse "system DNS restore failed"
     cleanup_netns
 }
 

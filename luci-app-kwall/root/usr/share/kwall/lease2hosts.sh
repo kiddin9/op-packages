@@ -161,9 +161,18 @@ sync_overall_dnsmasq() {
 				fi
 				continue
 			fi
-			[ -n "$pf_pid" ] && kill_verified_dnsmasq "$pf_pid" "$conf_file"
-			rm -f "$pid_file" 2>/dev/null
-			if [ ! -f "/var/run/${CONFIG}_procd/dnsmasq_default.cmd" ]; then
+			local acl_dir="${conf_file%/*}"
+			local acl_flag="${acl_dir##*/}"
+			local procd_cmd="/var/run/${CONFIG}_procd/dnsmasq_${acl_flag}.cmd"
+			if [ -f "$procd_cmd" ] && [ -x "/etc/init.d/${CONFIG}" ] && command -v ubus >/dev/null 2>&1 && ubus list service >/dev/null 2>&1; then
+				{
+					grep -v '^# overall_sig=' "$conf_file" 2>/dev/null || true
+					printf '# overall_sig=%s\n' "$cur_sig"
+				} > "${conf_file}.tmp.$$" && mv -f "${conf_file}.tmp.$$" "$conf_file"
+				"/etc/init.d/${CONFIG}" procd_hot_sync 8>&- 9>&- >/dev/null 2>&1 || true
+			else
+				[ -n "$pf_pid" ] && kill_verified_dnsmasq "$pf_pid" "$conf_file"
+				rm -f "$pid_file" 2>/dev/null
 				dnsmasq -C "$conf_file" -x "$pid_file" 8>&- 9>&- >/dev/null 2>&1
 			fi
 			sleep 0.1 2>/dev/null || true

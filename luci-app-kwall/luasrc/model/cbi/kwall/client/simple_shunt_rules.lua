@@ -14,9 +14,61 @@ else
 	m.redirect = api.url("simple_shunt") .. "?tab=rules"
 end
 
-if not arg[1] or not m:get(arg[1]) then
+if not arg[1] then
 	http.redirect(m.redirect)
 	return m
+end
+
+local is_new_shunt_draft = false
+if not m:get(arg[1]) then
+	if not api.is_ephemeral_draft_id(arg[1], "spl_new_") then
+		http.redirect(m.redirect)
+		return m
+	end
+	is_new_shunt_draft = true
+	local exist_rmks = {}
+	m:foreach("simple_shunt_rule", function(r)
+		if r.remarks and r.remarks ~= "" then exist_rmks[r.remarks] = true end
+	end)
+	local q_rmk = api.trim(http.formvalue("remarks") or "")
+	if q_rmk == "" or exist_rmks[q_rmk] then
+		local base_t = translate("Custom Rule")
+		local idx = 1
+		q_rmk = base_t .. " " .. tostring(idx)
+		while exist_rmks[q_rmk] do
+			idx = idx + 1
+			q_rmk = base_t .. " " .. tostring(idx)
+		end
+	end
+	local q_node = api.trim(http.formvalue("node") or "")
+	if q_node == "" or q_node:find("[^%w_%-]") then q_node = "_default" end
+	local q_before = api.trim(http.formvalue("before") or "")
+	api.prepare_ephemeral_cbi_draft(m, arg[1], "simple_shunt_rule", {
+		enabled = "1",
+		remarks = q_rmk,
+		node = q_node,
+	}, {
+		seed_key = "kwl_seed_" .. arg[1],
+		on_materialize = function(real_uci, sid)
+			local target_idx = nil
+			real_uci:foreach(m.config, "simple_shunt_rule", function(r)
+				local sname = r[".name"]
+				local ri = tonumber(r[".index"])
+				if q_before ~= "" and sname == q_before and sname ~= sid and ri then
+					target_idx = ri
+					return false
+				end
+				if sname ~= sid and (sname == "spl_proxy" or sname == "spl_rh_cn") then
+					if ri and (not target_idx or ri < target_idx) then
+						target_idx = ri
+					end
+				end
+			end)
+			if target_idx then
+				pcall(function() real_uci:reorder(m.config, sid, target_idx) end)
+			end
+		end,
+	})
 end
 
 m:appendTemplate("/cbi/nodes_dynamiclist_com")
@@ -101,7 +153,7 @@ local rs_opt = s:option(DynamicList, "rule_sets", translate("Built-in Rule Sets"
 rs_opt.template = m:template_path("/cbi/nodes_dynamiclist")
 rs_opt.group = {}
 for _, item in ipairs(simple_util.SIMPLE_RULE_SETS) do
-	rs_opt:value(item.key, item.label)
+	rs_opt:value(item.key, translate(item.label))
 	rs_opt.group[#rs_opt.group + 1] = translate(item.group)
 end
 
@@ -512,5 +564,38 @@ end
 
 o = s:option(Flag, "invert", translate("Invert"),
 	translate("Match traffic NOT hitting the conditions above (Sing-Box only)."))
+
+if is_new_shunt_draft then
+	local orig_rmk_validate = remarks.validate
+	remarks.validate = function(self, value, section)
+		local v, err = orig_rmk_validate(self, value, section)
+		if not v then return nil, err end
+		local function has_any_val(fv)
+			if type(fv) == "table" then
+				for _, x in ipairs(fv) do
+					if api.trim(tostring(x or "")) ~= "" then return true end
+				end
+				return false
+			end
+			for ln in tostring(fv or ""):gmatch("[^\r\n]+") do
+				local t = api.trim(ln)
+				if t ~= "" and t:sub(1, 1) ~= "#" then return true end
+			end
+			return false
+		end
+		local has_cond = has_any_val(rs_opt:formvalue(section))
+			or has_any_val(custom_rs:formvalue(section))
+			or has_any_val(dom_opt:formvalue(section))
+			or has_any_val(ip_opt:formvalue(section))
+			or has_any_val(src_opt:formvalue(section))
+			or has_any_val(inb:formvalue(section))
+			or has_any_val(proto:formvalue(section))
+			or has_any_val(s.fields.port and s.fields.port:formvalue(section))
+		if not has_cond then
+			return nil, translate("Please configure at least one matching condition (rule sets, domains, IP/CIDR, source devices, inbound, protocol, or port).")
+		end
+		return v
+	end
+end
 
 return api.return_map(m)

@@ -33,21 +33,6 @@ local port_validate = function(self, value, t)
 	return value
 end
 
-local function resolve_auto_dns_mode()
-	return has_singbox and "sing-box" or "tcp"
-end
-
-local function detect_dns_backend_override(map_obj, sec)
-	local dm = map_obj:get(sec, "dns_mode") or ""
-	if dm == "tcp" or dm == "udp" then
-		return dm
-	end
-	if map_obj:get(sec, "dns_mode_auto") == "0" and dm == "sing-box" and has_singbox then
-		return "sing-box"
-	end
-	return "auto"
-end
-
 api.ensure_singleton_sections()
 
 local m = Map()
@@ -112,7 +97,7 @@ end
 
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
-local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.simple_takeover ~= "0")
+local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt")
 if is_simple_dns_takeover then
 	local spl_params_url = api.url("simple_shunt") .. "?tab=params"
 	o = s_global:taboption("adv", DummyValue, "_simple_dns_notice", "")
@@ -120,7 +105,7 @@ if is_simple_dns_takeover then
 	o.rawhtml = true
 	o.cfgvalue = function()
 		local title_txt = translate("Simple Shunt DNS Takeover Active")
-		local body_txt = translate("Domestic/overseas DNS shunting is currently handled directly inside the Simple Shunt core (ChinaDNS-NG Default DNS below is bypassed, while DNS Redirect, IPv6 Filter, EDNS, and TTL remain effective).")
+		local body_txt = translate("Domestic and overseas DNS shunting and fallback policies are currently handled directly inside the Simple Shunt core; DNS Redirect, Filter Proxy Host IPv6, EDNS, Browser DoH Blocking, and FakeDNS below remain effective.")
 		return string.format([[
 			<div class="alert-message notice pw-inline-alert">
 				<div class="pw-alert-body"><b>%s</b>：%s
@@ -250,97 +235,36 @@ o_autotune_adv.cfgvalue = function()
 	translate("Replace your current custom DNS endpoint with the benchmarked optimal combination?"))
 end
 
-local set_title = api.i18n.translate("Clear NFTSET")
-o = s_global:taboption("adv", DummyValue, "clear_nftset", set_title, translate("Try this feature if the rule modification does not take effect."))
-o.rawhtml = true
-function o.cfgvalue(self, section)
-	return string.format([[
-		<button type="button" class="btn cbi-button cbi-button-remove" onclick="window.pwFlushRuleSet(this)">%s</button>
-		<span id="pw_flush_set_msg" class="pw-pill pw-pill-green" style="margin-left:8px;display:none;">✓ %s</span>
-		<script type="text/javascript">
-			window.pwFlushRuleSet = function(btn) {
-				btn.disabled = true;
-				XHR.get('%s', { reload: '1', ajax: '1' }, function(x, data) {
-					btn.disabled = false;
-					var tip = document.getElementById('pw_flush_set_msg');
-					if (tip && x && x.status === 200) {
-						tip.textContent = "✓ " + ((data && data.mode === "hot") ? %q : %q);
-						tip.style.display = 'inline-flex';
-						setTimeout(function() { tip.style.display = 'none'; }, 3800);
-					}
-				});
-			};
-		</script>
-	]], set_title,
-	translate("Rule cache cleared and service reloading in background."),
-	api.url("flush_set"),
-	translate("DNS, FakeIP, and dynamic NFTSet caches flushed live without interrupting connections."),
-	translate("Rule cache cleared and service reloading in background."))
-end
-
-o = s_global:taboption("adv", ListValue, "_dns_backend", translate("Filter Mode"),
-	translate("Uses Sing-Box encrypted DNS engine by default. Override only if you need legacy TCP/UDP port-53 forwarding."))
-o.default = "auto"
-o:value("auto", translate("Auto Follow Core (Recommended)"))
-if has_singbox then
-	o:value("sing-box", "Sing-Box")
-end
-o:value("tcp", translatef("Requery DNS By %s", "TCP"))
-o:value("udp", translatef("Requery DNS By %s", "UDP"))
-o.cfgvalue = function(self, section)
-	return detect_dns_backend_override(m, section)
-end
-o.write = function(self, section, value)
-	if value ~= self:cfgvalue(section) then
-		self.map.changed = true
-	end
-	if value == "auto" then
-		m:del(section, "dns_mode_auto")
-		local auto_dm = resolve_auto_dns_mode()
-		m:set(section, "dns_mode", auto_dm)
-		if auto_dm == "sing-box" and (m:get(section, "v2ray_dns_mode") or "") == "" then
-			m:set(section, "v2ray_dns_mode", "doh")
-		end
-	else
-		m:set(section, "dns_mode_auto", "0")
-		m:set(section, "dns_mode", value)
-		if value == "tcp" or value == "udp" then
-			m:del(section, "v2ray_dns_mode")
-		elseif value == "sing-box" and (m:get(section, "v2ray_dns_mode") or "") == "" then
-			m:set(section, "v2ray_dns_mode", "doh")
-		end
-	end
-end
-o.remove = function() end
-
 o = s_global:taboption("adv", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"),
 	translate("Filter AAAA (IPv6) records for proxied domains. Keep enabled when your proxy node has no IPv6 outbound (especially when IPv6 TProxy is on) to prevent connection blackholes."))
 o.default = "1"
 o.rmempty = false
 
-o = s_global:taboption("adv", ListValue, "chinadns_ng_default_tag", translate("Default DNS"))
-o.default = "none"
-o.rmempty = false
-o:value("none", translate("Smart, Do not accept no-ip reply from Direct DNS"))
-o:value("none_noip", translate("Smart, Accept no-ip reply from Direct DNS"))
-o:value("gfw", translate("Remote DNS"))
-o:value("chn", translate("Direct DNS"))
-o.cfgvalue = function(self, section)
-	local val = ListValue.cfgvalue(self, section)
-	if not val or val == "" or val == "smart" then
-		return "none"
+if not is_simple_dns_takeover then
+	o = s_global:taboption("adv", ListValue, "chinadns_ng_default_tag", translate("Default DNS"))
+	o.default = "none"
+	o.rmempty = false
+	o:value("none", translate("Smart, Do not accept no-ip reply from Direct DNS"))
+	o:value("none_noip", translate("Smart, Accept no-ip reply from Direct DNS"))
+	o:value("gfw", translate("Remote DNS"))
+	o:value("chn", translate("Direct DNS"))
+	o.cfgvalue = function(self, section)
+		local val = ListValue.cfgvalue(self, section)
+		if not val or val == "" or val == "smart" then
+			return "none"
+		end
+		return val
 	end
-	return val
+	o.description = "<ul>"
+		.. "<li>" .. translate("When not matching any domain name list:") .. "</li>"
+		.. "<li>" .. translate("Remote DNS: Can avoid more DNS leaks, but some domestic domain names maybe to proxy!") .. "</li>"
+		.. "<li>" .. translate("Direct DNS: Internet experience may be better, but DNS will be leaked!") .. "</li>"
+		.. "<li>" .. translate("Smart: Forward to both direct and remote DNS, if the direct DNS resolution result is a mainland China IP, then use the direct result, otherwise use the remote result.") .. "</li>"
+		.. "<li>" .. translate("In smart mode, no-ip reply from Direct DNS:") .. "</li>"
+		.. "<li>" .. translate("Do not accept: Wait and use Remote DNS Reply.") .. "</li>"
+		.. "<li>" .. translate("Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites.") .. "</li>"
+		.. "</ul>"
 end
-o.description = "<ul>"
-	.. "<li>" .. translate("When not matching any domain name list:") .. "</li>"
-	.. "<li>" .. translate("Remote DNS: Can avoid more DNS leaks, but some domestic domain names maybe to proxy!") .. "</li>"
-	.. "<li>" .. translate("Direct DNS: Internet experience may be better, but DNS will be leaked!") .. "</li>"
-	.. "<li>" .. translate("Smart: Forward to both direct and remote DNS, if the direct DNS resolution result is a mainland China IP, then use the direct result, otherwise use the remote result.") .. "</li>"
-	.. "<li>" .. translate("In smart mode, no-ip reply from Direct DNS:") .. "</li>"
-	.. "<li>" .. translate("Do not accept: Wait and use Remote DNS Reply.") .. "</li>"
-	.. "<li>" .. translate("Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites.") .. "</li>"
-	.. "</ul>"
 
 o = s_global:taboption("adv", Flag, "dns_redirect", translate("DNS Redirect"), translate("Force special DNS server to need proxy devices."))
 o.default = "1"
@@ -410,16 +334,7 @@ if has_singbox then
 		return nil, translate("Not valid IP format, please re-enter!")
 	end
 
-	o = s_global:taboption("adv", Value, "remote_rewrite_ttl", translate("Remote DNS") .. " TTL")
-	o.datatype = "min(1)"
-	o.default = "30"
 end
-
-o = s_global:taboption("adv", Flag, "force_https_soa", translate("Force HTTPS SOA"), translate("Force queries with qtype 65 to respond with an SOA record."))
-o.default = "0"
-
-o = s_global:taboption("adv", Flag, "flush_set_on_reboot", translate("Clear NFTSET on Reboot"), translate("Clear NFTSET on service reboot. This may increase reboot time."))
-o.default = "0"
 
 if has_singbox then
 	o = s_global:taboption("adv", Flag, "remote_fakedns", '<span style="color:#FF8C00;font-weight:600;">FakeDNS</span> ' .. translate("Main switch"),
@@ -528,16 +443,16 @@ o_dnspath.cfgvalue = function()
 	}
 	for idx, st in ipairs(steps) do
 		local pcls = pill_map[st.kind] or "pw-pill-slate"
-		local step_target = "_dns_backend"
+		local step_target = "@basic_dns"
 		local b_raw = tostring(st.badge or "")
 		if st.kind == "coop" then
 			step_target = "dns_coop_enable"
 		elseif b_raw == translate("DNS Override") or b_raw == "DNS Override" then
 			step_target = "dns_overrides"
 		elseif b_raw:find("Fake") or st.kind == "fakeip" then
-			step_target = "@shunt"
+			step_target = is_simple_dns_takeover and "@shunt" or "remote_fakedns"
 		elseif b_raw == "Final" then
-			step_target = "chinadns_ng_default_tag"
+			step_target = is_simple_dns_takeover and "@shunt" or "chinadns_ng_default_tag"
 		end
 		rows_html[#rows_html + 1] = string.format([[
 			<div onclick="window.pwJumpDnsPathStep && window.pwJumpDnsPathStep('%s')" title="%s" style="cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.2);background:rgba(127,127,127,0.04);font-size:12.5px;transition:background 0.15s;">
@@ -567,6 +482,10 @@ o_dnspath.cfgvalue = function()
 		</div>
 		<script type="text/javascript">
 			window.pwJumpDnsPathStep = function(target) {
+				if (target === "@basic_dns") {
+					window.location.href = "%s";
+					return;
+				}
 				if (target === "@shunt") {
 					window.location.href = "%s";
 					return;
@@ -590,6 +509,7 @@ o_dnspath.cfgvalue = function()
 	api.pcdata(translate("Live DNS Query Path")),
 	api.pcdata(translate("Derived automatically in actual matching order from your active configuration (click any step to locate setting)")),
 	table.concat(rows_html, ""),
+	api.url("settings") .. "?expand=dns#dns",
 	api.url("simple_shunt") .. "?tab=params")
 end
 
@@ -706,7 +626,16 @@ if has_tproxy_glob then
 		local raw = api.trim(tostring(value or ""))
 		if raw == "" then raw = "none" end
 		local clean = api.get_effective_local_bypass_svcs(raw)
-		self.map:set(section, "local_bypass_svcs", (#clean == 0) and "none" or table.concat(clean, " "))
+		local next_val = (#clean == 0) and "none" or table.concat(clean, " ")
+		local cur_stored = self.map:get(section, "local_bypass_svcs")
+		if cur_stored == nil then
+			local _, def_list = api.get_local_service_candidates()
+			local def_str = (#def_list == 0) and "none" or table.concat(def_list, " ")
+			if next_val == def_str then return end
+		elseif api.trim(tostring(cur_stored)) == next_val then
+			return
+		end
+		self.map:set(section, "local_bypass_svcs", next_val)
 	end
 	o_lbs_val.remove = function() end
 
@@ -794,6 +723,45 @@ o:value("1:65535", translate("All"))
 o:value("disable", translate("Do Not Forward (Disable)"))
 o:value("53", "DNS (53)")
 o.validate = port_validate
+
+local fwd_noredir_fields_js = '["tcp_no_redir_ports","udp_no_redir_ports"]'
+local cur_tcp_nr = api.trim(tostring(m:get("@global_forwarding[0]", "tcp_no_redir_ports") or ""))
+local cur_udp_nr = api.trim(tostring(m:get("@global_forwarding[0]", "udp_no_redir_ports") or ""))
+local has_custom_noredir = (cur_tcp_nr ~= "" and cur_tcp_nr ~= "disable")
+	or (cur_udp_nr ~= "" and cur_udp_nr ~= "disable")
+
+o = s:option(DummyValue, "_fwd_no_redir_collapse", translate("Excluded No-Redir Ports"))
+o.rawhtml = true
+o.cfgvalue = function()
+	local summary_pill = ""
+	if has_custom_noredir then
+		local parts = {}
+		if cur_tcp_nr ~= "" and cur_tcp_nr ~= "disable" then parts[#parts + 1] = "TCP " .. api.pcdata(cur_tcp_nr) end
+		if cur_udp_nr ~= "" and cur_udp_nr ~= "disable" then parts[#parts + 1] = "UDP " .. api.pcdata(cur_udp_nr) end
+		summary_pill = string.format(' <span class="pw-pill pw-pill-amber" style="margin-left:6px;font-size:11.5px;">%s</span>', table.concat(parts, " · "))
+	end
+	return string.format([[
+		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_fwd_noredir"
+			onclick='window.pwToggleCollapsible("pw_btn_fwd_noredir", %s)'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>%s
+		<div class="cbi-value-description">%s</div>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_fwd_noredir", %s, %s);
+				}
+			});
+		</script>
+	]],
+	fwd_noredir_fields_js,
+	api.pcdata(translate("Configure Excluded TCP / UDP No-Redir Ports")),
+	api.pcdata(translate("Hide Excluded TCP / UDP No-Redir Ports")),
+	api.pcdata(has_custom_noredir and translate("Hide Excluded TCP / UDP No-Redir Ports") or translate("Configure Excluded TCP / UDP No-Redir Ports")),
+	summary_pill,
+	api.pcdata(translate("Global destination port exemptions bypassed directly in kernel before transparent proxy (prefer Per-Device Fine-Tuning or Local Service Direct Bypass for device/daemon rules).")),
+	fwd_noredir_fields_js,
+	has_custom_noredir and "false" or "true")
+end
 
 o = s:option(Value, "tcp_no_redir_ports", translate("TCP No Redir Ports"))
 o.default = "disable"
@@ -1057,16 +1025,14 @@ if has_singbox then
 			translate("Wrap outbound proxy traffic with a zero-config Cloudflare WARP clean exit to cure Google region redirects & IP captchas"))
 		o.default = "0"
 		o.rmempty = false
-		o.forcewrite = true
 		o.cfgvalue = function()
 			return (m:get("@global[0]", "warp_clean_exit") == "1") and "1" or "0"
 		end
 		o.write = function(self, section, value)
 			local on = (tostring(value or "0") == "1")
 			local prev = (m:get("@global[0]", "warp_clean_exit") == "1")
-			if on ~= prev then
-				self.map.changed = true
-			end
+			if on == prev then return end
+			self.map.changed = true
 			if on then
 				m:set("@global[0]", "warp_clean_exit", "1")
 			else
@@ -1162,19 +1128,7 @@ if has_singbox then
 end
 
 
--- C. Mounted into Top of `maintain` Tab: Startup/Timer & Server-Side Entry
-s = m:section(NamedSection, "@global_delay[0]", "global_delay", translate("Delay Settings"))
-
-o = s:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
-o:value("0", "0 (" .. translate("Immediate") .. ")")
-o:value("1", "1 (" .. translate("Recommended") .. ")")
-o:value("5", "5")
-o:value("15", "15")
-o:value("30", "30")
-o.datatype = "uinteger"
-o.default = "1"
-o.rmempty = true
-
+-- C. Mounted into Top of `maintain` Tab: Server-Side Entry
 s_srv = m:section(NamedSection, "@global_other[0]", "global_other", translate("Server-Side"))
 
 o = s_srv:option(DummyValue, "_server_panel_entry", translate("Servers Manager"))
@@ -1219,25 +1173,7 @@ s2.anonymous = true
 s2.addremove = true
 s2.extedit = api.url("socks_config", "%s")
 function s2.create(e, t)
-	local uid = "socks_" .. api.gen_random_char(5)
-	local used_ports = {}
-	m:foreach("socks", function(sk)
-		local p = tonumber(sk.port)
-		if p then used_ports[p] = true end
-	end)
-	local next_port = 1081
-	while used_ports[next_port] do
-		next_port = next_port + 1
-	end
-	TypedSection.create(e, uid)
-	m:set(uid, "enabled", "1")
-	m:set(uid, "port", tostring(next_port))
-	m:set(uid, "mixed", "1")
-	m:set(uid, "enable_auth", "0")
-	m:set(uid, "http_port", "0")
-	m:set(uid, "log", "0")
-	m:set(uid, "node", "default")
-	m.uci:save(m.config)
+	local uid = "socks_new_" .. api.gen_random_char(5)
 	luci.http.redirect(e.extedit:format(uid))
 end
 function s2.remove(e, t)
@@ -1498,6 +1434,42 @@ do
 	sh_dv.template = m:template_path("/cbi/fullwidth_html")
 	sh_dv.rawhtml = true
 	sh_dv.cfgvalue = function()
+		local sk_instances = {}
+		m:foreach("socks", function(sk)
+			local sid = sk[".name"]
+			if sid and sid ~= "" then
+				local hp = tonumber(sk.http_port or 0) or 0
+				sk_instances[#sk_instances + 1] = {
+					id = sid,
+					enabled = (sk.enabled ~= "0") and "1" or "0",
+					node = (sk.node and sk.node ~= "") and sk.node or "default",
+					port = tonumber(sk.port) or 1081,
+					mixed = (sk.mixed == "0") and "0" or "1",
+					http_port = (hp > 0) and hp or 0,
+					bind_local = (sk.bind_local == "1") and "1" or "0",
+					enable_auth = (sk.enable_auth == "1") and "1" or "0",
+					username = api.trim(tostring(sk.username or "")),
+					password = tostring(sk.password or ""),
+					log = (sk.log == "1") and "1" or "0",
+					has_log_file = fs.access(api.TMP_PATH .. "/" .. sid .. ".log") and true or false,
+				}
+			end
+		end)
+
+		local drawer_nodes = {}
+		for _, v in ipairs(nodes_table) do
+			local allow_when_empty = (v.protocol == "_shunt")
+			if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
+				if v.type ~= "Socks" or has_singbox then
+					drawer_nodes[#drawer_nodes + 1] = {
+						id = v.id,
+						label = v["remark"] or v.id,
+						group = (v.group and v.group ~= "") and v.group or translate("default"),
+					}
+				end
+			end
+		end
+
 		local cfg_j = (api.jsonc.stringify({
 			api_url = api.url("lan_socks_share_info"),
 			qr_js = "/luci-static/resources/view/" .. api.appname .. "/qrcode.min.js",
@@ -1514,17 +1486,216 @@ do
 			copied = translate("Copied to clipboard"),
 			close_btn = translate("Close"),
 		}) or "{}"):gsub("</", "<\\/")
-		return [===[
+
+		local sd_j = (api.jsonc.stringify({
+			save_url = api.url("save_socks_quick"),
+			log_url = api.url("get_socks_log"),
+			has_singbox = has_singbox and true or false,
+			socks_enabled = (m:get("@global[0]", "socks_enabled") == "1"),
+			global_node = tostring(m:get("@global[0]", "node") or ""),
+			instances = sk_instances,
+			nodes = drawer_nodes,
+			i18n = {
+				new_title = translate("New Local Socks Instance"),
+				edit_title = translate("Edit Local Socks Instance"),
+				follow_main = translate("Follow Current Main Node"),
+				lan_access = translate("LAN Accessible"),
+				local_only = translate("Localhost Only"),
+				auth_tag = translate("Auth"),
+				lan_share = translate("LAN Share"),
+				view_log = translate("View Log"),
+				port_range_err = translate("Port must be between 1 and 65535."),
+				port_dup_tpl = translate("Listen Port %d is already occupied by another Local Socks instance."),
+				http_dup_tpl = translate("HTTP Listen Port %d is already occupied by another Local Socks instance."),
+				http_same_err = translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port."),
+				cycle_err = translate("This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node."),
+				user_empty_err = translate("Username cannot be empty when authentication is enabled."),
+				user_char_err = translate("Username cannot contain spaces, colons (:), or control characters."),
+				pass_empty_err = translate("Password cannot be empty when authentication is enabled."),
+				pass_char_err = translate("Password cannot contain control characters."),
+				saving = translate("Saving..."),
+				created_ok = translate("Local Socks instance created."),
+				saved_ok = translate("Local Socks instance saved."),
+				applied_ok = translate("Local Socks instance saved and applied."),
+				net_err = translate("Network Error"),
+			},
+		}) or "{}"):gsub("</", "<\\/")
+
+		local html_markup = string.format([===[
 		<div id="pw_lan_share_modal" class="pw-modal-mask" onclick="if(event.target===this)this.classList.remove('is-open');">
 			<div class="cbi-section pw-modal-card" role="dialog" aria-modal="true" style="width:min(520px,95vw);">
 				<h3 id="pw_lan_share_title">📡 LAN Share</h3>
 				<div class="cbi-section-node pw-pad-node" id="pw_lan_share_body" style="display:flex;flex-direction:column;gap:9px;font-size:12.5px;"></div>
 			</div>
 		</div>
+		<div id="pw_socks_drawer_mask" class="pw-side-drawer-mask" onclick="if(event.target===this)window.pwCloseSocksDrawer()">
+			<div class="pw-side-drawer" role="dialog" aria-modal="true" aria-labelledby="pw_skd_title">
+				<div class="pw-sd-head">
+					<h4 class="pw-sd-title" id="pw_skd_title">%s</h4>
+					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;" onclick="window.pwCloseSocksDrawer()">✕</button>
+				</div>
+				<div class="pw-sd-body">
+					<input type="hidden" id="pw_skd_id" value="" />
+					<div id="pw_skd_pill_bar" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;"></div>
+
+					<div style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+						<div style="display:flex;align-items:center;gap:7px;">
+							<span class="cbi-checkbox">
+								<input id="pw_skd_enabled" type="checkbox" class="cbi-input-checkbox" checked="checked" onchange="window.pwSyncSocksDrawerUi()" />
+								<label for="pw_skd_enabled"></label>
+							</span>
+							<label for="pw_skd_enabled" style="font-size:13px;font-weight:600;cursor:pointer;user-select:none;">%s</label>
+						</div>
+						<div id="pw_skd_auto_main_wrap" style="display:none;flex-direction:column;gap:4px;padding:8px 10px;border-radius:7px;border:1px solid rgba(245,158,11,0.38);background:rgba(245,158,11,0.09);">
+							<div style="display:flex;align-items:center;gap:7px;">
+								<span class="cbi-checkbox">
+									<input id="pw_skd_auto_main" type="checkbox" class="cbi-input-checkbox" checked="checked" />
+									<label for="pw_skd_auto_main"></label>
+								</span>
+								<label for="pw_skd_auto_main" style="font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;">%s</label>
+							</div>
+							<div style="font-size:11.5px;line-height:1.45;opacity:0.84;padding-left:22px;">%s</div>
+						</div>
+					</div>
+
+					<div class="pw-sd-field">
+						<label for="pw_skd_node">%s</label>
+						<select id="pw_skd_node" class="cbi-input-select" onchange="window.pwSyncSocksDrawerUi()"></select>
+						<div style="font-size:11.5px;line-height:1.42;opacity:0.74;">%s</div>
+					</div>
+
+					<div class="pw-sd-grid2" style="align-items:start;">
+						<div class="pw-sd-field">
+							<label for="pw_skd_port">%s</label>
+							<input id="pw_skd_port" type="number" min="1" max="65535" class="cbi-input-text" oninput="window.pwOnSocksPortInput()" />
+						</div>
+						<div class="pw-sd-field" id="pw_skd_http_port_wrap" style="display:none;">
+							<label for="pw_skd_http_port">%s</label>
+							<input id="pw_skd_http_port" type="number" min="1" max="65535" class="cbi-input-text" oninput="window._pwSkdHttpTouched=true;window.pwSyncSocksDrawerUi()" />
+						</div>
+					</div>
+
+					<div style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+						<div id="pw_skd_mixed_row" style="display:flex;flex-direction:column;gap:2px;">
+							<div style="display:flex;align-items:center;gap:7px;">
+								<span class="cbi-checkbox">
+									<input id="pw_skd_mixed" type="checkbox" class="cbi-input-checkbox" checked="checked" onchange="window.pwSyncSocksDrawerUi()" />
+									<label for="pw_skd_mixed"></label>
+								</span>
+								<label for="pw_skd_mixed" style="font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;">%s</label>
+							</div>
+							<div style="font-size:11.5px;line-height:1.4;opacity:0.75;padding-left:22px;">%s</div>
+						</div>
+
+						<div id="pw_skd_sep_http_row" style="display:flex;flex-direction:column;gap:2px;">
+							<div style="display:flex;align-items:center;gap:7px;">
+								<span class="cbi-checkbox">
+									<input id="pw_skd_enable_http" type="checkbox" class="cbi-input-checkbox" onchange="window.pwOnSocksSepHttpToggle()" />
+									<label for="pw_skd_enable_http"></label>
+								</span>
+								<label for="pw_skd_enable_http" style="font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;">%s</label>
+							</div>
+							<div style="font-size:11.5px;line-height:1.4;opacity:0.75;padding-left:22px;">%s</div>
+						</div>
+
+						<div style="display:flex;flex-direction:column;gap:2px;">
+							<div style="display:flex;align-items:center;gap:7px;">
+								<span class="cbi-checkbox">
+									<input id="pw_skd_bind_local" type="checkbox" class="cbi-input-checkbox" onchange="window.pwSyncSocksDrawerUi()" />
+									<label for="pw_skd_bind_local"></label>
+								</span>
+								<label for="pw_skd_bind_local" style="font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;">%s</label>
+							</div>
+							<div style="font-size:11.5px;line-height:1.4;opacity:0.75;padding-left:22px;">%s</div>
+						</div>
+					</div>
+
+					<div style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+						<div style="display:flex;flex-direction:column;gap:2px;">
+							<div style="display:flex;align-items:center;gap:7px;">
+								<span class="cbi-checkbox">
+									<input id="pw_skd_enable_auth" type="checkbox" class="cbi-input-checkbox" onchange="window.pwSyncSocksDrawerUi()" />
+									<label for="pw_skd_enable_auth"></label>
+								</span>
+								<label for="pw_skd_enable_auth" style="font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;">%s</label>
+							</div>
+							<div style="font-size:11.5px;line-height:1.4;opacity:0.75;padding-left:22px;">%s</div>
+						</div>
+						<div class="pw-sd-grid2" id="pw_skd_auth_wrap" style="display:none;padding-top:2px;">
+							<div class="pw-sd-field">
+								<label for="pw_skd_user">%s</label>
+								<input id="pw_skd_user" type="text" class="cbi-input-text" autocomplete="off" spellcheck="false" oninput="window.pwSyncSocksDrawerUi()" />
+							</div>
+							<div class="pw-sd-field">
+								<label for="pw_skd_pass">%s</label>
+								<div style="display:flex;align-items:center;gap:6px;">
+									<input id="pw_skd_pass" type="password" class="cbi-input-text" style="flex:1 1 auto;min-width:0;" autocomplete="new-password" spellcheck="false" />
+									<button type="button" id="pw_skd_pass_eye" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:0 9px;flex-shrink:0;" onclick="window.pwToggleSocksPassEye()" title="%s">👁</button>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+						<div style="display:flex;align-items:center;gap:7px;">
+							<span class="cbi-checkbox">
+								<input id="pw_skd_log" type="checkbox" class="cbi-input-checkbox" onchange="window.pwSyncSocksDrawerUi()" />
+								<label for="pw_skd_log"></label>
+							</span>
+							<label for="pw_skd_log" style="font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;">%s</label>
+						</div>
+						<button type="button" id="pw_skd_view_log_btn" class="btn cbi-button cbi-button-neutral" style="display:none;margin:0 !important;padding:1px 9px;font-size:11.5px;" onclick="window.pwOpenSocksDrawerLog()">📄 %s</button>
+					</div>
+
+					<div id="pw_skd_err" style="display:none;padding:8px 10px;border-radius:7px;border:1px solid rgba(220,38,38,0.38);background:rgba(220,38,38,0.09);color:#dc2626;font-size:12px;font-weight:600;line-height:1.45;"></div>
+				</div>
+				<div class="pw-sd-foot">
+					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="window.pwCloseSocksDrawer()">%s</button>
+					<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+						<button type="button" id="pw_skd_btn_save" class="btn cbi-button cbi-button-save" style="margin:0 !important;" onclick="window.pwSaveSocksDrawer(false)">%s</button>
+						<button type="button" id="pw_skd_btn_apply" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="window.pwSaveSocksDrawer(true)">%s</button>
+					</div>
+				</div>
+			</div>
+		</div>]===],
+		api.pcdata(translate("New Local Socks Instance")),
+		api.pcdata(translate("Enable")),
+		api.pcdata(translate("Also Enable Socks Main Switch")),
+		api.pcdata(translate("Socks main switch is currently off. Keep checked so this local proxy port starts immediately upon Save & Apply.")),
+		api.pcdata(translate("Node")),
+		api.pcdata(translate("Tip: Select any Sing-Box URLTest / Fallback virtual node group for zero-overhead native multi-node failover.")),
+		api.pcdata(translate("Listen Port")),
+		api.pcdata("HTTP " .. translate("Listen Port")),
+		api.pcdata(translate("Mixed Port (SOCKS5 + HTTP)")),
+		api.pcdata(translate("Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box nodes).")),
+		api.pcdata(translate("Separate HTTP Port")),
+		api.pcdata(translate("Optional. Expose an additional standalone HTTP port when Mixed Port is disabled.")),
+		api.pcdata(translate("Bind Local")),
+		api.pcdata(translate("Listen on 0.0.0.0 by default so LAN devices can connect; enable to restrict to 127.0.0.1 (router localhost only).")),
+		api.pcdata(translate("Enable Authentication")),
+		api.pcdata(translate("Require username and password on this instance (shared across Mixed, SOCKS5, and HTTP ports; recommended on shared LANs or remote access).")),
+		api.pcdata(translate("Username")),
+		api.pcdata(translate("Password")),
+		api.pcdata(translate("Show / Hide")),
+		api.pcdata(translate("Enable") .. " " .. translate("Log")),
+		api.pcdata(translate("View Log")),
+		api.pcdata(translate("Cancel")),
+		api.pcdata(translate("Save")),
+		api.pcdata(translate("Save & Apply")))
+
+		return html_markup .. [===[
 		<script type="text/javascript">
 		(function() {
 			var LC = ]===] .. cfg_j .. [===[;
-			var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
+			var SD = ]===] .. sd_j .. [===[;
+			var esc = function(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">": "&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
+			var instMap = Object.create(null);
+			if (Array.isArray(SD.instances)) {
+				for (var ii = 0; ii < SD.instances.length; ii++) {
+					var it = SD.instances[ii];
+					if (it && it.id) instMap[it.id] = it;
+				}
+			}
 
 			function ensureQrLib(cb) {
 				if (typeof window.QRCode === "function") { cb(); return; }
@@ -1619,6 +1790,424 @@ do
 								}
 							});
 						}
+					});
+			};
+
+			/* ================================================================
+			 * Zero-Residue Unified Local Socks Create & Edit Side Drawer
+			 * ================================================================ */
+			var nodeSelectBuilt = false;
+			function ensureNodeSelectPopulated() {
+				var sel = document.getElementById("pw_skd_node");
+				if (!sel || nodeSelectBuilt) return;
+				nodeSelectBuilt = true;
+				var html = '<option value="default">' + esc(SD.i18n.follow_main) + '</option>';
+				var groups = [];
+				var byGrp = Object.create(null);
+				var list = Array.isArray(SD.nodes) ? SD.nodes : [];
+				for (var i = 0; i < list.length; i++) {
+					var nd = list[i];
+					if (!nd || !nd.id) continue;
+					var g = nd.group || "default";
+					if (!byGrp[g]) {
+						byGrp[g] = [];
+						groups.push(g);
+					}
+					byGrp[g].push(nd);
+				}
+				for (var gi = 0; gi < groups.length; gi++) {
+					var gn = groups[gi];
+					html += '<optgroup label="' + esc(gn) + '">';
+					var arr = byGrp[gn];
+					for (var ni = 0; ni < arr.length; ni++) {
+						html += '<option value="' + esc(arr[ni].id) + '">' + esc(arr[ni].label) + '</option>';
+					}
+					html += '</optgroup>';
+				}
+				sel.innerHTML = html;
+			}
+
+			function collectOccupiedPorts(excludeSid) {
+				var used = Object.create(null);
+				Object.keys(instMap).forEach(function(k) {
+					if (k === excludeSid) return;
+					var it = instMap[k];
+					if (!it) return;
+					var p = parseInt(it.port, 10);
+					var rowPortInp = document.getElementById("cbid.kwall." + k + ".port");
+					if (rowPortInp && rowPortInp.value) {
+						var rp = parseInt(rowPortInp.value, 10);
+						if (rp >= 1 && rp <= 65535) p = rp;
+					}
+					if (p >= 1 && p <= 65535) used[p] = true;
+					var hp = parseInt(it.http_port, 10) || 0;
+					if (hp >= 1 && hp <= 65535) used[hp] = true;
+				});
+				return used;
+			}
+
+			function nextFreeSocksPort(excludeSid) {
+				var used = collectOccupiedPorts(excludeSid);
+				var cand = 1081;
+				while (used[cand] && cand < 65535) cand++;
+				return cand;
+			}
+
+			function suggestHttpPort(sp, excludeSid) {
+				var used = collectOccupiedPorts(excludeSid);
+				var base = (sp + 1000 <= 65535) ? (sp + 1000) : 8080;
+				while ((used[base] || base === sp) && base < 65535) base++;
+				return base;
+			}
+
+			function isMainSocksSwitchOn() {
+				var chk = document.querySelector('input[type="checkbox"][name$=".socks_enabled"]');
+				if (chk) return !!chk.checked;
+				return !!SD.socks_enabled;
+			}
+
+			function showDrawerError(msg) {
+				var el = document.getElementById("pw_skd_err");
+				if (!el) return;
+				if (!msg) {
+					el.style.display = "none";
+					el.textContent = "";
+					return;
+				}
+				el.textContent = "⚠ " + msg;
+				el.style.display = "block";
+			}
+
+			window.pwToggleSocksPassEye = function(forceMask) {
+				var inp = document.getElementById("pw_skd_pass");
+				var btn = document.getElementById("pw_skd_pass_eye");
+				if (!inp) return;
+				if (forceMask === true) {
+					inp.type = "password";
+					if (btn) btn.textContent = "👁";
+					return;
+				}
+				var show = (inp.type === "password");
+				inp.type = show ? "text" : "password";
+				if (btn) btn.textContent = show ? "🙈" : "👁";
+			};
+
+			window.pwOnSocksPortInput = function() {
+				var sp = parseInt((document.getElementById("pw_skd_port") || {}).value, 10);
+				var sepChk = document.getElementById("pw_skd_enable_http");
+				var hpInp = document.getElementById("pw_skd_http_port");
+				var sid = (document.getElementById("pw_skd_id") || {}).value || "";
+				if (sepChk && sepChk.checked && hpInp && !window._pwSkdHttpTouched && sp >= 1 && sp <= 65535) {
+					hpInp.value = String(suggestHttpPort(sp, sid));
+				}
+				window.pwSyncSocksDrawerUi();
+			};
+
+			window.pwOnSocksSepHttpToggle = function() {
+				var sepChk = document.getElementById("pw_skd_enable_http");
+				var hpInp = document.getElementById("pw_skd_http_port");
+				var sp = parseInt((document.getElementById("pw_skd_port") || {}).value, 10) || 1081;
+				var sid = (document.getElementById("pw_skd_id") || {}).value || "";
+				if (sepChk && sepChk.checked && hpInp && (!hpInp.value || parseInt(hpInp.value, 10) <= 0)) {
+					hpInp.value = String(suggestHttpPort(sp, sid));
+					window._pwSkdHttpTouched = false;
+				}
+				window.pwSyncSocksDrawerUi();
+			};
+
+			window.pwOpenSocksDrawerLog = function() {
+				var sid = (document.getElementById("pw_skd_id") || {}).value || "";
+				if (!sid) return;
+				window.open(SD.log_url + "?name=" + encodeURIComponent(sid), "_blank");
+			};
+
+			window.pwSyncSocksDrawerUi = function() {
+				showDrawerError("");
+				var sid = (document.getElementById("pw_skd_id") || {}).value || "";
+				var enChk = document.getElementById("pw_skd_enabled");
+				var autoWrap = document.getElementById("pw_skd_auto_main_wrap");
+				var mixedRow = document.getElementById("pw_skd_mixed_row");
+				var sepRow = document.getElementById("pw_skd_sep_http_row");
+				var mixedChk = document.getElementById("pw_skd_mixed");
+				var sepChk = document.getElementById("pw_skd_enable_http");
+				var hpWrap = document.getElementById("pw_skd_http_port_wrap");
+				var bindChk = document.getElementById("pw_skd_bind_local");
+				var authChk = document.getElementById("pw_skd_enable_auth");
+				var authWrap = document.getElementById("pw_skd_auth_wrap");
+				var logChk = document.getElementById("pw_skd_log");
+				var logBtn = document.getElementById("pw_skd_view_log_btn");
+				var pillBar = document.getElementById("pw_skd_pill_bar");
+
+				var isEn = !!(enChk && enChk.checked);
+				if (autoWrap) {
+					autoWrap.style.display = (isEn && !isMainSocksSwitchOn()) ? "flex" : "none";
+				}
+				if (mixedRow) mixedRow.style.display = SD.has_singbox ? "flex" : "none";
+				if (sepRow) sepRow.style.display = SD.has_singbox ? "flex" : "none";
+				var sepOn = !!(SD.has_singbox && sepChk && sepChk.checked);
+				if (hpWrap) hpWrap.style.display = sepOn ? "" : "none";
+				var authOn = !!(authChk && authChk.checked);
+				if (authWrap) authWrap.style.display = authOn ? "" : "none";
+
+				var inst = sid ? instMap[sid] : null;
+				if (logBtn) {
+					logBtn.style.display = (sid && ((inst && inst.has_log_file) || (logChk && logChk.checked && inst && inst.log === "1"))) ? "" : "none";
+				}
+
+				if (pillBar) {
+					var pVal = (document.getElementById("pw_skd_port") || {}).value || "1081";
+					var hpVal = (document.getElementById("pw_skd_http_port") || {}).value || "";
+					var isMix = !!(SD.has_singbox && mixedChk && mixedChk.checked);
+					var isLoc = !!(bindChk && bindChk.checked);
+					var bindHost = isLoc ? "127.0.0.1" : "0.0.0.0";
+					var protoTxt = isMix ? "Mixed (SOCKS5 + HTTP)" : "SOCKS5";
+					var leftPills = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+						+ '<span class="pw-pill pw-pill-blue">' + esc(protoTxt + " · " + bindHost + ":" + pVal) + '</span>'
+						+ '<span class="pw-pill ' + (isLoc ? 'pw-pill-slate' : 'pw-pill-green') + '">' + esc(isLoc ? SD.i18n.local_only : SD.i18n.lan_access) + '</span>';
+					if (sepOn && hpVal) {
+						leftPills += '<span class="pw-pill pw-pill-blue">' + esc("HTTP :" + hpVal) + '</span>';
+					}
+					if (authOn) {
+						var uTxt = ((document.getElementById("pw_skd_user") || {}).value || "").trim();
+						leftPills += '<span class="pw-pill pw-pill-green">🔒 ' + esc(uTxt ? (SD.i18n.auth_tag + ": " + uTxt) : SD.i18n.auth_tag) + '</span>';
+					}
+					leftPills += '</div>';
+					var rightAct = "";
+					if (sid && instMap[sid]) {
+						rightAct = '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:1px 8px;font-size:11.5px;" onclick="window.pwOpenLanSocksShare(\'' + esc(sid) + '\')">📡 ' + esc(SD.i18n.lan_share) + '</button>';
+					}
+					pillBar.innerHTML = leftPills + rightAct;
+				}
+			};
+
+			var skdEscBound = false;
+			function bindSocksDrawerKeysOnce() {
+				if (skdEscBound) return;
+				skdEscBound = true;
+				document.addEventListener("keydown", function(ev) {
+					var mask = document.getElementById("pw_socks_drawer_mask");
+					if (!mask || !mask.classList.contains("is-open")) return;
+					if (ev.key === "Escape") {
+						var shareM = document.getElementById("pw_lan_share_modal");
+						if (shareM && shareM.classList.contains("is-open")) return;
+						ev.preventDefault();
+						ev.stopPropagation();
+						window.pwCloseSocksDrawer();
+					} else if (ev.key === "Enter" && ev.target && ev.target.tagName === "INPUT" && ev.target.type !== "checkbox" && ev.target.type !== "button") {
+						ev.preventDefault();
+						window.pwSaveSocksDrawer(false);
+					}
+				}, true);
+			}
+
+			window.pwOpenSocksDrawer = function(rawSid) {
+				var sid = String(rawSid || "").trim();
+				var mask = document.getElementById("pw_socks_drawer_mask");
+				if (!mask) return;
+				if (mask.parentNode !== document.body) document.body.appendChild(mask);
+				if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+				ensureNodeSelectPopulated();
+				bindSocksDrawerKeysOnce();
+
+				var isEdit = (sid !== "" && !!instMap[sid]);
+				var inst = isEdit ? instMap[sid] : null;
+				document.getElementById("pw_skd_id").value = isEdit ? sid : "";
+				var ttl = document.getElementById("pw_skd_title");
+				if (ttl) ttl.textContent = isEdit ? SD.i18n.edit_title : SD.i18n.new_title;
+
+				var enVal = isEdit ? (inst.enabled !== "0") : true;
+				var nodeVal = isEdit ? (inst.node || "default") : "default";
+				var portVal = isEdit ? (inst.port || 1081) : nextFreeSocksPort("");
+				if (isEdit) {
+					var domEn = document.getElementById("cbid.kwall." + sid + ".enabled");
+					if (domEn && domEn.type === "checkbox") enVal = !!domEn.checked;
+					var domPort = document.getElementById("cbid.kwall." + sid + ".port");
+					if (domPort && domPort.value) {
+						var dp = parseInt(domPort.value, 10);
+						if (dp >= 1 && dp <= 65535) portVal = dp;
+					}
+					var domNode = document.getElementById("cbid.kwall." + sid + ".node");
+					if (domNode && domNode.options && domNode.options[0] && domNode.options[0].value) {
+						nodeVal = domNode.options[0].value;
+					} else if (domNode && domNode.value) {
+						nodeVal = domNode.value;
+					}
+				}
+
+				document.getElementById("pw_skd_enabled").checked = enVal;
+				var autoMain = document.getElementById("pw_skd_auto_main");
+				if (autoMain) autoMain.checked = true;
+
+				var nodeSel = document.getElementById("pw_skd_node");
+				if (nodeSel) {
+					var hasOpt = false;
+					for (var oi = 0; oi < nodeSel.options.length; oi++) {
+						if (nodeSel.options[oi].value === nodeVal) { hasOpt = true; break; }
+					}
+					if (!hasOpt && nodeVal && nodeVal !== "default") {
+						var dynOpt = document.createElement("option");
+						dynOpt.value = nodeVal;
+						dynOpt.textContent = nodeVal;
+						nodeSel.appendChild(dynOpt);
+					}
+					nodeSel.value = nodeVal || "default";
+				}
+
+				document.getElementById("pw_skd_port").value = String(portVal);
+				var mixedChk = document.getElementById("pw_skd_mixed");
+				if (mixedChk) mixedChk.checked = isEdit ? (inst.mixed !== "0") : true;
+
+				var savedHp = isEdit ? (parseInt(inst.http_port, 10) || 0) : 0;
+				var sepChk = document.getElementById("pw_skd_enable_http");
+				var hpInp = document.getElementById("pw_skd_http_port");
+				if (sepChk) sepChk.checked = (savedHp > 0);
+				if (hpInp) hpInp.value = String(savedHp > 0 ? savedHp : suggestHttpPort(portVal, isEdit ? sid : ""));
+				window._pwSkdHttpTouched = (savedHp > 0);
+
+				document.getElementById("pw_skd_bind_local").checked = isEdit ? (inst.bind_local === "1") : false;
+				document.getElementById("pw_skd_enable_auth").checked = isEdit ? (inst.enable_auth === "1") : false;
+				document.getElementById("pw_skd_user").value = isEdit ? (inst.username || "") : "";
+				document.getElementById("pw_skd_pass").value = isEdit ? (inst.password || "") : "";
+				window.pwToggleSocksPassEye(true);
+				document.getElementById("pw_skd_log").checked = isEdit ? (inst.log === "1") : false;
+
+				window.pwSyncSocksDrawerUi();
+				mask.classList.add("is-open");
+				setTimeout(function() {
+					var pInp = document.getElementById("pw_skd_port");
+					if (pInp && !isEdit) pInp.focus();
+				}, 40);
+			};
+
+			window.pwCloseSocksDrawer = function() {
+				var mask = document.getElementById("pw_socks_drawer_mask");
+				if (mask) mask.classList.remove("is-open");
+				showDrawerError("");
+			};
+
+			window.pwSaveSocksDrawer = function(applyNow) {
+				var sid = (document.getElementById("pw_skd_id") || {}).value || "";
+				var isEn = !!document.getElementById("pw_skd_enabled").checked;
+				var autoWrap = document.getElementById("pw_skd_auto_main_wrap");
+				var autoMain = !!(autoWrap && autoWrap.style.display !== "none" && document.getElementById("pw_skd_auto_main").checked);
+				var nodeVal = (document.getElementById("pw_skd_node") || {}).value || "default";
+				var rawPort = ((document.getElementById("pw_skd_port") || {}).value || "").trim();
+				var p = Number(rawPort);
+				if (!rawPort || !Number.isInteger(p) || p < 1 || p > 65535) {
+					showDrawerError(SD.i18n.port_range_err);
+					return;
+				}
+				var used = collectOccupiedPorts(sid);
+				if (used[p]) {
+					showDrawerError(SD.i18n.port_dup_tpl.replace("%d", String(p)));
+					return;
+				}
+				if (sid && nodeVal === "default" && SD.global_node === sid) {
+					showDrawerError(SD.i18n.cycle_err);
+					return;
+				}
+
+				var isMix = !(SD.has_singbox && !document.getElementById("pw_skd_mixed").checked);
+				var sepOn = !!(SD.has_singbox && document.getElementById("pw_skd_enable_http").checked);
+				var hp = 0;
+				if (sepOn) {
+					var rawHp = ((document.getElementById("pw_skd_http_port") || {}).value || "").trim();
+					hp = Number(rawHp);
+					if (!rawHp || !Number.isInteger(hp) || hp < 1 || hp > 65535) {
+						showDrawerError(SD.i18n.port_range_err);
+						return;
+					}
+					if (hp === p) {
+						showDrawerError(SD.i18n.http_same_err);
+						return;
+					}
+					if (used[hp]) {
+						showDrawerError(SD.i18n.http_dup_tpl.replace("%d", String(hp)));
+						return;
+					}
+				}
+
+				var bindLoc = !!document.getElementById("pw_skd_bind_local").checked;
+				var authOn = !!document.getElementById("pw_skd_enable_auth").checked;
+				var uVal = ((document.getElementById("pw_skd_user") || {}).value || "").trim();
+				var pwVal = String((document.getElementById("pw_skd_pass") || {}).value || "");
+				if (authOn) {
+					if (!uVal) {
+						showDrawerError(SD.i18n.user_empty_err);
+						return;
+					}
+					if (uVal.indexOf(":") !== -1 || /[\x00-\x1f\x7f\s]/.test(uVal)) {
+						showDrawerError(SD.i18n.user_char_err);
+						return;
+					}
+					if (!pwVal.trim()) {
+						showDrawerError(SD.i18n.pass_empty_err);
+						return;
+					}
+					if (/[\x00-\x1f\x7f]/.test(pwVal)) {
+						showDrawerError(SD.i18n.pass_char_err);
+						return;
+					}
+				}
+				var logOn = !!document.getElementById("pw_skd_log").checked;
+
+				showDrawerError("");
+				var bSave = document.getElementById("pw_skd_btn_save");
+				var bApply = document.getElementById("pw_skd_btn_apply");
+				var origSaveTxt = bSave ? bSave.textContent : "";
+				var origApplyTxt = bApply ? bApply.textContent : "";
+				if (bSave) bSave.disabled = true;
+				if (bApply) bApply.disabled = true;
+				if (applyNow && bApply) bApply.textContent = "⏳ " + SD.i18n.saving;
+				else if (bSave) bSave.textContent = "⏳ " + SD.i18n.saving;
+
+				var fd = new FormData();
+				fd.append("id", sid);
+				fd.append("enabled", isEn ? "1" : "0");
+				fd.append("auto_enable_main", autoMain ? "1" : "0");
+				fd.append("node", nodeVal);
+				fd.append("port", String(p));
+				fd.append("mixed", isMix ? "1" : "0");
+				fd.append("enable_http", sepOn ? "1" : "0");
+				if (sepOn) fd.append("http_port", String(hp));
+				fd.append("bind_local", bindLoc ? "1" : "0");
+				fd.append("enable_auth", authOn ? "1" : "0");
+				if (authOn) {
+					fd.append("username", uVal);
+					fd.append("password", pwVal);
+				}
+				fd.append("log", logOn ? "1" : "0");
+				fd.append("apply", applyNow ? "1" : "0");
+
+				fetch(SD.save_url, { method: "POST", body: fd, credentials: "same-origin" })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (!res || !res.ok) {
+							showDrawerError((res && res.message) || SD.i18n.net_err);
+							if (bSave) { bSave.disabled = false; bSave.textContent = origSaveTxt; }
+							if (bApply) { bApply.disabled = false; bApply.textContent = origApplyTxt; }
+							return;
+						}
+						window.pwCloseSocksDrawer();
+						if (window.pwToast) {
+							var okMsg = applyNow ? SD.i18n.applied_ok : (res.created ? SD.i18n.created_ok : SD.i18n.saved_ok);
+							window.pwToast("✓ " + okMsg, "ok");
+						}
+						try { sessionStorage.setItem("kwl_global_active_tab", "Socks"); } catch (e) {}
+						if (typeof window.pwClearFormDirty === "function") window.pwClearFormDirty();
+						setTimeout(function() {
+							var targetSearch = "?tab=Socks";
+							if (window.location.search === targetSearch) {
+								window.location.reload();
+							} else {
+								window.location.href = window.location.pathname + targetSearch;
+							}
+						}, 180);
+					})
+					.catch(function() {
+						showDrawerError(SD.i18n.net_err);
+						if (bSave) { bSave.disabled = false; bSave.textContent = origSaveTxt; }
+						if (bApply) { bApply.disabled = false; bApply.textContent = origApplyTxt; }
 					});
 			};
 		})();

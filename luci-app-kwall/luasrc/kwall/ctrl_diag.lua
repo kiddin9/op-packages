@@ -491,8 +491,8 @@ local function connections_close()
 	local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
 	local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
 	local url = "http://127.0.0.1:" .. tostring(api_port) .. "/connections" .. ((cid ~= "all") and ("/" .. cid) or "")
-	luci.sys.call("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 -X DELETE " .. hdr .. util.shellquote(url) .. " >/dev/null 2>&1")
-	http_write_json({ ok = true, closed = (cid == "all") and -1 or 1 })
+	local rc = luci.sys.call("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 -X DELETE " .. hdr .. util.shellquote(url) .. " >/dev/null 2>&1")
+	http_write_json({ ok = (rc == 0), closed = (rc == 0) and ((cid == "all") and -1 or 1) or 0 })
 end
 
 local function fast_direct_tcp_probe_ms(host_or_ip, port_num, timeout_ms)
@@ -553,11 +553,14 @@ local function diag_domain()
 	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
 	local kb_active = (api.get_cache_var("SIMPLE_KERNEL_BYPASS") == "1")
 
-	-- 0. Stage 1 WAN Baseline Connectivity Check (under DIRECT_GID, <= 500ms)
-	local wan_probe_ip = is_rh and "1.1.1.1" or "223.5.5.5"
-	local wan_ms = fast_direct_tcp_probe_ms(wan_probe_ip, 53, 450)
-	if not wan_ms then
-		wan_ms = fast_direct_tcp_probe_ms(is_rh and "8.8.8.8" or "119.29.29.29", 53, 400)
+	-- 0. Stage 1 WAN Baseline Connectivity Check (only when service is enabled; < 5ms pure static deduction when paused/offline)
+	local wan_ms = nil
+	if g_enabled then
+		local wan_probe_ip = is_rh and "1.1.1.1" or "223.5.5.5"
+		wan_ms = fast_direct_tcp_probe_ms(wan_probe_ip, 53, 450)
+		if not wan_ms then
+			wan_ms = fast_direct_tcp_probe_ms(is_rh and "8.8.8.8" or "119.29.29.29", 53, 400)
+		end
 	end
 	local wan_ok = (wan_ms ~= nil and wan_ms > 0)
 
@@ -1059,12 +1062,18 @@ local function build_two_pass_redactor()
 	add_secret("webdav-user", uci_get("@global[0]", "webdav_user"))
 	add_secret("webdav-pass", uci_get("@global[0]", "webdav_password"))
 
+	local clash_sec_file = api.TMP_PATH .. "/clash_api.secret"
+	if fs.access(clash_sec_file) then
+		add_secret("clash-secret", fs.readfile(clash_sec_file) or "")
+	end
+
 	local NODE_SECRET_FIELDS = {
-		"address", "download_address", "override_address", "remarks", "uuid", "password", "username",
+		"address", "download_address", "remarks", "uuid", "password", "username",
 		"tls_serverName", "reality_publicKey", "reality_shortId", "ws_host", "ws_path",
 		"http_host", "http_path", "h2_host", "h2_path", "grpc_serviceName",
 		"xhttp_host", "xhttp_path", "wireguard_public_key", "wireguard_private_key",
-		"wireguard_preSharedKey", "hy2_obfs", "hysteria2_obfs_password",
+		"wireguard_preSharedKey", "hy2_obfs", "hysteria2_auth_password", "hysteria2_obfs_password",
+		"shadowtls_password", "encryption", "tls_certificate_pem",
 		"masque_headers", "domain_resolver_dns", "domain_resolver_dns_https",
 		"ssh_priv_key", "ssh_priv_key_pp", "wireguard_secret_key",
 		"warp_private_key", "warp_auth_token", "warp_license",
@@ -1085,8 +1094,13 @@ local function build_two_pass_redactor()
 
 	if fs.access("/etc/config/kwall_server") then
 		uci:foreach("kwall_server", "user", function(u)
-			for _, fk in ipairs({ "remarks", "uuid", "password", "username", "tls_certificateFile", "tls_keyFile" }) do
+			for _, fk in ipairs({ "remarks", "uuid", "password", "username", "tls_certificateFile", "tls_keyFile", "wireguard_private_key", "wireguard_public_key", "wireguard_pre_shared_key" }) do
 				if type(u[fk]) == "string" then add_secret("srv", u[fk]) end
+			end
+		end)
+		uci:foreach("kwall_server", "server", function(sv)
+			for _, fk in ipairs({ "remarks", "uuid", "password", "ss_password", "reality_private_key", "tls_certificateFile", "tls_keyFile", "tls_certificate", "tls_key", "ech_key", "wireguard_private_key", "wireguard_public_key", "outbound_node_password", "hysteria2_obfs_password" }) do
+				if type(sv[fk]) == "string" then add_secret("srv", sv[fk]) end
 			end
 		end)
 	end
@@ -1114,15 +1128,22 @@ local function build_two_pass_redactor()
 		for _, item in ipairs(compiled) do
 			s = s:gsub(item.pat, item.rep)
 		end
-		-- Pass 2: Scrub WebDAV/custom_json UCI keys (even short <5-char passwords), URL credentials, query tokens, UUIDs, and public IPs
+		-- Pass 2: Scrub WebDAV/password/key/custom_json UCI & JSON keys (even short <5-char passwords), proxy URI query tokens, UUIDs, and public IPv4/IPv6
 		s = s:gsub("(%.webdav_password=)[^\r\n]+", "%1'<redacted>'")
 		s = s:gsub("(%.webdav_user=)[^\r\n]+", "%1'<redacted>'")
 		s = s:gsub("(%.webdav_url=)[^\r\n]+", "%1'<redacted>'")
+		s = s:gsub("(%.password=)[^\r\n]+", "%1'<redacted>'")
+		s = s:gsub("(%.hysteria2_auth_password=)[^\r\n]+", "%1'<redacted>'")
+		s = s:gsub("(%.hysteria2_obfs_password=)[^\r\n]+", "%1'<redacted>'")
+		s = s:gsub("(%.shadowtls_password=)[^\r\n]+", "%1'<redacted>'")
+		s = s:gsub("(%.ssh_priv_key_pp=)[^\r\n]+", "%1'<redacted>'")
+		s = s:gsub('("secret"%s*:%s*)"[^"]*"', '%1"<redacted>"')
+		s = s:gsub('("password"%s*:%s*)"[^"]*"', '%1"<redacted>"')
 		s = s:gsub("(%.custom_outbound_json=)[^\r\n]+", "%1'<redacted-custom-json>'")
 		s = s:gsub("(%.custom_override_json=)[^\r\n]+", "%1'<redacted-custom-json>'")
 		s = s:gsub("(%.custom_headers=)[^\r\n]+", "%1'<redacted-headers>'")
 		s = s:gsub("(%a[%w%+%-%.]*://)[^%s/@\"']+%@", "%1<credentials>@")
-		s = s:gsub("(https?://[^%s\"'%?#]+)%?[^%s\"']*", "%1?<query>")
+		s = s:gsub("(%a[%w%+%-%.]*://[^%s\"'%?#]+)%?[^%s\"'#]*", "%1?<query>")
 		s = s:gsub("%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x", "<uuid>")
 		s = s:gsub("(%d+%.%d+%.%d+%.%d+)", function(ip)
 			local o1, o2, o3, o4 = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
@@ -1131,6 +1152,15 @@ local function build_two_pass_redactor()
 			end
 			if is_kept_ipv4(ip) then return ip end
 			return o1 .. "." .. o2 .. ".x.x"
+		end)
+		s = s:gsub("([23]%x%x%x:[%x:]+)", function(v6)
+			local low6 = v6:lower()
+			if low6 == "2001:4860:4860::8888" or low6 == "2001:4860:4860::8844" or low6 == "2606:4700:4700::1111" or low6 == "2400:3200::1" then
+				return v6
+			end
+			local h1, h2 = v6:match("^(%x+):(%x+):")
+			if h1 and h2 then return h1 .. ":" .. h2 .. "::x" end
+			return "<ipv6>"
 		end)
 		return s
 	end
@@ -2695,6 +2725,7 @@ local function localize_nat_item(item)
 		nat2 = i18n.translate("NAT2 · Address-Restricted Cone"),
 		nat3 = i18n.translate("NAT3 · Port-Restricted Cone"),
 		cone = i18n.translate("Cone · Endpoint-Independent"),
+		udp_reachable = i18n.translate("UDP Reachable · Mapping Unverified"),
 		nat4 = i18n.translate("NAT4 · Symmetric"),
 		udp_blocked = i18n.translate("UDP Blocked / Timeout"),
 		inactive = i18n.translate("Proxy Not Running"),
@@ -2703,6 +2734,7 @@ local function localize_nat_item(item)
 		["Direct Mapping (No NAT)"] = i18n.translate("Direct Mapping (Public IP · No NAT)"),
 		["Endpoint-Independent Mapping"] = i18n.translate("Endpoint-Independent Mapping (Cone)"),
 		["Address and Port-Dependent Mapping"] = i18n.translate("Address and Port-Dependent Mapping (Symmetric)"),
+		["Single-Server STUN (2nd IP Timeout)"] = i18n.translate("Single-Server STUN (2nd IP Timeout)"),
 		["Unavailable"] = i18n.translate("UDP Unreachable"),
 	}
 	local filt_desc = {
@@ -2710,6 +2742,7 @@ local function localize_nat_item(item)
 		["Address-Dependent Filtering"] = i18n.translate("Address-Dependent Filtering"),
 		["Address and Port-Dependent Filtering"] = i18n.translate("Address and Port-Dependent Filtering"),
 		["Unverified (Single-IP STUN)"] = i18n.translate("Single-IP STUN (Mapping Verified)"),
+		["Unverified"] = i18n.translate("Unverified"),
 		["Dependent / Unverified"] = i18n.translate("Restricted / Symmetric"),
 		["Public IP Firewall Filtered"] = i18n.translate("Public IP Firewall Filtered"),
 		["Unavailable"] = "--",
@@ -2720,6 +2753,7 @@ local function localize_nat_item(item)
 		nat2 = i18n.translate("PS5 Type 2 / Switch NAT B · Good P2P"),
 		nat3 = i18n.translate("PS5 Type 2 / Switch NAT B · Standard Cone"),
 		cone = i18n.translate("Cone Mapping · P2P Hole-Punch Ready"),
+		udp_reachable = i18n.translate("UDP Relay Active (2nd STUN IP Needed for NAT Grade)"),
 		nat4 = i18n.translate("PS5 Type 3 / Switch NAT D · P2P Restricted"),
 		udp_blocked = i18n.translate("Check UDP Redir / Node UDP Relay"),
 		inactive = "--",
@@ -4584,8 +4618,20 @@ local function entry_route_trace()
 		target_host = "223.5.5.5"
 		target_label = i18n.translate("Domestic ISP Reference") .. " (223.5.5.5)"
 	else
-		local stripped = raw_target:gsub("^https?://", ""):gsub("/.*$", ""):gsub("^%[([^%]]+)%].*$", "%1"):gsub(":(%d+)$", "")
+		local stripped = api.trim(raw_target:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", ""))
+		if stripped:sub(1, 1) == "[" then
+			stripped = stripped:match("^%[([^%]]+)%]") or stripped
+		elseif select(2, stripped:gsub(":", "")) == 1 then
+			stripped = stripped:gsub(":(%d+)$", "")
+		end
 		stripped = api.trim(stripped)
+		if api.datatypes.ip6addr(stripped) then
+			http_write_json({
+				ok = false,
+				message = i18n.translate("Entry route snapshot currently supports IPv4 entry targets (resolved IPv6-only address)."),
+			})
+			return
+		end
 		if stripped == "" or #stripped > 253 or not stripped:match("^[A-Za-z0-9%.%-_]+$") then
 			http_write_json({
 				ok = false,
@@ -4749,7 +4795,7 @@ local function entry_route_trace()
 	end
 
 	-- If local firewall / PPPoE BRAS completely drops outbound ICMP Echo probes (0 responders in hops 1..8), auto-retry via UDP traceroute
-	if b1_responders == 0 then
+	if b1_responders == 0 and api.is_finded("traceroute") then
 		used_udp = true
 		hops = {}
 		reached_at = nil

@@ -5,9 +5,38 @@ local m = Map()
 m.redirect = api.url("other") .. "?tab=Socks"
 
 local sec_id = arg[1]
-if not sec_id or not m:get(sec_id) then
+if not sec_id then
 	luci.http.redirect(m.redirect)
 	return m
+end
+
+local function next_free_socks_port(current_sid)
+	local used = {}
+	m:foreach("socks", function(sk)
+		if sk[".name"] ~= current_sid then
+			local p = tonumber(sk.port)
+			if p then used[p] = true end
+			local hp = tonumber(sk.http_port)
+			if hp and hp > 0 then used[hp] = true end
+		end
+	end)
+	local candidate = 1081
+	while used[candidate] do
+		candidate = candidate + 1
+	end
+	return candidate
+end
+
+if not m:get(sec_id) then
+	if not api.is_ephemeral_draft_id(sec_id, "socks_new_") then
+		luci.http.redirect(m.redirect)
+		return m
+	end
+	api.prepare_ephemeral_cbi_draft(m, sec_id, "socks", {
+		enabled = "1",
+		node = "default",
+		port = tostring(next_free_socks_port(sec_id)),
+	})
 end
 
 m:appendTemplate("/cbi/nodes_dynamiclist_com")
@@ -18,21 +47,6 @@ local has_singbox = api.finded_com("sing-box")
 local nodes_table = {}
 for _, e in ipairs(api.get_valid_nodes()) do
 	nodes_table[#nodes_table + 1] = e
-end
-
-local function next_free_socks_port(current_sid)
-	local used = {}
-	m:foreach("socks", function(sk)
-		if sk[".name"] ~= current_sid then
-			local p = tonumber(sk.port)
-			if p then used[p] = true end
-		end
-	end)
-	local candidate = 1081
-	while used[candidate] do
-		candidate = candidate + 1
-	end
-	return candidate
 end
 
 local s = m:section(NamedSection, sec_id, "socks", translate("Socks Config"))
@@ -49,6 +63,7 @@ if m:get("@global[0]", "socks_enabled") ~= "1" then
 		translate("Socks main switch is currently off. Keep checked so this local proxy port starts immediately upon Save & Apply."))
 	auto_socks_main.default = "1"
 	auto_socks_main.rmempty = false
+	auto_socks_main.forcewrite = true
 	auto_socks_main:depends("enabled", true)
 	auto_socks_main.cfgvalue = function() return "1" end
 	auto_socks_main.write = function(self)
@@ -77,13 +92,31 @@ local o_port = s:option(Value, "port", translate("Listen Port"))
 o_port.default = tostring(def_socks_port)
 o_port.datatype = "range(1,65535)"
 o_port.rmempty = false
+o_port.validate = function(self, value, section)
+	local p = tonumber(value)
+	if not p or p < 1 or p > 65535 then
+		return nil, translate("Port must be between 1 and 65535.")
+	end
+	local conflict = false
+	m:foreach("socks", function(sk)
+		if sk[".name"] ~= section then
+			if tonumber(sk.port) == p or (tonumber(sk.http_port or 0) or 0) == p then
+				conflict = true
+				return false
+			end
+		end
+	end)
+	if conflict then
+		return nil, translatef("Listen Port %d is already occupied by another Local Socks instance.", p)
+	end
+	return tostring(p)
+end
 
 if has_singbox then
 	local o_mixed = s:option(Flag, "mixed", translate("Mixed Port (SOCKS5 + HTTP)"),
 		translate("Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box nodes)."))
 	o_mixed.default = "1"
 	o_mixed.rmempty = false
-	o_mixed.forcewrite = true
 	o_mixed.cfgvalue = function(self, section)
 		local v = m:get(section, "mixed")
 		return (v == nil) and "1" or v
@@ -103,11 +136,11 @@ if has_singbox then
 	end
 	enable_http.write = function(self, section, value)
 		if value ~= self:cfgvalue(section) then self.map.changed = true end
-		if value ~= "1" then m:set(section, "http_port", "0") end
+		if value ~= "1" and m:get(section, "http_port") ~= nil then m:del(section, "http_port") end
 	end
 	enable_http.remove = function(self, section)
 		if self:cfgvalue(section) ~= "0" then self.map.changed = true end
-		m:set(section, "http_port", "0")
+		if m:get(section, "http_port") ~= nil then m:del(section, "http_port") end
 	end
 
 	local cur_sp = tonumber(m:get(sec_id, "port")) or def_socks_port
@@ -133,11 +166,24 @@ if has_singbox then
 		if sp and hp == sp then
 			return nil, translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port.")
 		end
+		local hp_conflict = false
+		m:foreach("socks", function(sk)
+			if sk[".name"] ~= section then
+				if tonumber(sk.port) == hp or (tonumber(sk.http_port or 0) or 0) == hp then
+					hp_conflict = true
+					return false
+				end
+			end
+		end)
+		if hp_conflict then
+			return nil, translatef("HTTP Listen Port %d is already occupied by another Local Socks instance.", hp)
+		end
 		return tostring(hp)
 	end
 	o.write = function(self, section, value)
 		if enable_http and enable_http:formvalue(section) ~= "1" then
-			return m:set(section, "http_port", "0")
+			if m:get(section, "http_port") ~= nil then m:del(section, "http_port") end
+			return
 		end
 		return Value.write(self, section, value)
 	end
@@ -217,8 +263,8 @@ end
 o:depends("log", true)
 
 function m.on_before_save(self)
-	if enable_http and enable_http:formvalue(sec_id) ~= "1" then
-		self:set(sec_id, "http_port", "0")
+	if enable_http and enable_http:formvalue(sec_id) ~= "1" and self:get(sec_id, "http_port") ~= nil then
+		self:del(sec_id, "http_port")
 	end
 end
 

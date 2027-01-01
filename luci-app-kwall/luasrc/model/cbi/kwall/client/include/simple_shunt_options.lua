@@ -164,14 +164,9 @@ local function add_params_divider(key, title, desc, is_first)
 	return d
 end
 
-add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Engine selection, full traffic/DNS takeover, and mainland IP kernel acceleration"), true)
-
-o = add_option(Flag, "simple_takeover", translate("Take over all traffic & DNS"),
-	translate("Recommended. Let Sing-Box handle all traffic, DNS, and Custom Rule Lists centrally without running ChinaDNS-NG. Uncheck for Hybrid Mode (fronting Simple Shunt with ChinaDNS-NG and Basic Settings routing preset)."))
-o.default = "1"
-o.rmempty = false
-
 if not is_returnhome then
+	add_params_divider("_div_spl_core", translate("Mainland IP Acceleration"), translate("Kernel-level mainland China IP direct bypass and hardware/software flow offload tuning"), true)
+
 	o = add_option(ListValue, "simple_kernel_bypass", translate("Mainland IP Acceleration"),
 		translate("Bypass the proxy core in firewall for mainland China IPs so domestic traffic forwards directly in kernel (Flowtable / HWNAT / NSS ready) with near-zero CPU overhead, and automatically keep Direct DNS fallback for unmatched domestic domains."))
 	o:value("auto", translate("Smart Enable (Recommended — Auto-detect L7 rule conflicts)"))
@@ -179,7 +174,6 @@ if not is_returnhome then
 	o:value("0", translate("Disable (Route all via core)"))
 	o.default = "auto"
 	o.rmempty = false
-	o:depends("simple_takeover", "1")
 	o.remove = function() end
 end
 
@@ -215,7 +209,7 @@ if has_singbox then
 		if (st.singbox_db_bytes or 0) > 0 then
 			local kb = string.format("%.1f KB", st.singbox_db_bytes / 1024)
 			local dt = (st.singbox_db_mtime and st.singbox_db_mtime > 0) and os.date("%Y-%m-%d %H:%M", st.singbox_db_mtime) or "-"
-			parts[#parts + 1] = string.format("<span class='pw-pill pw-pill-green'>Sing-Box Cache: %s (%s)</span>", kb, dt)
+			parts[#parts + 1] = string.format("<span class='pw-pill pw-pill-green'>%s</span>", translatef("Sing-Box Cache: %s (%s)", kb, dt))
 		else
 			parts[#parts + 1] = string.format("<span class='pw-pill pw-pill-slate'>%s</span>", translate("Sing-Box cache builds automatically on first start"))
 		end
@@ -422,48 +416,7 @@ end
 s2.description = desc_html
 
 s2.create = function(self, section)
-	local uid = nil
-	for _ = 1, 12 do
-		local r = api.gen_random_char(6)
-		if r and r ~= "" and not m:get("spl_" .. r) then
-			uid = "spl_" .. r
-			break
-		end
-	end
-	if not uid then
-		local seq = 1
-		while m:get(string.format("spl_%d_%d", os.time() % 100000, seq)) do
-			seq = seq + 1
-		end
-		uid = string.format("spl_%d_%d", os.time() % 100000, seq)
-	end
-
-	local base_title = translate("Custom Rule")
-	local idx = 1
-	local default_rmk = base_title .. " " .. tostring(idx)
-	while existing_remarks[default_rmk] do
-		idx = idx + 1
-		default_rmk = base_title .. " " .. tostring(idx)
-	end
-
-	local catchall_idx = nil
-	m:foreach("simple_shunt_rule", function(r)
-		local sname = r[".name"]
-		if sname == "spl_proxy" or sname == "spl_rh_cn" then
-			local ri = tonumber(r[".index"])
-			if ri and (not catchall_idx or ri < catchall_idx) then
-				catchall_idx = ri
-			end
-		end
-	end)
-	TypedSection.create(self, uid)
-	m:set(uid, "enabled", "1")
-	m:set(uid, "remarks", default_rmk)
-	m:set(uid, "node", "_default")
-	if catchall_idx then
-		pcall(function() m.uci:reorder(m.config, uid, catchall_idx) end)
-	end
-	m.uci:save(m.config)
+	local uid = "spl_new_" .. api.gen_random_char(6)
 	luci.http.redirect(self.extedit:format(uid))
 end
 

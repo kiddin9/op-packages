@@ -1,12 +1,13 @@
 # shunt - policy based routing via passive DNS observation
 # Copyright (c) 2026 Dirk Brenken (dev@brenken.org)
-# This is free software, licensed under the GNU General Public License v3.
+#
+# SPDX-License-Identifier: GPL-3.0-only
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=shunt
 PKG_VERSION:=0.6.1
-PKG_RELEASE:=21
+PKG_RELEASE:=22
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=
 PKG_MAINTAINER:=Dirk Brenken <dev@brenken.org>

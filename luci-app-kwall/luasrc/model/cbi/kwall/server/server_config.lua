@@ -4,9 +4,54 @@ api.set_default_cbi()
 m = Map(api.s_config)
 m.redirect = api.url("server")
 
-if not arg[1] or not m:get(arg[1]) then
+if not arg[1] then
 	luci.http.redirect(m.redirect)
 	return
+end
+
+if not m:get(arg[1]) then
+	if not api.is_ephemeral_draft_id(arg[1], "srv_new_") then
+		luci.http.redirect(m.redirect)
+		return
+	end
+	local used_rmk, used_ports = {}, {}
+	m:foreach("server", function(sv)
+		if sv.remarks and sv.remarks ~= "" then used_rmk[sv.remarks] = true end
+		local p = tonumber(sv.port)
+		if p then used_ports[p] = true end
+	end)
+	local r_idx = 1
+	local base_lbl = translate("Server")
+	local def_rmk = base_lbl .. " " .. tostring(r_idx)
+	while used_rmk[def_rmk] do
+		r_idx = r_idx + 1
+		def_rmk = base_lbl .. " " .. tostring(r_idx)
+	end
+	local next_port = 10443
+	while used_ports[next_port] and next_port < 65500 do
+		next_port = next_port + 1
+	end
+	local valid_q_protos = {
+		direct = true, mixed = true, socks = true, http = true, shadowsocks = true,
+		vmess = true, vless = true, trojan = true, naive = true, anytls = true,
+		tuic = true, hysteria2 = true, wireguard = true, masque = true,
+	}
+	local q_proto = api.trim(tostring(luci.http.formvalue("protocol") or "")):lower()
+	local q_custom = (luci.http.formvalue("custom") == "1") and "1" or nil
+	local q_rmk = api.trim(tostring(luci.http.formvalue("remarks") or ""))
+	local q_port = tonumber(luci.http.formvalue("port") or "")
+	local q_en = (luci.http.formvalue("enable") == "0") and "0" or "1"
+	local init_draft = {
+		enable = q_en,
+		type = "sing-box",
+		protocol = valid_q_protos[q_proto] and q_proto or "vless",
+		port = (q_port and q_port == math.floor(q_port) and q_port >= 1 and q_port <= 65535) and tostring(q_port) or tostring(next_port),
+		remarks = (q_rmk ~= "") and q_rmk or def_rmk,
+	}
+	if q_custom == "1" then
+		init_draft.custom = "1"
+	end
+	api.prepare_ephemeral_cbi_draft(m, arg[1], "server", init_draft)
 end
 
 m:appendTemplate("/cbi/nodes_listvalue_com")
@@ -31,6 +76,13 @@ o.rmempty = false
 o = s:option(Value, "remarks", translate("Remarks"))
 o.default = translate("Remarks")
 o.rmempty = false
+o.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" then
+		return nil, translate("Remark cannot be empty.")
+	end
+	return v
+end
 
 o = s:option(Value, "type", "")
 o.template = m:template_path("/cbi/hidevalue")

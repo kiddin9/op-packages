@@ -113,6 +113,7 @@ remove_files() {
 			rm -rf "${ROOT}${p}"
 		fi
 	done
+	rm -f "${ROOT}"/usr/lib/lua/luci/i18n/carbon-menu.*.lmo
 }
 
 install_files() {

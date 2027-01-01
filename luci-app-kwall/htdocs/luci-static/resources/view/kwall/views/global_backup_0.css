@@ -1,0 +1,62 @@
+.pw-bk-file-box {
+		margin: 8px 0 12px 0;
+		padding: 12px;
+		border-radius: 8px;
+		border: 1px dashed var(--pw-sub-border, rgba(148, 163, 184, 0.45));
+		background: var(--pw-sub-surface, rgba(148, 163, 184, 0.06));
+	}
+	.pw-bk-checks {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 16px;
+		margin: 0;
+		font-size: 13px;
+	}
+	.cbi-section.pw-modal-card.pw-bk-dialog {
+		width: min(520px, 100%);
+	}
+	.pw-snap-list {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.pw-snap-item {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 7px 11px;
+		border-radius: 7px;
+		border: 1px solid rgba(127, 127, 127, 0.22);
+		background: rgba(127, 127, 127, 0.04);
+		font-size: 12.5px;
+		min-width: 0;
+	}
+	.pw-snap-item > div:first-child {
+		min-width: 0;
+		flex: 1 1 auto;
+		overflow-wrap: anywhere;
+	}
+	#pw_maintain_backup_sec .cbi-value-field .cbi-button {
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 11px !important;
+		font-size: 12.5px !important;
+		line-height: 1 !important;
+		border-radius: 7px !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		white-space: nowrap;
+		box-sizing: border-box;
+	}
+	#pw_maintain_backup_sec .pw-snap-item .cbi-button {
+		height: 26px !important;
+		min-height: 26px !important;
+		padding: 0 9px !important;
+		font-size: 12px !important;
+		border-radius: 6px !important;
+	}

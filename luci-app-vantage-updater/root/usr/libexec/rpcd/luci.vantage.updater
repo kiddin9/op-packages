@@ -13,7 +13,7 @@
 
 'use strict';
 
-import { access, chmod, lsdir, lstat, mkdir, open, readfile, rename, stdin, unlink, writefile } from 'fs';
+import { access, lsdir, lstat, mkdir, open, readfile, rename, stdin, unlink } from 'fs';
 import * as updater from 'vantage.updater';
 
 const APK = '/usr/bin/apk';
@@ -28,7 +28,6 @@ const APK_REPO_DIR = '/etc/apk/repositories.d';
 const OPKG_CONF_FILE = '/etc/opkg.conf';
 const OPKG_CONF_DIR = '/etc/opkg';
 
-const MAX_DB_BYTES = 4194304;
 const MAX_CONF_BYTES = 65536;
 const MAX_STATE = 65536;
 const MAX_LOG_READ = 65536;
@@ -54,9 +53,15 @@ function dir_present_ok() {
 	return st?.type == 'directory' && st.uid === 0 && !(st.mode & 0077);
 }
 
+// Replaced whole or not at all, and root's alone from the moment it is
+// there. close() does not say when RAM was full: the size does.
 function put(name, text) {
 	let tmp = DIR + '/' + name + '.new', file = DIR + '/' + name;
-	if (writefile(tmp, text) == length(text) && lstat(tmp)?.size === length(text) && chmod(tmp, 0600) && rename(tmp, file) === true)
+	unlink(tmp);
+	let f = open(tmp, 'wxe', 0600);
+	f?.write(text);
+	f?.close();
+	if (f && lstat(tmp)?.size === length(text) && rename(tmp, file) === true)
 		return true;
 	unlink(tmp);
 	return false;
@@ -71,11 +76,7 @@ function detect_manager() {
 }
 
 function read_installed(mgr) {
-	if (mgr == 'apk')
-		return updater.parse_apk_installed(readfile(APK_DB, MAX_DB_BYTES));
-	if (mgr == 'opkg')
-		return updater.parse_opkg_status(readfile(OPKG_DB, MAX_DB_BYTES));
-	return {};
+	return updater.inventory(mgr, readfile((mgr == 'apk') ? APK_DB : OPKG_DB, updater.MAX_DB_BYTES + 1));
 }
 
 function feed_configured(mgr) {
@@ -119,17 +120,25 @@ function read_state() {
 function read_log() {
 	if (!dir_present_ok())
 		return '';
-	let text = readfile(DIR + '/log', MAX_LOG_READ);
+	let f = open(DIR + '/log', 're');
+	if (!f)
+		return '';
+	// its end, where a failure is told; a shorter log has no such place
+	// and is read from its start
+	f.seek(-MAX_LOG_READ, 2);
+	let text = f.read(MAX_LOG_READ);
+	f.close();
 	return (type(text) == 'string') ? updater.tail_log(text, MAX_LOG_OUT) : '';
 }
 
 function is_locked() {
 	if (!dir_present_ok())
 		return false;
-	let f = open(DIR + '/lock', 'r');
+	let f = open(DIR + '/lock', 're');
 	if (!f)
 		return false;
-	let got = f.lock('xn') === true;
+	// shared: two pages asking at once are no job
+	let got = f.lock('sn') === true;
 	f.close();
 	return !got;
 }
@@ -168,13 +177,13 @@ function read_confirmation() {
 
 function status() {
 	let mgr = detect_manager();
-	let installed = read_installed(mgr);
+	let inv = read_installed(mgr);
 	let st = read_state();
 	let locked = is_locked();
 	let now = time();
 
 	let avail = (type(st?.available) == 'object') ? st.available : {};
-	let diff = updater.diff_packages(installed, avail);
+	let diff = updater.diff_packages(inv.packages, avail);
 
 	let job_status = (type(st?.status) == 'string') ? st.status : 'idle';
 	let job_error = (type(st?.error) == 'string') ? st.error : null;
@@ -185,8 +194,9 @@ function status() {
 		if (starting(st, now)) {
 			running = true;
 		} else {
+			// how an upgrade ended was not saved: it may well be done
 			job_status = 'failed';
-			job_error = 'interrupted';
+			job_error = (st.action == 'upgrade') ? 'unconfirmed' : 'interrupted';
 		}
 	}
 
@@ -202,7 +212,8 @@ function status() {
 		started_at: started,
 		finished_at: (type(st?.finished_at) == 'int') ? st.finished_at : null,
 		exit_code: (type(st?.exit_code) == 'int') ? st.exit_code : null,
-		confirmation: running ? null : confirmation(st, mgr, diff, now),
+		inventory: inv.state,
+		confirmation: (running || inv.state != 'complete') ? null : confirmation(st, mgr, diff, now),
 		packages: diff.packages,
 		upgradable: length(diff.targets),
 		upgraded: (type(st?.upgraded) == 'array') ? filter(st.upgraded, n => updater.valid_pkg(n)) : [],
@@ -218,7 +229,7 @@ function start(action, id) {
 	if (!dir_ok())
 		return { ok: false, error: 'state_dir' };
 
-	let lock = open(DIR + '/lock', 'a', 0600);
+	let lock = open(DIR + '/lock', 'ae', 0600);
 	if (!lock || lock.lock('xn') !== true) {
 		if (lock)
 			lock.close();
@@ -240,7 +251,11 @@ function start(action, id) {
 			lock.close();
 			return { ok: false, error: 'check_required' };
 		}
-		let diff = updater.diff_packages(read_installed(mgr), avail);
+		let inv = read_installed(mgr), diff = updater.diff_packages(inv.packages, avail);
+		if (inv.state != 'complete') {
+			lock.close();
+			return { ok: false, error: 'inventory' };
+		}
 		if (!length(diff.targets)) {
 			lock.close();
 			return { ok: false, error: 'up_to_date' };
@@ -251,7 +266,7 @@ function start(action, id) {
 		}
 	}
 
-	let saved = put('state.json', sprintf('%J\n', {
+	let job = {
 		v: 1,
 		status: 'running',
 		action: action,
@@ -265,7 +280,8 @@ function start(action, id) {
 		error: null,
 		exit_code: null,
 		upgraded: []
-	}));
+	};
+	let saved = put('state.json', sprintf('%J\n', job));
 
 	// Release lock before spawning so the detached worker acquires it cleanly.
 	lock.close();
@@ -273,8 +289,15 @@ function start(action, id) {
 		return { ok: false, error: 'state_dir' };
 
 	let rc = system([ SH, '-c', LAUNCH_SH, 'sh', WORKER, action ], 5000);
-	if (rc !== 0)
+	if (rc !== 0) {
+		// No job runs, so none may turn away the next try. A worker that did
+		// start holds the lock, or finds the job over once it has it.
+		lock = open(DIR + '/lock', 'ae', 0600);
+		if (lock?.lock('xn') === true)
+			put('state.json', sprintf('%J\n', { ...job, status: 'failed', error: 'launch_failed', finished_at: now }));
+		lock?.close();
 		return { ok: false, error: 'launch_failed' };
+	}
 
 	return { ok: true, action: action };
 }

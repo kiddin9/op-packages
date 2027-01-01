@@ -2,229 +2,7 @@
 local api = require "luci.kwall.api"
 local has_shunt_core = api.finded_com("sing-box") and true or false
 -%>
-<style>
-	.kw-mode-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 10px;
-		margin-top: 4px;
-	}
-	.kw-mode-card {
-		text-align: left;
-		padding: 12px 14px;
-		border-radius: 9px;
-		border: 1.5px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24));
-		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.04));
-		cursor: pointer;
-		color: inherit;
-		transition: border-color 0.16s ease, background-color 0.16s ease;
-	}
-	.kw-mode-card:hover {
-		border-color: var(--pw-accent, #2563eb);
-	}
-	.kw-mode-card.is-active {
-		border-color: var(--pw-accent, #2563eb);
-		background: color-mix(in srgb, var(--pw-accent, #2563eb) 9%, transparent);
-	}
-	html[data-darkmode="true"] .kw-mode-card.is-active,
-	html[data-pw-dark="1"] .kw-mode-card.is-active {
-		border-color: #60a5fa;
-		background: rgba(96, 165, 250, 0.14);
-	}
-	.kw-iface-bar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px 12px;
-		margin-top: 10px;
-		padding: 9px 12px;
-		border-radius: 8px;
-		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24));
-		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.035));
-		font-size: 12px;
-	}
-	.kw-iface-pills {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-	}
-	.kw-iface-pill {
-		padding: 3px 10px;
-		border-radius: 999px;
-		font-size: 12px;
-		font-weight: 600;
-		border: 1px solid rgba(127, 127, 127, 0.28);
-		background: rgba(127, 127, 127, 0.05);
-		color: inherit;
-		cursor: pointer;
-		transition: all 0.14s ease;
-	}
-	.kw-iface-pill:hover {
-		border-color: var(--pw-accent, #2563eb);
-	}
-	.kw-iface-pill.is-on {
-		border-color: var(--pw-accent, #2563eb);
-		background: color-mix(in srgb, var(--pw-accent, #2563eb) 14%, transparent);
-		color: var(--pw-accent, #2563eb);
-	}
-	html[data-darkmode="true"] .kw-iface-pill.is-on,
-	html[data-pw-dark="1"] .kw-iface-pill.is-on {
-		border-color: #60a5fa;
-		background: rgba(96, 165, 250, 0.2);
-		color: #93c5fd;
-	}
-	.kw-dev-matrix-sec,
-	.kw-dev-matrix-sec > .cbi-section-node {
-		max-width: 100%;
-		min-width: 0;
-		box-sizing: border-box;
-	}
-	.kw-dev-toolbar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px 12px;
-		margin-bottom: 10px;
-		max-width: 100%;
-		box-sizing: border-box;
-	}
-	.kw-dev-filter-pills {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-	}
-	.kw-filter-chip {
-		height: 28px;
-		padding: 0 11px;
-		border-radius: 999px;
-		font-size: 12px;
-		font-weight: 600;
-		border: 1px solid rgba(127, 127, 127, 0.26);
-		background: rgba(127, 127, 127, 0.05);
-		color: inherit;
-		cursor: pointer;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		box-sizing: border-box;
-	}
-	input.cbi-input-text#kw_dev_search {
-		width: 220px !important;
-		max-width: 100% !important;
-		height: 30px !important;
-		min-height: 30px !important;
-		padding: 0 10px !important;
-		font-size: 12px !important;
-		border-radius: 7px !important;
-		margin: 0 !important;
-		box-sizing: border-box !important;
-	}
-	.kw-filter-chip.is-on {
-		border-color: var(--pw-accent, #2563eb);
-		background: color-mix(in srgb, var(--pw-accent, #2563eb) 14%, transparent);
-		color: var(--pw-accent, #2563eb);
-	}
-	html[data-darkmode="true"] .kw-filter-chip.is-on,
-	html[data-pw-dark="1"] .kw-filter-chip.is-on {
-		border-color: #60a5fa;
-		background: rgba(96, 165, 250, 0.2);
-		color: #93c5fd;
-	}
-	.kw-port-box {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-		margin-top: 6px;
-		padding: 6px 8px;
-		border-radius: 7px;
-		border: 1px dashed rgba(127, 127, 127, 0.3);
-		background: rgba(127, 127, 127, 0.05);
-		font-size: 11.5px;
-	}
-	.kw-add-bar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-		margin-top: 10px;
-		padding: 10px 12px;
-		border-radius: 8px;
-		border: 1px dashed rgba(127, 127, 127, 0.28);
-		background: rgba(127, 127, 127, 0.04);
-	}
-	@media screen and (max-width: 980px) {
-		#kw_dev_table th,
-		#kw_dev_table td {
-			padding: 6px 6px !important;
-			font-size: 12px;
-		}
-	}
-	@media screen and (max-width: 860px) {
-		#kw_dev_table thead,
-		#kw_dev_table tr.table-titles {
-			display: none !important;
-		}
-		#kw_dev_table,
-		#kw_dev_table tbody {
-			display: block !important;
-			width: 100% !important;
-			max-width: 100% !important;
-			box-sizing: border-box !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) {
-			display: flex !important;
-			flex-wrap: wrap !important;
-			align-items: center !important;
-			gap: 6px 10px !important;
-			width: 100% !important;
-			max-width: 100% !important;
-			padding: 10px 12px !important;
-			margin: 0 0 8px 0 !important;
-			border-radius: 8px !important;
-			border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24)) !important;
-			background: var(--pw-sub-surface, rgba(127, 127, 127, 0.04)) !important;
-			box-sizing: border-box !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) > td {
-			display: block !important;
-			border: none !important;
-			padding: 0 !important;
-			margin: 0 !important;
-			background: transparent !important;
-			box-sizing: border-box !important;
-			min-width: 0 !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) > td[data-title]::before {
-			display: none !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) > td:nth-child(1) {
-			flex: 1 1 52% !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) > td:nth-child(2) {
-			flex: 0 1 auto !important;
-			margin-left: auto !important;
-			text-align: right !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) > td:nth-child(3) {
-			flex: 1 1 100% !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) > td:nth-child(4) {
-			flex: 1 1 100% !important;
-		}
-		#kw_dev_table tbody tr:not(.placeholder) > td:nth-child(4) select.cbi-input-select {
-			max-width: 100% !important;
-			width: 100% !important;
-		}
-		#kw_dev_search {
-			width: 100% !important;
-		}
-	}
-</style>
+<link rel="stylesheet" href="<%=resource%>/view/kwall/views/global_lan_devices_0.css?v=<%=pcdata((api or require('luci.kwall.api')).get_version())%>" />
 
 <div class="cbi-section">
 	<h3><%:Kernel LAN Access Mode & Shunt Linkage%></h3>
@@ -317,630 +95,108 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			<input id="kw_add_remarks" class="cbi-input-text" type="text" style="flex:1.1 1 170px;min-width:164px;width:auto !important;margin:0 !important;" placeholder="<%:Remark (e.g. NAS / PS5)%>" />
 			<select id="kw_add_policy" class="cbi-input-select" style="flex:1.6 1 230px;min-width:210px;max-width:310px;width:auto !important;margin:0 !important;"></select>
 			<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;flex-shrink:0;" onclick="kwAddCustomDevice(this)"><%:Add & Apply%></button>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;flex-shrink:0;" onclick="kwOpenDeviceDrawer(-1)" title="<%:Device Policy Fine-Tuning%>">⚙ <%:Tune%></button>
 		</div>
 	</div>
 </div>
 
-<script type="text/javascript">
-	//<![CDATA[
-	(function() {
-		var LIST_URL = '<%=api.url("lan_devices_list")%>';
-		var MODE_URL = '<%=api.url("lan_access_mode_save")%>';
-		var IFACE_URL = '<%=api.url("lan_ifaces_save")%>';
-		var SAVE_URL = '<%=api.url("lan_device_save")%>';
-		var SHUNT_URL = '<%=api.url("simple_shunt")%>?tab=rules';
+<div id="kw_dev_tune_drawer_mask" class="pw-side-drawer-mask" onclick="if(event.target===this)window.kwCloseDeviceDrawer()">
+	<div class="pw-side-drawer" role="dialog" aria-modal="true" aria-labelledby="kw_dtd_title">
+		<div class="pw-sd-head">
+			<h4 class="pw-sd-title" id="kw_dtd_title"><%:Device Policy Fine-Tuning%></h4>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;" onclick="window.kwCloseDeviceDrawer()">✕</button>
+		</div>
+		<div class="pw-sd-body">
+			<input type="hidden" id="kw_dtd_old_src" value="" />
+			<div id="kw_dtd_preview_bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"></div>
 
-		var kwState = {
-			mode: "default",
-			lan_ifaces: [],
-			avail_lan_ifaces: [],
-			has_shunt_core: <%=has_shunt_core and "true" or "false"%>,
-			is_shunt_active: false,
-			global_enabled: false,
-			fakedns_enabled: false,
-			udp_core_disabled: false,
-			devices: [],
-			node_options: [],
-			filter: "all"
-		};
-		var kwToastTimer = null;
+			<div style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+				<div class="pw-sd-field" id="kw_dtd_bind_sel_wrap" style="display:none;">
+					<label for="kw_dtd_bind_sel"><%:Binding Identifier%></label>
+					<select id="kw_dtd_bind_sel" class="cbi-input-select" onchange="window.kwSyncDeviceDrawerUi()"></select>
+				</div>
+				<div class="pw-sd-field" id="kw_dtd_src_inp_wrap" style="display:none;">
+					<label for="kw_dtd_src_inp"><%:MAC, IPv4/IPv6, or CIDR Subnet%></label>
+					<input id="kw_dtd_src_inp" type="text" class="cbi-input-text" placeholder="AA:BB:CC:DD:EE:FF / 192.168.1.50 / 192.168.2.0/24" spellcheck="false" oninput="window.kwSyncDeviceDrawerUi()" />
+				</div>
+				<div class="pw-sd-field">
+					<label for="kw_dtd_remarks"><%:Device Remark / Alias%></label>
+					<input id="kw_dtd_remarks" type="text" class="cbi-input-text" placeholder="<%:Optional friendly name (e.g. Living Room PS5 / Synology NAS)%>" />
+				</div>
+			</div>
 
-		function sanitizeNetStr(s, isPorts) {
-			var v = String(s == null ? "" : s)
-				.replace(/[\u200B-\u200D\uFEFF\u2060]/g, "")
-				.replace(/\u3000/g, " ")
-				.replace(/[\uFF10-\uFF19]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
-				.replace(/[，、]/g, ",")
-				.replace(/[。．]/g, ".")
-				.replace(/：/g, ":")
-				.replace(/；/g, ";")
-				.replace(/／/g, "/");
-			if (isPorts) {
-				v = v.replace(/[—–－～~\-]/g, ":").replace(/;/g, ",").replace(/\s+/g, "").replace(/,+/g, ",").replace(/^,|,$/g, "");
-			} else {
-				v = v.trim().replace(/\s+/g, "");
-			}
-			return v;
-		}
+			<div class="pw-sd-field">
+				<label for="kw_dtd_flow_pol">1. <%:Traffic Flow & Outbound Target%></label>
+				<select id="kw_dtd_flow_pol" class="cbi-input-select" onchange="window.kwSyncDeviceDrawerUi()"></select>
+			</div>
 
-		function esc(s) {
-			return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
-				return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
-			});
-		}
+			<div id="kw_dtd_port_sec" style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+				<div class="pw-sd-field">
+					<label for="kw_dtd_port_scope">2. <%:Kernel Port Interception Scope%></label>
+					<select id="kw_dtd_port_scope" class="cbi-input-select" onchange="window.kwSyncDeviceDrawerUi()">
+						<option value="follow">🌐 <%:Follow Global Forwarding Ports (Default)%></option>
+						<option value="game_mode">🚀 <%:Game Console Full-Port Accel (Non-CN TCP+UDP 1:65535)%></option>
+						<option value="port_exempt">🎮 <%:Custom Proxied Ports Only (Other High Ports Direct for NAT1)%></option>
+					</select>
+				</div>
+				<div id="kw_dtd_custom_ports_wrap" style="display:none;flex-direction:column;gap:8px;padding-top:2px;">
+					<div class="pw-sd-grid2">
+						<div class="pw-sd-field">
+							<label for="kw_dtd_tp"><%:Proxied TCP%></label>
+							<input id="kw_dtd_tp" type="text" class="cbi-input-text" value="80,443" placeholder="80,443" oninput="window.kwSyncDeviceDrawerUi()" />
+							<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px;">
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('tp','80,443')"><%:Web Only (80,443)%></button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('tp','22,25,53,80,143,443,853,5222,8080,8443')"><%:Common Ports%></button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('tp','1:65535')"><%:All (1:65535)%></button>
+							</div>
+						</div>
+						<div class="pw-sd-field">
+							<label for="kw_dtd_up"><%:Proxied UDP%></label>
+							<input id="kw_dtd_up" type="text" class="cbi-input-text" value="" placeholder="<%:Empty = All Direct%>" oninput="window.kwSyncDeviceDrawerUi()" />
+							<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px;">
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('up','')"><%:All Direct%></button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('up','443')">QUIC (443)</button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('up','1:65535')"><%:All (1:65535)%></button>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
 
-		function showToast(msg, isWarn) {
-			var el = document.getElementById("kw_dev_toast");
-			if (!el) return;
-			el.textContent = msg;
-			el.className = "pw-pill " + (isWarn ? "pw-pill-amber" : "pw-pill-green");
-			el.style.display = "inline-flex";
-			if (kwToastTimer) clearTimeout(kwToastTimer);
-			kwToastTimer = setTimeout(function() { el.style.display = "none"; }, 3800);
-		}
+			<div id="kw_dtd_dns_sec" style="display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+				<div style="display:flex;align-items:center;gap:7px;">
+					<span class="cbi-checkbox">
+						<input id="kw_dtd_nofake" type="checkbox" class="cbi-input-checkbox" onchange="window.kwSyncDeviceDrawerUi()" />
+						<label for="kw_dtd_nofake"></label>
+					</span>
+					<label for="kw_dtd_nofake" style="font-size:12.5px;font-weight:700;cursor:pointer;user-select:none;">3. 🛡 <%:Bypass FakeIP (Force Real DNS IP)%></label>
+				</div>
+				<div style="font-size:11.5px;line-height:1.45;opacity:0.78;padding-left:22px;"><%:Skip 198.18.x.x virtual IPs and return real DNS answers directly (recommended for PS5 / Switch / Xbox / banking apps; reconnect Wi-Fi once after toggling).%></div>
+			</div>
 
-		function syncUnsaved(res) {
-			if (res && typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
-				try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
-			}
-		}
+			<div id="kw_dtd_other_rules" style="display:none;padding:8px 10px;border-radius:7px;border:1px solid rgba(139,92,246,0.30);background:rgba(139,92,246,0.07);font-size:11.5px;line-height:1.45;"></div>
+			<div id="kw_dtd_err" style="display:none;padding:8px 10px;border-radius:7px;border:1px solid rgba(220,38,38,0.38);background:rgba(220,38,38,0.09);color:#dc2626;font-size:12px;font-weight:600;line-height:1.45;"></div>
+		</div>
+		<div class="pw-sd-foot">
+			<div>
+				<button type="button" id="kw_dtd_reset_btn" class="btn cbi-button cbi-button-remove" style="display:none;margin:0 !important;" onclick="window.kwResetDeviceDrawer()"><%:Reset to Default%></button>
+			</div>
+			<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="window.kwCloseDeviceDrawer()"><%:Cancel%></button>
+				<button type="button" id="kw_dtd_save_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="window.kwSaveDeviceDrawer()">⚡ <%:Save & Hot-Apply%></button>
+			</div>
+		</div>
+	</div>
+</div>
 
-		function buildPolicyOptionsHtml(selectedVal) {
-			var html = "";
-			if (kwState.mode === "whitelist") {
-				html += '<option value="default"' + (selectedVal === "default" ? ' selected="selected"' : '') + '>⚡ <%:Not Whitelisted (Kernel Direct)%></option>';
-				html += '<option value="kernel_whitelist"' + (selectedVal === "kernel_whitelist" ? ' selected="selected"' : '') + '>✓ <%:Allow Proxy (Follow Global / Shunt)%></option>';
-				html += '<option value="kernel_game_mode"' + (selectedVal === "kernel_game_mode" ? ' selected="selected"' : '') + '>🚀 <%:Game Console Accel (Full-Port 1:65535 + Real DNS)%></option>';
-				html += '<option value="kernel_port_exempt"' + (selectedVal === "kernel_port_exempt" ? ' selected="selected"' : '') + '>🎮 <%:Allow Web (80,443) · High Ports Direct (NAT1)%></option>';
-			} else {
-				html += '<option value="default"' + (selectedVal === "default" ? ' selected="selected"' : '') + '>🌐 <%:Follow Global / Default Shunt%></option>';
-				html += '<option value="kernel_game_mode"' + (selectedVal === "kernel_game_mode" ? ' selected="selected"' : '') + '>🚀 <%:Game Console Accel (Full-Port 1:65535 + Real DNS)%></option>';
-				html += '<option value="kernel_bypass"' + (selectedVal === "kernel_bypass" ? ' selected="selected"' : '') + '>⚡ <%:Kernel Direct Bypass (NAS / PT / IoT)%></option>';
-				html += '<option value="kernel_port_exempt"' + (selectedVal === "kernel_port_exempt" ? ' selected="selected"' : '') + '>🎮 <%:Gaming Port Bypass (Proxy 80,443 · UDP Direct)%></option>';
-			}
-
-			if (kwState.has_shunt_core && kwState.node_options.length > 0) {
-				var baseItems = [];
-				var byGrp = {};
-				var grpOrder = [];
-				kwState.node_options.forEach(function(it) {
-					var val = "shunt:" + it.key;
-					var entry = { val: val, label: it.label, group: it.group || "" };
-					if (!entry.group) {
-						baseItems.push(entry);
-					} else {
-						if (!byGrp[entry.group]) { byGrp[entry.group] = []; grpOrder.push(entry.group); }
-						byGrp[entry.group].push(entry);
-					}
-				});
-				var grpTitle = (kwState.mode === "whitelist")
-					? "<%:Whitelist + Pin Simple Shunt Outbound%>"
-					: "<%:Simple Shunt Device Outbound (Zero Extra RAM)%>";
-				html += '<optgroup label="' + esc(grpTitle) + '">';
-				baseItems.forEach(function(e) {
-					html += '<option value="' + esc(e.val) + '"' + (selectedVal === e.val ? ' selected="selected"' : '') + '>🔀 ' + esc(e.label) + '</option>';
-				});
-				html += '</optgroup>';
-				grpOrder.forEach(function(g) {
-					html += '<optgroup label="🔀 ' + esc(g) + '">';
-					byGrp[g].forEach(function(e) {
-						html += '<option value="' + esc(e.val) + '"' + (selectedVal === e.val ? ' selected="selected"' : '') + '>' + esc(e.label) + '</option>';
-					});
-					html += '</optgroup>';
-				});
-			}
-			return html;
-		}
-
-		function deriveCurrentSelectValue(d) {
-			if (d.kernel_policy === "port_exempt") return "kernel_port_exempt";
-			if (d.shunt_node && d.kernel_policy !== "bypass") {
-				if (kwState.mode !== "whitelist" || d.kernel_policy === "whitelist" || d.kernel_policy === "game_mode" || d.game_mode) {
-					return "shunt:" + d.shunt_node;
-				}
-			}
-			if (d.kernel_policy === "game_mode" || d.game_mode) return "kernel_game_mode";
-			if (kwState.mode === "whitelist") {
-				if (d.kernel_policy !== "whitelist") return "default";
-				return "kernel_whitelist";
-			} else {
-				if (d.kernel_policy === "bypass") return "kernel_bypass";
-				return "default";
-			}
-		}
-
-		function renderEffectivePathHtml(d) {
-			var parts = [];
-			var isGame = (d.kernel_policy === "game_mode" || !!d.game_mode);
-			if (isGame) {
-				var gmTip = "<%:Escalates non-CN TCP & UDP to full 1:65535 ports in kernel (even when global ports are restricted to common web ports) while keeping Mainland China & LAN traffic 100% direct%>";
-				parts.push('<span class="pw-pill pw-pill-blue" title="' + esc(gmTip) + '">🚀 <%:Full-Port 1:65535%> (' + (kwState.udp_core_disabled ? 'TCP' : 'TCP+UDP') + ')</span>');
-				if (kwState.udp_core_disabled) {
-					parts.push('<span class="pw-pill pw-pill-amber" title="<%:Global UDP Proxy is currently disabled or current node does not support UDP%>">⚠ <%:UDP Proxy Off%></span>');
-				}
-				if (d.shunt_node_label) {
-					var clsG = d.shunt_node === "_direct" ? "pw-pill-green" : (d.shunt_node === "_blackhole" ? "pw-pill-red" : "pw-pill-purple");
-					parts.push('<span style="opacity:0.65;">→</span> <span class="pw-pill ' + clsG + '">🔀 ' + esc(d.shunt_node_label) + '</span>');
-				} else {
-					parts.push('<span style="opacity:0.65;">→</span> <span class="pw-pill pw-pill-slate"><%:Default Shunt / Global%></span>');
-				}
-			} else if (kwState.mode === "whitelist") {
-				if (d.kernel_policy === "port_exempt") {
-					var tp = d.tcp_ports || "80,443";
-					var up = (!d.udp_ports || d.udp_ports === "disable") ? "<%:Direct%>" : d.udp_ports;
-					parts.push('<span class="pw-pill pw-pill-amber">🎮 <%:Whitelisted%> (TCP ' + esc(tp) + ' / UDP ' + esc(up) + ')</span>');
-					if (d.shunt_node_label) {
-						parts.push('<span style="opacity:0.65;">→</span> <span class="pw-pill pw-pill-blue">🔀 ' + esc(d.shunt_node_label) + '</span>');
-					}
-				} else if (d.kernel_policy === "whitelist") {
-					parts.push('<span class="pw-pill pw-pill-green">✓ <%:Whitelisted%></span>');
-					if (d.shunt_node_label) {
-						var cls = d.shunt_node === "_direct" ? "pw-pill-slate" : (d.shunt_node === "_blackhole" ? "pw-pill-red" : "pw-pill-blue");
-						parts.push('<span style="opacity:0.65;">→</span> <span class="pw-pill ' + cls + '">🔀 ' + esc(d.shunt_node_label) + '</span>');
-					} else {
-						parts.push('<span style="opacity:0.65;">→</span> <span class="pw-pill pw-pill-slate"><%:Default Shunt / Global%></span>');
-					}
-				} else {
-					parts.push('<span class="pw-pill pw-pill-slate">⚡ <%:Kernel Direct (Unwhitelisted)%></span>');
-				}
-			} else {
-				if (d.kernel_policy === "bypass") {
-					parts.push('<span class="pw-pill pw-pill-green">⚡ <%:Kernel Direct Bypass (FlowOffload / NAT1)%></span>');
-				} else if (d.kernel_policy === "port_exempt") {
-					var tp2 = d.tcp_ports || "80,443";
-					var up2 = (!d.udp_ports || d.udp_ports === "disable") ? "<%:Direct%>" : d.udp_ports;
-					parts.push('<span class="pw-pill pw-pill-amber">🎮 TCP ' + esc(tp2) + ' / UDP ' + esc(up2) + '</span>');
-					if (d.shunt_node_label) {
-						parts.push('<span style="opacity:0.65;">→</span> <span class="pw-pill pw-pill-blue">🔀 ' + esc(d.shunt_node_label) + '</span>');
-					} else {
-						parts.push('<span style="opacity:0.65;">→</span> <span class="pw-pill pw-pill-slate"><%:Default Shunt%></span>');
-					}
-				} else if (d.shunt_node_label) {
-					var cls2 = d.shunt_node === "_direct" ? "pw-pill-green" : (d.shunt_node === "_blackhole" ? "pw-pill-red" : "pw-pill-blue");
-					parts.push('<span class="pw-pill ' + cls2 + '">🔀 ' + esc(d.shunt_node_label) + '</span>');
-					if (!kwState.is_shunt_active && kwState.has_shunt_core) {
-						parts.push('<a href="' + SHUNT_URL + '" class="pw-pill pw-pill-amber" style="text-decoration:none;" title="<%:Simple Shunt is not currently selected as the active global node%>">⚠ <%:Enable Simple Shunt%> →</a>');
-					}
-				} else {
-					parts.push('<span class="pw-pill pw-pill-slate">🌐 <%:Follow Global / Default Shunt%></span>');
-				}
-			}
-
-			if (Array.isArray(d.other_shunt_rules) && d.other_shunt_rules.length > 0) {
-				var names = d.other_shunt_rules.join(", ");
-				if (d.effective_kernel_blocked) {
-					parts.push('<a href="' + SHUNT_URL + '" class="pw-pill pw-pill-amber" style="text-decoration:none;" title="<%:Kernel bypass takes precedence before traffic reaches this Simple Shunt rule%>">⚠ <%:Shunt Rule Shadowed%>: ' + esc(names) + '</a>');
-				} else {
-					parts.push('<a href="' + SHUNT_URL + '" class="pw-pill pw-pill-purple" style="text-decoration:none;">📌 ' + esc(names) + '</a>');
-				}
-			}
-			if (d.no_fakeip && !d.effective_kernel_blocked) {
-				parts.push('<span class="pw-pill pw-pill-amber" title="<%:Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)%>">🛡 <%:Real DNS (No FakeIP)%></span>');
-			}
-			return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;">' + parts.join("") + '</div>';
-		}
-
-		function syncModeCardsAndStats() {
-			var isWl = (kwState.mode === "whitelist");
-			var cDef = document.getElementById("kw_mode_card_default");
-			var cWl = document.getElementById("kw_mode_card_whitelist");
-			var bDef = document.getElementById("kw_mode_badge_default");
-			var bWl = document.getElementById("kw_mode_badge_whitelist");
-			if (cDef) cDef.classList.toggle("is-active", !isWl);
-			if (cWl) cWl.classList.toggle("is-active", isWl);
-			if (bDef) bDef.style.display = !isWl ? "inline-flex" : "none";
-			if (bWl) {
-				bWl.style.display = isWl ? "inline-flex" : "none";
-				bWl.className = "pw-pill pw-pill-green";
-			}
-
-			var onlineCnt = 0, bypassCnt = 0, wlCnt = 0, gameCnt = 0, portCnt = 0, shuntCnt = 0, noFakeCnt = 0;
-			kwState.devices.forEach(function(d) {
-				if (d.online) onlineCnt++;
-				if (d.kernel_policy === "bypass") bypassCnt++;
-				if (d.kernel_policy === "whitelist") wlCnt++;
-				if (d.kernel_policy === "game_mode" || d.game_mode) { gameCnt++; wlCnt++; }
-				if (d.kernel_policy === "port_exempt") { portCnt++; wlCnt++; }
-				if (d.shunt_node) shuntCnt++;
-				if (d.no_fakeip && !d.effective_kernel_blocked) noFakeCnt++;
-			});
-
-			var pills = [];
-			pills.push('<span class="pw-pill pw-pill-blue"><%:LAN Devices%>: ' + onlineCnt + '</span>');
-			if (isWl) {
-				pills.push('<span class="pw-pill pw-pill-green">✓ <%:Whitelisted%>: ' + wlCnt + '</span>');
-			} else {
-				pills.push('<span class="pw-pill pw-pill-green">⚡ <%:Kernel Direct Bypass%>: ' + bypassCnt + '</span>');
-			}
-			if (gameCnt > 0) {
-				pills.push('<span class="pw-pill pw-pill-blue">🚀 <%:Game Accel%>: ' + gameCnt + '</span>');
-			}
-			if (portCnt > 0) {
-				pills.push('<span class="pw-pill pw-pill-amber">🎮 <%:Port Exempt%>: ' + portCnt + '</span>');
-			}
-			if (noFakeCnt > 0) {
-				pills.push('<span class="pw-pill pw-pill-amber">🛡 <%:No FakeIP%>: ' + noFakeCnt + '</span>');
-			}
-			if (kwState.has_shunt_core) {
-				pills.push('<span class="pw-pill pw-pill-purple">🔀 <%:Shunt Device Rules%>: ' + shuntCnt + '</span>');
-			}
-			var statBox = document.getElementById("kw_dev_stat_pills");
-			if (statBox) statBox.innerHTML = pills.join(" ");
-
-			var addSel = document.getElementById("kw_add_policy");
-			if (addSel) {
-				var defAdd = isWl ? "kernel_whitelist" : "kernel_bypass";
-				addSel.innerHTML = buildPolicyOptionsHtml(defAdd);
-			}
-		}
-
-		window.kwSetFilter = function(flt) {
-			kwState.filter = flt || "all";
-			document.querySelectorAll(".kw-filter-chip").forEach(function(btn) {
-				btn.classList.toggle("is-on", btn.getAttribute("data-flt") === kwState.filter);
-			});
-			window.kwRenderDeviceTable();
-		};
-
-		window.kwRenderDeviceTable = function() {
-			var tbody = document.getElementById("kw_dev_tbody");
-			if (!tbody) return;
-			var q = (document.getElementById("kw_dev_search")?.value || "").trim().toLowerCase();
-			var rows = kwState.devices.filter(function(d) {
-				var hasCfg = (d.kernel_policy && d.kernel_policy !== "none") || !!d.no_fakeip || !!d.shunt_node || (d.other_shunt_rules && d.other_shunt_rules.length > 0);
-				if (kwState.filter === "configured" && !hasCfg) return false;
-				if (kwState.filter === "kernel" && (!d.kernel_policy || d.kernel_policy === "none")) return false;
-				if (kwState.filter === "shunt" && !d.shunt_node && !(d.other_shunt_rules && d.other_shunt_rules.length > 0)) return false;
-				if (q) {
-					var hay = ((d.name || "") + " " + (d.ip || "") + " " + (d.mac || "") + " " + (d.source || "") + " " + (d.shunt_node_label || "")).toLowerCase();
-					if (hay.indexOf(q) === -1) return false;
-				}
-				return true;
-			});
-
-			if (!rows.length) {
-				tbody.innerHTML = '<tr class="tr placeholder"><td class="td" colspan="4" style="text-align:center;padding:18px;opacity:0.7;"><%:No matching LAN devices found.%></td></tr>';
-				return;
-			}
-
-			tbody.innerHTML = rows.map(function(d, idx) {
-				var curVal = deriveCurrentSelectValue(d);
-				var dotColor = d.online ? "#16a34a" : "#94a3b8";
-				var dotTitle = d.online ? "<%:Online in DHCP/ARP%>" : "<%:Configured Offline Rule%>";
-				var titleTxt = d.name || d.ip || d.source;
-				var idParts = [];
-				if (d.ip) idParts.push('<code style="font-size:12px;">' + esc(d.ip) + '</code>');
-				if (d.mac) idParts.push('<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;opacity:0.8;">' + esc(d.mac) + '</span>');
-				if (!d.ip && !d.mac && d.source) idParts.push('<code style="font-size:12px;">' + esc(d.source) + '</code>');
-				if (d.rule_by_dynamic_ip) {
-					var rebindBtn = d.mac
-						? (' <button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:0 6px;font-size:10.5px;line-height:1.5;" data-mac="' + esc(d.mac) + '" data-name="' + esc(d.name || "") + '" data-pol="' + esc(curVal) + '" data-tp="' + esc(d.tcp_ports || "80,443") + '" data-up="' + esc(d.udp_ports || "disable") + '" onclick="kwRebindDeviceToMac(this)"><%:Bind MAC%></button>')
-						: '';
-					idParts.push('<div style="margin-top:2px;display:flex;flex-wrap:wrap;align-items:center;gap:4px;"><span class="pw-pill pw-pill-amber" style="font-size:10.5px;" title="<%:This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease.%>">⚠ <%:Dynamic IP%></span>' + rebindBtn + '</div>');
-				}
-
-				var portEditor = "";
-				if (curVal === "kernel_port_exempt") {
-					var tpVal = d.tcp_ports || "80,443";
-					var upVal = (!d.udp_ports || d.udp_ports === "disable") ? "" : d.udp_ports;
-					portEditor = '<div class="kw-port-box">'
-						+ '<span><%:Proxied TCP%>:</span>'
-						+ '<input type="text" class="cbi-input-text kw-tp-inp" style="width:96px !important;margin:0 !important;padding:1px 6px;font-size:11.5px;" value="' + esc(tpVal) + '" placeholder="80,443" />'
-						+ '<span><%:Proxied UDP%>:</span>'
-						+ '<input type="text" class="cbi-input-text kw-up-inp" style="width:96px !important;margin:0 !important;padding:1px 6px;font-size:11.5px;" value="' + esc(upVal) + '" placeholder="<%:Empty = All Direct%>" />'
-						+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:1px 8px;font-size:11.5px;" data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" onclick="kwSavePortExempt(this)"><%:Save Ports%></button>'
-						+ '</div>';
-				}
-
-				var isGameOn = (d.kernel_policy === "game_mode" || !!d.game_mode);
-				var showGameChip = !d.effective_kernel_blocked && !!d.shunt_node && d.shunt_node !== "_direct" && d.shunt_node !== "_blackhole" && d.kernel_policy !== "port_exempt";
-				var showNoFakeToggle = !d.effective_kernel_blocked && (kwState.fakedns_enabled || d.no_fakeip || isGameOn);
-				var subChips = [];
-				if (showGameChip) {
-					subChips.push('<button type="button" class="pw-bare-btn kw-filter-chip' + (isGameOn ? ' is-on' : '') + '" style="font-size:11px;padding:1px 8px;" '
-						+ 'title="<%:Enable full 1:65535 TCP+UDP non-CN port acceleration for this console alongside its pinned Simple Shunt node%>" '
-						+ 'data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" data-gm="' + (isGameOn ? '0' : '1') + '" onclick="kwToggleGameMode(this)">'
-						+ (isGameOn ? '🚀 <%:Full-Port Accel%> ✓' : '🚀 <%:Full-Port Accel%>') + '</button>');
-				}
-				if (showNoFakeToggle) {
-					subChips.push('<button type="button" class="pw-bare-btn kw-filter-chip' + (d.no_fakeip ? ' is-on' : '') + '" style="font-size:11px;padding:1px 8px;" '
-						+ 'title="<%:Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling.%>" '
-						+ 'data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" data-nf="' + (d.no_fakeip ? '0' : '1') + '" onclick="kwToggleNoFakeIp(this)">'
-						+ (d.no_fakeip ? '🛡 <%:FakeIP Disabled%> ✓' : '🛡 <%:Disable FakeIP%>') + '</button>');
-				}
-				var noFakeBtn = subChips.length
-					? ('<div style="margin-top:5px;display:flex;flex-wrap:wrap;align-items:center;gap:5px;">' + subChips.join("") + '</div>')
-					: '';
-				var delBtn = (!d.online && ((d.kernel_policy && d.kernel_policy !== "none") || d.no_fakeip || d.shunt_node))
-					? (' <button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:2px 8px;font-size:12px;" title="<%:Remove%>" data-src="' + esc(d.source) + '" onclick="kwRemoveOfflineDevice(this)">×</button>')
-					: '';
-
-				return '<tr class="tr cbi-section-table-row cbi-rowstyle-' + (idx % 2 + 1) + '">'
-					+ '<td class="td cbi-value-field" data-title="<%:Device / Hostname%>" style="text-align:left;">'
-					+ '<div style="display:flex;align-items:center;gap:7px;">'
-					+ '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + dotColor + ';flex-shrink:0;" title="' + esc(dotTitle) + '"></span>'
-					+ '<b style="font-size:13px;">' + esc(titleTxt) + '</b>'
-					+ '</div></td>'
-					+ '<td class="td cbi-value-field" data-title="<%:IP / MAC Identifier%>" style="text-align:left;">'
-					+ '<div style="display:flex;flex-direction:column;gap:2px;">' + idParts.join("") + '</div></td>'
-					+ '<td class="td cbi-value-field" data-title="<%:Effective Kernel → Shunt Path%>" style="text-align:left;">'
-					+ renderEffectivePathHtml(d) + '</td>'
-					+ '<td class="td cbi-value-field" data-title="<%:Unified Policy%>" style="text-align:left;">'
-					+ '<div style="display:flex;align-items:center;gap:6px;">'
-					+ '<select class="cbi-input-select" style="width:100% !important;min-width:160px;max-width:215px;margin:0 !important;font-size:12.5px;" data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" onchange="kwOnPolicyChange(this)">'
-					+ buildPolicyOptionsHtml(curVal)
-					+ '</select>' + delBtn + '</div>'
-					+ portEditor + noFakeBtn
-					+ '</td></tr>';
-			}).join("");
-		};
-
-		window.kwToggleGameMode = function(btn) {
-			if (!btn) return;
-			var src = btn.getAttribute('data-src') || '';
-			var name = btn.getAttribute('data-name') || '';
-			var wantGm = btn.getAttribute('data-gm') || '0';
-			if (!src) return;
-			btn.disabled = true;
-			var fd = new FormData();
-			fd.append('action', 'toggle_gamemode');
-			fd.append('source', src);
-			fd.append('remarks', name);
-			fd.append('game_mode', wantGm);
-			fetch(SAVE_URL, { method: 'POST', body: fd })
-				.then(function(r) { return r.json(); })
-				.then(function(res) {
-					btn.disabled = false;
-					if (!res || !res.ok) {
-						showToast((res && res.message) || '<%:Error%>', true);
-						return;
-					}
-					syncUnsaved(res);
-					showToast((res.hot ? '⚡ ' : '↻ ') + (res.summary || '<%:Saved%>'), false);
-					window.kwLoadDevices(false);
-				})
-				.catch(function() {
-					btn.disabled = false;
-					showToast('<%:Network Error%>', true);
-				});
-		};
-
-		window.kwToggleNoFakeIp = function(btn) {
-			if (!btn) return;
-			var src = btn.getAttribute('data-src') || '';
-			var name = btn.getAttribute('data-name') || '';
-			var wantNf = btn.getAttribute('data-nf') || '0';
-			if (!src) return;
-			btn.disabled = true;
-			var fd = new FormData();
-			fd.append('action', 'toggle_nofakeip');
-			fd.append('source', src);
-			fd.append('remarks', name);
-			fd.append('no_fakeip', wantNf);
-			fetch(SAVE_URL, { method: 'POST', body: fd })
-				.then(function(r) { return r.json(); })
-				.then(function(res) {
-					btn.disabled = false;
-					if (!res || !res.ok) {
-						showToast((res && res.message) || '<%:Error%>', true);
-						return;
-					}
-					syncUnsaved(res);
-					showToast((res.hot ? '⚡ ' : '↻ ') + (res.summary || '<%:Saved%>'), false);
-					window.kwLoadDevices(false);
-				})
-				.catch(function() {
-					btn.disabled = false;
-					showToast('<%:Network Error%>', true);
-				});
-		};
-
-		window.kwSwitchAccessMode = function(newMode) {
-			if (newMode !== "default" && newMode !== "whitelist") return;
-			if (newMode === kwState.mode) return;
-			var fd = new FormData();
-			fd.append("mode", newMode);
-			fetch(MODE_URL, { method: "POST", body: fd })
-				.then(function(r) { return r.json(); })
-				.then(function(res) {
-					if (!res || !res.ok) {
-						showToast((res && res.message) || "<%:Error%>", true);
-						return;
-					}
-					syncUnsaved(res);
-					showToast("⚡ " + (res.message || "<%:Access mode updated%>"), false);
-					window.kwLoadDevices(false);
-				});
-		};
-
-		function postDevicePolicy(source, name, policy, tcpPorts, udpPorts, cb, clearAll) {
-			var fd = new FormData();
-			fd.append("source", source);
-			fd.append("remarks", name || "");
-			fd.append("policy", policy);
-			if (clearAll) fd.append("clear_all", "1");
-			if (tcpPorts != null) fd.append("tcp_ports", tcpPorts);
-			if (udpPorts != null) fd.append("udp_ports", udpPorts);
-			fetch(SAVE_URL, { method: "POST", body: fd })
-				.then(function(r) { return r.json(); })
-				.then(function(res) {
-					if (!res || !res.ok) {
-						showToast((res && res.message) || "<%:Error%>", true);
-						if (cb) cb(false);
-						return;
-					}
-					syncUnsaved(res);
-					showToast((res.hot ? "⚡ " : "↻ ") + (res.summary || "<%:Saved%>"), !res.hot && res.reloaded);
-					window.kwLoadDevices(false);
-					if (cb) cb(true);
-				})
-				.catch(function() {
-					showToast("<%:Network Error%>", true);
-					if (cb) cb(false);
-				});
-		}
-
-		window.kwRebindDeviceToMac = function(btn) {
-			if (!btn) return;
-			var mac = btn.getAttribute("data-mac") || "";
-			if (!mac) return;
-			var name = btn.getAttribute("data-name") || "";
-			var pol = btn.getAttribute("data-pol") || "default";
-			var tp = (pol === "kernel_port_exempt") ? (btn.getAttribute("data-tp") || "80,443") : null;
-			var up = (pol === "kernel_port_exempt") ? (btn.getAttribute("data-up") || "disable") : null;
-			btn.disabled = true;
-			postDevicePolicy(mac, name, pol, tp, up, function() {
-				btn.disabled = false;
-			});
-		};
-
-		window.kwOnPolicyChange = function(sel) {
-			if (!sel) return;
-			var src = sel.getAttribute("data-src") || "";
-			var name = sel.getAttribute("data-name") || "";
-			var pol = sel.value || "default";
-			sel.disabled = true;
-			postDevicePolicy(src, name, pol, (pol === "kernel_port_exempt" ? "80,443" : null), (pol === "kernel_port_exempt" ? "disable" : null), function() {
-				sel.disabled = false;
-			});
-		};
-
-		window.kwSavePortExempt = function(btn) {
-			if (!btn) return;
-			var box = btn.closest(".kw-port-box");
-			if (!box) return;
-			var tpInp = box.querySelector(".kw-tp-inp");
-			var upInp = box.querySelector(".kw-up-inp");
-			var tp = sanitizeNetStr(tpInp ? tpInp.value : "", true) || "disable";
-			var up = sanitizeNetStr(upInp ? upInp.value : "", true) || "disable";
-			if (tpInp && tp !== "disable") tpInp.value = tp;
-			if (upInp && up !== "disable") upInp.value = up;
-			btn.disabled = true;
-			postDevicePolicy(btn.getAttribute("data-src") || "", btn.getAttribute("data-name") || "", "kernel_port_exempt", tp, up, function() {
-				btn.disabled = false;
-			});
-		};
-
-		window.kwRemoveOfflineDevice = function(btn) {
-			if (!btn) return;
-			var src = btn.getAttribute("data-src") || "";
-			if (!src) return;
-			btn.disabled = true;
-			postDevicePolicy(src, "", "default", null, null, function() {
-				btn.disabled = false;
-			}, true);
-		};
-
-		window.kwAddCustomDevice = function(btn) {
-			var srcInp = document.getElementById("kw_add_source");
-			var rmkInp = document.getElementById("kw_add_remarks");
-			var polSel = document.getElementById("kw_add_policy");
-			var src = sanitizeNetStr(srcInp ? srcInp.value : "", false);
-			if (srcInp && src) srcInp.value = src;
-			if (!src) {
-				if (srcInp) srcInp.focus();
-				return;
-			}
-			var pol = polSel ? polSel.value : "kernel_bypass";
-			if (btn) btn.disabled = true;
-			postDevicePolicy(src, (rmkInp?.value || "").trim(), pol, (pol === "kernel_port_exempt" ? "80,443" : null), (pol === "kernel_port_exempt" ? "disable" : null), function(ok) {
-				if (btn) btn.disabled = false;
-				if (ok) {
-					if (srcInp) srcInp.value = "";
-					if (rmkInp) rmkInp.value = "";
-				}
-			});
-		};
-
-
-		function renderIfacePills() {
-			var box = document.getElementById("kw_iface_pills");
-			if (!box) return;
-			var sel = Array.isArray(kwState.lan_ifaces) ? kwState.lan_ifaces : [];
-			var avail = Array.isArray(kwState.avail_lan_ifaces) ? kwState.avail_lan_ifaces : [];
-			var seen = {};
-			var items = [];
-			avail.forEach(function(it) {
-				if (it && it.name && !seen[it.name]) {
-					seen[it.name] = true;
-					items.push({ name: it.name, label: it.label || it.name });
-				}
-			});
-			sel.forEach(function(nm) {
-				if (nm && !seen[nm]) {
-					seen[nm] = true;
-					items.push({ name: nm, label: nm });
-				}
-			});
-			var isAll = sel.length === 0;
-			var html = '<button type="button" class="pw-bare-btn kw-iface-pill' + (isAll ? ' is-on' : '') + '" onclick="kwToggleLanIface(\'\')">'
-				+ (isAll ? '✓ ' : '') + '<%:All LAN Interfaces (Default)%></button>';
-			items.forEach(function(it) {
-				var on = !isAll && sel.indexOf(it.name) !== -1;
-				html += '<button type="button" class="pw-bare-btn kw-iface-pill' + (on ? ' is-on' : '') + '" data-ifname="' + esc(it.name) + '" onclick="kwToggleLanIface(this.getAttribute(\'data-ifname\'))">'
-					+ (on ? '✓ ' : '') + esc(it.label) + '</button>';
-			});
-			box.innerHTML = html;
-		}
-
-		window.kwToggleLanIface = function(ifname) {
-			var cur = Array.isArray(kwState.lan_ifaces) ? kwState.lan_ifaces.slice() : [];
-			if (!ifname) {
-				if (cur.length === 0) return;
-				cur = [];
-			} else {
-				var idx = cur.indexOf(ifname);
-				if (idx !== -1) {
-					cur.splice(idx, 1);
-				} else {
-					cur.push(ifname);
-				}
-			}
-			var fd = new FormData();
-			fd.append("ifaces", cur.join(" "));
-			fetch(IFACE_URL, { method: "POST", body: fd })
-				.then(function(r) { return r.json(); })
-				.then(function(res) {
-					if (!res || !res.ok) {
-						showToast((res && res.message) || "<%:Failed to update LAN interface scope%>", true);
-						return;
-					}
-					kwState.lan_ifaces = Array.isArray(res.lan_ifaces) ? res.lan_ifaces : [];
-					renderIfacePills();
-					syncUnsaved(res);
-					showToast("✓ " + (res.message || "<%:Updated%>"), false);
-				})
-				.catch(function() {
-					showToast("<%:Network Error%>", true);
-				});
-		};
-
-		window.kwLoadDevices = function(manualToast) {
-			XHR.get(LIST_URL, { full: "1" }, function(x, data) {
-				if (!x || x.status !== 200 || !data || !data.ok) {
-					showToast("<%:Failed to load LAN devices%>", true);
-					return;
-				}
-				kwState.mode = data.lan_access_mode || "default";
-				kwState.lan_ifaces = Array.isArray(data.lan_ifaces) ? data.lan_ifaces : [];
-				kwState.avail_lan_ifaces = Array.isArray(data.avail_lan_ifaces) ? data.avail_lan_ifaces : [];
-				kwState.has_shunt_core = !!data.has_shunt_core;
-				kwState.is_shunt_active = !!data.is_shunt_active;
-				kwState.global_enabled = !!data.global_enabled;
-				kwState.fakedns_enabled = !!data.fakedns_enabled;
-				kwState.udp_core_disabled = !!data.udp_core_disabled;
-				kwState.devices = Array.isArray(data.devices) ? data.devices : [];
-				kwState.node_options = Array.isArray(data.node_options) ? data.node_options : [];
-				syncModeCardsAndStats();
-				renderIfacePills();
-				window.kwRenderDeviceTable();
-				if (manualToast) showToast("✓ <%:LAN device list refreshed%>", false);
-			});
-		};
-
-		document.addEventListener("DOMContentLoaded", function() {
-			window.kwLoadDevices(false);
-		});
-	})();
-	//]]>
-</script>
+<% do
+	local _kj = require('luci.jsonc').stringify
+	local _ki = (_kj({ ["Not Whitelisted (Kernel Direct)"] = translate("Not Whitelisted (Kernel Direct)"), ["Allow Proxy (Follow Global / Shunt)"] = translate("Allow Proxy (Follow Global / Shunt)"), ["Game Console Accel (Full-Port 1:65535 + Real DNS)"] = translate("Game Console Accel (Full-Port 1:65535 + Real DNS)"), ["Allow Web (80,443) · High Ports Direct (NAT1)"] = translate("Allow Web (80,443) · High Ports Direct (NAT1)"), ["Follow Global / Default Shunt"] = translate("Follow Global / Default Shunt"), ["Kernel Direct Bypass (NAS / PT / IoT)"] = translate("Kernel Direct Bypass (NAS / PT / IoT)"), ["Gaming Port Bypass (Proxy 80,443 · UDP Direct)"] = translate("Gaming Port Bypass (Proxy 80,443 · UDP Direct)"), ["Whitelist + Pin Simple Shunt Outbound"] = translate("Whitelist + Pin Simple Shunt Outbound"), ["Simple Shunt Device Outbound (Zero Extra RAM)"] = translate("Simple Shunt Device Outbound (Zero Extra RAM)"), ["Escalates non-CN TCP & UDP to full 1:65535 ports in kernel (even when global ports are restricted to common web ports) while keeping Mainland China & LAN traffic 100% direct"] = translate("Escalates non-CN TCP & UDP to full 1:65535 ports in kernel (even when global ports are restricted to common web ports) while keeping Mainland China & LAN traffic 100% direct"), ["Full-Port 1:65535"] = translate("Full-Port 1:65535"), ["Global UDP Proxy is currently disabled or current node does not support UDP"] = translate("Global UDP Proxy is currently disabled or current node does not support UDP"), ["UDP Proxy Off"] = translate("UDP Proxy Off"), ["Default Shunt / Global"] = translate("Default Shunt / Global"), ["Direct"] = translate("Direct"), ["Whitelisted"] = translate("Whitelisted"), ["Kernel Direct (Unwhitelisted)"] = translate("Kernel Direct (Unwhitelisted)"), ["Kernel Direct Bypass (FlowOffload / NAT1)"] = translate("Kernel Direct Bypass (FlowOffload / NAT1)"), ["Default Shunt"] = translate("Default Shunt"), ["Simple Shunt is not currently selected as the active global node"] = translate("Simple Shunt is not currently selected as the active global node"), ["Enable Simple Shunt"] = translate("Enable Simple Shunt"), ["Kernel bypass takes precedence before traffic reaches this Simple Shunt rule"] = translate("Kernel bypass takes precedence before traffic reaches this Simple Shunt rule"), ["Shunt Rule Shadowed"] = translate("Shunt Rule Shadowed"), ["Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)"] = translate("Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)"), ["Real DNS (No FakeIP)"] = translate("Real DNS (No FakeIP)"), ["LAN Devices"] = translate("LAN Devices"), ["Kernel Direct Bypass"] = translate("Kernel Direct Bypass"), ["Game Accel"] = translate("Game Accel"), ["Port Exempt"] = translate("Port Exempt"), ["No FakeIP"] = translate("No FakeIP"), ["Shunt Device Rules"] = translate("Shunt Device Rules"), ["No matching LAN devices found."] = translate("No matching LAN devices found."), ["Online in DHCP/ARP"] = translate("Online in DHCP/ARP"), ["Configured Offline Rule"] = translate("Configured Offline Rule"), ["Bind MAC"] = translate("Bind MAC"), ["This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease."] = translate("This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease."), ["Dynamic IP"] = translate("Dynamic IP"), ["Proxied TCP"] = translate("Proxied TCP"), ["Proxied UDP"] = translate("Proxied UDP"), ["Empty = All Direct"] = translate("Empty = All Direct"), ["Save Ports"] = translate("Save Ports"), ["Enable full 1:65535 TCP+UDP non-CN port acceleration for this console alongside its pinned Simple Shunt node"] = translate("Enable full 1:65535 TCP+UDP non-CN port acceleration for this console alongside its pinned Simple Shunt node"), ["Full-Port Accel"] = translate("Full-Port Accel"), ["Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling."] = translate("Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling."), ["FakeIP Disabled"] = translate("FakeIP Disabled"), ["Disable FakeIP"] = translate("Disable FakeIP"), ["Remove"] = translate("Remove"), ["Device / Hostname"] = translate("Device / Hostname"), ["IP / MAC Identifier"] = translate("IP / MAC Identifier"), ["Effective Kernel → Shunt Path"] = translate("Effective Kernel → Shunt Path"), ["Unified Policy"] = translate("Unified Policy"), ["Error"] = translate("Error"), ["Saved"] = translate("Saved"), ["Network Error"] = translate("Network Error"), ["Access mode updated"] = translate("Access mode updated"), ["All LAN Interfaces (Default)"] = translate("All LAN Interfaces (Default)"), ["Failed to update LAN interface scope"] = translate("Failed to update LAN interface scope"), ["Updated"] = translate("Updated"), ["Failed to load LAN devices"] = translate("Failed to load LAN devices"), ["LAN device list refreshed"] = translate("LAN device list refreshed"), ["Tune"] = translate("Tune"), ["Device Policy Fine-Tuning"] = translate("Device Policy Fine-Tuning"), ["Add Offline Device / Subnet Rule"] = translate("Add Offline Device / Subnet Rule"), ["Bind by MAC Address (Recommended, survives DHCP IP changes)"] = translate("Bind by MAC Address (Recommended, survives DHCP IP changes)"), ["Match by IP Address"] = translate("Match by IP Address"), ["Static DHCP Lease"] = translate("Static DHCP Lease"), ["Not true format, please re-enter!"] = translate("Not true format, please re-enter!"), ["Invalid port or port range (e.g. 80,443,1000:2000)"] = translate("Invalid port or port range (e.g. 80,443,1000:2000)"), ["Saving..."] = translate("Saving...") })):gsub('</', '<\\/')
+	local _kv = (_kj({ ["url_lan_devices_list"] = tostring((api.url("lan_devices_list")) or ''), ["url_lan_access_mode_save"] = tostring((api.url("lan_access_mode_save")) or ''), ["url_lan_ifaces_save"] = tostring((api.url("lan_ifaces_save")) or ''), ["url_lan_device_save"] = tostring((api.url("lan_device_save")) or ''), ["url_simple_shunt"] = tostring((api.url("simple_shunt")) or '') })):gsub('</', '<\\/')
+	local function _kr(v) local rs = tostring(v == nil and '' or v); return (rs ~= '') and rs or 'null' end
+	local _kr_str = table.concat({ "has_shunt_core:" .. _kr((has_shunt_core and "true" or "false")) }, ',')
+	write('<script>')
+	if _ki then write('Object.assign((window._KWL_I18N=window._KWL_I18N||{}),' .. _ki .. ');') end
+	write('(window.__KWL_Q=window.__KWL_Q||{}).global_lan_devices_0=(window.__KWL_Q.global_lan_devices_0||[]);window.__KWL_Q.global_lan_devices_0.push({V:' .. _kv .. ',R:{' .. _kr_str .. '}});</script>\n')
+end -%>
+<script src="<%=resource%>/view/kwall/views/global_lan_devices_0.js?v=<%=pcdata((api or require('luci.kwall.api')).get_version())%>"></script>

@@ -18,6 +18,7 @@ const media = join(root, 'htdocs/luci-static/carbon');
 const i18n = join(media, 'i18n');
 const files = [
 	join(media, 'carbon.css'),
+	join(media, 'update-page.css'),
 	join(media, 'carbon.js'),
 	join(media, 'topology.js'),
 	join(media, 'brands.js'),

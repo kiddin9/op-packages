@@ -97,7 +97,7 @@ local menu_changed = map.pw_menu_changed and true or false
 				try {
 					var u = new URL(window.location.href);
 					u.searchParams.set("tab", tabKey);
-					window.location.replace(u.pathname + u.search + u.hash);
+					window.location.replace(u.pathname + (u.search ? u.search.replace(/\+/g, "%20") : "") + u.hash);
 					return;
 				} catch (e) {}
 			}
@@ -161,7 +161,7 @@ local menu_changed = map.pw_menu_changed and true or false
 					var u = new URL(window.location.href);
 					if (u.searchParams.has("tab")) {
 						u.searchParams.delete("tab");
-						window.history.replaceState(null, "", u.pathname + (u.search || "") + (u.hash || ""));
+						window.history.replaceState(null, "", u.pathname + (u.search ? u.search.replace(/\+/g, "%20") : "") + (u.hash || ""));
 					}
 				}
 				setTimeout(refreshCbiDepends, 20);
@@ -212,7 +212,7 @@ local menu_changed = map.pw_menu_changed and true or false
 			}
 			window.pwEvaluatePureActionTab = function() {
 				if (typeof window.pwSetPureActionTab !== "function") return;
-				var pureTabs = { "srs_view": true, "topology": true, "list": true, "pin_lists": true };
+				var pureTabs = { "topology": true, "list": true, "pin_lists": true };
 				var activeLi = document.querySelector("#pw_nodemgr_tabs > li.cbi-tab")
 					|| document.querySelector("#pw_shunt_flat_tabs > li.cbi-tab")
 					|| document.querySelector("ul.cbi-tabmenu:not(#pw_shunt_flat_tabs) > li.cbi-tab");

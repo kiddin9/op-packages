@@ -4,9 +4,17 @@ api.set_default_cbi()
 local m = Map(api.s_config)
 m.redirect = api.url("server")
 
-if not arg[1] or not m:get(arg[1]) then
+if not arg[1] then
 	luci.http.redirect(m.redirect)
 	return
+end
+
+if not m:get(arg[1]) then
+	if not api.is_ephemeral_draft_id(arg[1], "usr_new_") then
+		luci.http.redirect(m.redirect)
+		return
+	end
+	api.prepare_ephemeral_cbi_draft(m, arg[1], "user", {})
 end
 
 local s = m:section(NamedSection, arg[1], "user", translate("User Config"))
@@ -42,6 +50,7 @@ o = s:option(Value, "uuid", "UUID")
 o.datatype = "uuid"
 o.default = api.gen_uuid()
 o.rmempty = false
+o.forcewrite = true
 
 o = s:option(Value, "wireguard_public_key", "Wireguard " .. translate("Public Key"))
 o.datatype = "base64"

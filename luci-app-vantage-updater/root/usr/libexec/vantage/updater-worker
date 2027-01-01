@@ -6,37 +6,55 @@
 // /var/run/vantage-updater/lock for the duration of the job, runs only
 // the system's apk or opkg on installed Vantage packages matching
 // updater.RE_PKG, never passes --allow-untrusted or --force-*, clears
-// LuCI's index/module cache after a successful upgrade, and writes
+// LuCI's index cache after a successful upgrade, and writes
 // /var/run/vantage-updater/state.json atomically.
 
 'use strict';
 
-import { access, chmod, lsdir, lstat, mkdir, open, readfile, rename, unlink, writefile } from 'fs';
+import { access, lsdir, lstat, mkdir, open, readfile, rename, unlink } from 'fs';
 import * as updater from 'vantage.updater';
 
 const APK = '/usr/bin/apk';
 const OPKG = '/bin/opkg';
 const SH = '/bin/sh';
+const SETSID = '/usr/bin/setsid';
 const DIR = '/var/run/vantage-updater';
 const APK_DB = '/lib/apk/db/installed';
 const APK_WORLD = '/etc/apk/world';
 const OPKG_DB = '/usr/lib/opkg/status';
 const LUCI_TMP = '/tmp';
-const LUCI_MODCACHE = '/tmp/luci-modulecache';
 
-const MAX_DB_BYTES = 4194304;
 const MAX_WORLD_BYTES = 65536;
 const MAX_STATE = 65536;
-const MAX_QUERY_BYTES = 524288;
+const MAX_QUERY_BYTES = 524288; // what a job's log, and a query's answer, may take of RAM
 const MAX_TARGETS = 42; // Six packages and six translations of each.
-const CHECK_TIMEOUT_MS = 120000;
-const UPGRADE_TIMEOUT_MS = 180000;
+// A command still there then is ended with all it started. For one that
+// hangs, not one that is slow: an upgrade stopped halfway does harm.
+const CHECK_TIMEOUT_S = 300;
+const UPGRADE_TIMEOUT_S = 900;
+const DRAIN_TRIES = 100;        // after a command: looks at whether its output is all written,
+const DRAIN_WAIT_MS = 20;       // this far apart
 const CHECK_MAX_AGE_S = 1800;
 
-// Fixed shell wrappers: pass argv as positional parameters ("$@"), never
-// interpolated into a command string.
-const RUN_LOG_SH = 'log=$1; shift; exec "$@" >> "$log" 2>&1';
-const RUN_OUT_SH = 'out=$1; log=$2; shift 2; exec "$@" > "$out" 2>> "$log"';
+// Runs one command, argv as positional parameters ("$@") and never part of
+// a command string, in a session of its own (setsid).
+// Its output goes through pipes: stderr into the log, stdout into a file
+// of its own or the log too. Each reader keeps a set number of bytes (dd
+// bs=1: to the byte, and in the log at once) and throws the rest away: a
+// flood fills no RAM, and nobody who writes is stopped by it. A service a
+// package script started keeps its pipe, with the reader.
+// The loop ends the whole session once the time is up, the downloads and
+// scripts of the package manager with it (kill 0: the loop's own process
+// group, so no process number is kept). It goes when the command does, and
+// ends nothing then. No wait here: ash's hangs while SIGCHLD is blocked,
+// as it is under system() with a timeout.
+const RUN_SH = 's=$1 log=$2 left=$3 lp=$4 out=$5 max=$6 op=$7; shift 7; ' +
+	'keep() { dd bs=1 count="$2" 2>/dev/null >>"$1"; cat >/dev/null; rm -f "$3"; }; ' +
+	'while kill -0 $$ 2>/dev/null; do [ $((s -= 1)) -ge 0 ] || kill -9 0; sleep 1; done </dev/null >/dev/null 2>&1 & ' +
+	'mkfifo -m 600 "$lp" 2>>"$log" || exit 125; keep "$log" "$left" "$lp" <"$lp" & ' +
+	'[ -n "$out" ] || exec "$@" >"$lp" 2>&1; ' +
+	'mkfifo -m 600 "$op" 2>>"$log" || exit 125; keep "$out" "$max" "$op" <"$op" & ' +
+	'exec "$@" >"$op" 2>"$lp"';
 
 const RE_INDEXCACHE = /^luci-indexcache(\.[A-Za-z0-9._-]+)?$/;
 
@@ -49,16 +67,27 @@ function dir_ok() {
 	return st?.type == 'directory' && st.uid === 0 && !(st.mode & 0077);
 }
 
+// An empty file of root's alone from the moment it is there; what an
+// earlier run left under that name is gone.
+function fresh(name) {
+	unlink(DIR + '/' + name);
+	return open(DIR + '/' + name, 'wxe', 0600);
+}
+
+// Replaced whole or not at all. close() does not say when RAM was full:
+// the size does.
 function put(name, text) {
-	let tmp = DIR + '/' + name + '.new', file = DIR + '/' + name;
-	if (writefile(tmp, text) == length(text) && lstat(tmp)?.size === length(text) && chmod(tmp, 0600) && rename(tmp, file) === true)
+	let tmp = name + '.new', f = fresh(tmp);
+	f?.write(text);
+	f?.close();
+	if (f && lstat(DIR + '/' + tmp)?.size === length(text) && rename(DIR + '/' + tmp, DIR + '/' + name) === true)
 		return true;
-	unlink(tmp);
+	unlink(DIR + '/' + tmp);
 	return false;
 }
 
 function write_state(obj) {
-	put('state.json', sprintf('%J\n', obj));
+	return put('state.json', sprintf('%J\n', obj));
 }
 
 function read_state() {
@@ -74,13 +103,11 @@ function read_state() {
 }
 
 function reset_log() {
-	let log = DIR + '/log';
-	writefile(log, '');
-	chmod(log, 0600);
+	fresh('log')?.close();
 }
 
 function append_log(line) {
-	let f = open(DIR + '/log', 'a', 0600);
+	let f = open(DIR + '/log', 'ae', 0600);
 	if (!f)
 		return;
 	f.write(line + '\n');
@@ -96,49 +123,53 @@ function detect_manager() {
 }
 
 function read_installed(mgr) {
-	if (mgr == 'apk')
-		return updater.parse_apk_installed(readfile(APK_DB, MAX_DB_BYTES));
-	if (mgr == 'opkg')
-		return updater.parse_opkg_status(readfile(OPKG_DB, MAX_DB_BYTES));
-	return {};
+	return updater.inventory(mgr, readfile((mgr == 'apk') ? APK_DB : OPKG_DB, updater.MAX_DB_BYTES + 1));
 }
 
-function run_logged(argv, timeout_ms) {
-	let cmd = [ SH, '-c', RUN_LOG_SH, 'sh', DIR + '/log' ];
-	for (let a in argv)
-		push(cmd, a);
-	return system(cmd, timeout_ms);
+// One command, its output in the log or, with out, its stdout in that
+// file: the exit code, or a signal's number below zero.
+function run(argv, timeout_s, out) {
+	let log = DIR + '/log', pipes = DIR + '/pipe-' + join('-', clock(true)), t0 = clock(true)[0];
+	// one byte over the limit tells a cut log from a full one
+	let left = MAX_QUERY_BYTES + 1 - (lstat(log)?.size ?? 0);
+	// system()'s own limit is for a session whose loop is gone
+	let rc = system([ SETSID, SH, '-c', RUN_SH, 'sh', timeout_s, log, left > 0 ? left : 0, pipes + '.log',
+		out ?? '', MAX_QUERY_BYTES + 1, pipes + '.out', ...argv ], timeout_s * 1000 + 30000);
+	let late = rc === -9 && clock(true)[0] - t0 >= timeout_s;
+
+	for (let i = 0; !late && i < DRAIN_TRIES && (lstat(pipes + '.log') || lstat(pipes + '.out')); i++)
+		sleep(DRAIN_WAIT_MS);
+	unlink(pipes + '.log');
+	unlink(pipes + '.out');
+
+	if (late)
+		append_log(sprintf('%s %s was stopped: not done after %d seconds.', argv[0], argv[1], timeout_s));
+	if (left > 0 && lstat(log)?.size > MAX_QUERY_BYTES)
+		append_log(sprintf('\nThe log is full: what came after the first %d bytes is not in it.', MAX_QUERY_BYTES));
+	return rc;
 }
 
-function run_capture(argv, timeout_ms) {
+// stdout whole, or no text and no success: an answer cut short would read
+// as one that leaves packages out
+function run_capture(argv, timeout_s) {
 	let out = DIR + '/query.out';
+	fresh('query.out')?.close();
+	let rc = run(argv, timeout_s, out), text = readfile(out, MAX_QUERY_BYTES + 1);
 	unlink(out);
-	let cmd = [ SH, '-c', RUN_OUT_SH, 'sh', out, DIR + '/log' ];
-	for (let a in argv)
-		push(cmd, a);
-	let rc = system(cmd, timeout_ms);
-	let text = readfile(out, MAX_QUERY_BYTES);
-	unlink(out);
-	return { rc: rc, text: (type(text) == 'string') ? text : '' };
+	if (type(text) != 'string' || length(text) > MAX_QUERY_BYTES) {
+		append_log(sprintf('%s %s gave no usable answer.', argv[0], argv[1]));
+		return { rc: null, text: '' };
+	}
+	return { rc, text };
 }
 
+// Unlinks names of /tmp itself, which a link there cannot lead elsewhere.
+// Nothing below /tmp: any account can put a directory there.
 function clear_luci_cache() {
 	for (let name in (lsdir(LUCI_TMP) ?? [])) {
-		if (!match(name, RE_INDEXCACHE))
-			continue;
 		let p = LUCI_TMP + '/' + name;
-		if (lstat(p)?.type == 'file')
+		if (match(name, RE_INDEXCACHE) && lstat(p)?.type == 'file')
 			unlink(p);
-	}
-	let mst = lstat(LUCI_MODCACHE);
-	if (mst?.type == 'directory') {
-		for (let name in (lsdir(LUCI_MODCACHE) ?? [])) {
-			if (name == '.' || name == '..')
-				continue;
-			let p = LUCI_MODCACHE + '/' + name;
-			if (lstat(p)?.type == 'file')
-				unlink(p);
-		}
 	}
 }
 
@@ -153,10 +184,10 @@ function query_versions(mgr, installed, names) {
 		let argv = [ APK, 'query', '--no-network', '--from', 'repositories', '--fields', 'name,version', '--format', 'json', '--' ];
 		for (let n in names)
 			push(argv, n);
-		let res = run_capture(argv, CHECK_TIMEOUT_MS);
+		let res = run_capture(argv, CHECK_TIMEOUT_S);
 		return { rc: res.rc, available: updater.parse_apk_query(res.text) };
 	}
-	let res = run_capture([ OPKG, 'list', 'luci-*-vantage*' ], CHECK_TIMEOUT_MS);
+	let res = run_capture([ OPKG, 'list', 'luci-*-vantage*' ], CHECK_TIMEOUT_S);
 	return { rc: res.rc, available: updater.parse_opkg_list(res.text, installed) };
 }
 
@@ -168,22 +199,23 @@ function run_check(mgr, started) {
 		available: {}, feed_warning: false, error: null, exit_code: null, upgraded: []
 	});
 
-	let installed = read_installed(mgr);
+	let inv = read_installed(mgr), installed = inv.packages;
 	let names = checked_names(installed);
 
-	if (names == null || !length(names)) {
-		append_log(names == null ? 'Too many installed Vantage packages to check together.' : 'No installed Vantage packages found.');
+	if (inv.state != 'complete' || names == null || !length(names)) {
+		append_log(inv.state != 'complete' ? sprintf('The package database is %s.', inv.state)
+			: names == null ? 'Too many installed Vantage packages to check together.' : 'No installed Vantage packages found.');
 		write_state({
 			v: 1, status: 'failed', action: 'check', manager: mgr,
 			started_at: started, finished_at: time(), checked_at: null,
-			available: {}, feed_warning: false, error: 'query_failed', exit_code: null, upgraded: []
+			available: {}, feed_warning: false, error: inv.state != 'complete' ? 'inventory' : 'query_failed', exit_code: null, upgraded: []
 		});
 		return 1;
 	}
 
 	let update_rc = (mgr == 'apk')
-		? run_logged([ APK, 'update' ], CHECK_TIMEOUT_MS)
-		: run_logged([ OPKG, 'update' ], CHECK_TIMEOUT_MS);
+		? run([ APK, 'update' ], CHECK_TIMEOUT_S)
+		: run([ OPKG, 'update' ], CHECK_TIMEOUT_S);
 
 	let query = query_versions(mgr, installed, names);
 	let avail = query.available, query_rc = query.rc;
@@ -203,7 +235,13 @@ function run_check(mgr, started) {
 	else if (index(log, 'Signature check failed') >= 0 ||
 	         index(log, 'UNTRUSTED signature') >= 0 || index(log, 'BAD signature') >= 0)
 		error = 'signature_failed';
-	else if (!found || query_rc !== 0)
+	// opkg drops a feed whose signature it cannot fetch: a fault only if
+	// that was ours. A feed that never had one must not stop an upgrade.
+	else if (!found && index(log, 'Signature file download failed') >= 0)
+		error = 'signature_failed';
+	// Ended by a signal (run()'s, when its time was up): halfway through,
+	// a list may be there whose signature nobody has checked.
+	else if (!found || query_rc !== 0 || update_rc < 0)
 		error = update_rc !== 0 ? 'update_failed' : 'query_failed';
 
 	// A new check supersedes every open confirmation, even within one second.
@@ -248,11 +286,11 @@ function run_upgrade(mgr, started) {
 	let checked_at = (type(prev?.checked_at) == 'int') ? prev.checked_at : null;
 	let avail = (type(prev?.available) == 'object') ? prev.available : {};
 
-	let installed = read_installed(mgr);
+	let inv = read_installed(mgr), installed = inv.packages;
 	let names = checked_names(installed);
 	let diff = updater.diff_packages(installed, avail);
 	reset_log();
-	let valid = names != null && length(names) > 0 &&
+	let valid = inv.state == 'complete' && names != null && length(names) > 0 &&
 		checked_at != null && checked_at <= now && now - checked_at <= CHECK_MAX_AGE_S &&
 		prev.manager === mgr && prev.plan === updater.snapshot(diff);
 	// System Software can refresh the local index independently of Vantage.
@@ -281,11 +319,13 @@ function run_upgrade(mgr, started) {
 		return 0;
 	}
 
-	write_state({
+	// No room to save this, then none for how it ends: change nothing.
+	if (!write_state({
 		v: 1, status: 'running', action: 'upgrade', manager: mgr,
 		started_at: started, finished_at: null, checked_at: checked_at,
 		available: avail, feed_warning: false, error: null, exit_code: null, upgraded: []
-	});
+	}))
+		return 1;
 
 	// opkg runs our old postrm while we still hold the lock and need the log.
 	let self = index(targets, 'luci-app-vantage-updater') >= 0;
@@ -313,34 +353,36 @@ function run_upgrade(mgr, started) {
 			let argv = [ APK, 'add', '--upgrade', '--' ];
 			for (let p in pinned)
 				push(argv, p);
-			rc = run_logged(argv, UPGRADE_TIMEOUT_MS);
+			rc = run(argv, UPGRADE_TIMEOUT_S);
 		}
 		if (rc === 0 && length(unpinned)) {
 			let argv = [ APK, 'upgrade', '--' ];
 			for (let t in unpinned)
 				push(argv, t);
-			rc = run_logged(argv, UPGRADE_TIMEOUT_MS);
+			rc = run(argv, UPGRADE_TIMEOUT_S);
 		}
 	} else {
 		let argv = [ OPKG, 'upgrade' ];
 		for (let t in targets)
 			push(argv, t);
-		rc = run_logged(argv, UPGRADE_TIMEOUT_MS);
+		rc = run(argv, UPGRADE_TIMEOUT_S);
 	}
 
 	if (self)
 		unlink(DIR + '/upgrading');
 
-	let after = read_installed(mgr);
+	let inv_after = read_installed(mgr), after = inv_after.packages;
 	let upgraded = filter(targets, n => after[n] != null && updater.cmp_ver(after[n], installed[n]) > 0);
-	if (length(upgraded))
+	if (length(upgraded) || inv_after.state != 'complete')
 		clear_luci_cache();
 
 	// A successful exit can still leave a held package at its old version.
 	let reached = filter(upgraded, n => updater.cmp_ver(after[n], avail[n]) >= 0);
 	let ok = rc === 0 && length(reached) == length(targets);
-	let err = (rc !== 0) ? 'upgrade_failed' : !length(upgraded) ? 'no_change' : ok ? null : 'partial_upgrade';
+	let err = (rc !== 0) ? 'upgrade_failed' : inv_after.state != 'complete' ? 'unconfirmed' : !length(upgraded) ? 'no_change' : ok ? null : 'partial_upgrade';
 
+	// Not saved, the job stays 'running' without its lock: status() tells
+	// that from a job that is, and never offers the same upgrade again.
 	write_state({
 		v: 1,
 		status: ok ? 'done' : 'failed',
@@ -365,7 +407,8 @@ if (action != 'check' && action != 'upgrade')
 if (!dir_ok())
 	exit(1);
 
-let lock = open(DIR + '/lock', 'a', 0600);
+// 'e': the lock is this process's alone. Nothing it starts holds it on.
+let lock = open(DIR + '/lock', 'ae', 0600);
 // A read-only status probe may hold the lock momentarily during handoff.
 if (!lock || lock.lock('x') !== true)
 	exit(1);

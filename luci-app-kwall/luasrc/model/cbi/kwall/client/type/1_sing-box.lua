@@ -90,6 +90,7 @@ end
 local o_cjson = s:option(TextValue, "custom_outbound_json", translate("Custom Sing-Box Outbound JSON"),
 	translate("Paste a standard Sing-Box outbound JSON object. Supports {{tag}}, {{detour}}, and {{interface}} placeholders; remote server addresses are extracted automatically for firewall anti-loop bypass while remaining fully compatible with Simple Shunt, URLTest groups, Chain Proxy, and Live Switchboard."))
 o_cjson:depends({ protocol = "custom_json" })
+o_cjson.rmempty = false
 o_cjson.rows = 12
 o_cjson.wrap = "off"
 o_cjson.placeholder = '{\n  "type": "vless",\n  "tag": "{{tag}}",\n  "server": "example.com",\n  "server_port": 443,\n  "uuid": "00000000-0000-0000-0000-000000000000",\n  "tls": { "enabled": true, "server_name": "example.com" }\n}'
@@ -198,7 +199,19 @@ if load_urltest_options then -- [[ URLTest Start ]]
 			end
 		end
 	end
+	o.rmempty = false
 	o.validate = function(self, value, section)
+		local cnt = 0
+		if type(value) == "table" then
+			for _, x in ipairs(value) do
+				if api.trim(tostring(x or "")) ~= "" then cnt = cnt + 1 end
+			end
+		elseif api.trim(tostring(value or "")) ~= "" then
+			cnt = 1
+		end
+		if cnt == 0 then
+			return nil, translate("Select at least one member node for Manual policy group, or switch Node Addition Method to Batch.")
+		end
 		if api.has_node_cycle(section, { protocol = "_urltest", node_add_mode = "manual", urltest_node = value }) then
 			return nil, translate("Policy group or Chain Proxy cycle detected! Please avoid circular references.")
 		end
@@ -387,34 +400,57 @@ end -- [[ URLTest End ]]
 if load_iface_options then -- [[ 自定义接口 Start ]]
 	o = s:option(Value, "iface", translate("Interface"))
 	o:depends({ protocol = "_iface" })
+	o.rmempty = false
 	for _, d in ipairs(netdev_list) do
 		o:value(d.name, d.label)
+	end
+	o.validate = function(self, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" or not v:match("^[%w%.%_%-:]+$") then
+			return nil, translate("Select or enter a valid outbound interface name.")
+		end
+		return v
 	end
 end
 
 
 if load_normal_options then
 
+local function is_zero_cfg_endpoint_proto(section)
+	local pv = (s.fields["protocol"] and s.fields["protocol"]:formvalue(section)) or m:get(section, "protocol") or ""
+	return (pv == "warp") or (is_sb_extended and pv == "masque")
+end
+
 o = s:option(Value, "address", translate("Address (Support Domain Name)"),
 	is_sb_extended and translate("Leave blank on Cloudflare WARP / MASQUE to auto-select official endpoint.") or nil)
-o.validate = function(self, value)
+o.rmempty = false
+o.validate = function(self, value, section)
 	local v = api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+	if v == "" then
+		if is_zero_cfg_endpoint_proto(section) then return "" end
+		return nil, translate("Server Address cannot be empty.")
+	end
+	if not (api.datatypes.hostname(v) or api.datatypes.ipaddr(v) or api.datatypes.ip4addr(v) or api.datatypes.ip6addr(v)) then
+		return nil, translate("Enter a valid Server Address (IP or domain).")
+	end
 	return v
 end
 
 o = s:option(Value, "port", translate("Port"))
-o.validate = function(self, value)
+o.rmempty = false
+o.validate = function(self, value, section)
 	local v = api.normalize_net_token(value or "", "nospace")
-	if api.datatypes.port(v) then return v end
+	if v == "" then
+		if is_zero_cfg_endpoint_proto(section) then return "" end
+		local pv = (s.fields["protocol"] and s.fields["protocol"]:formvalue(section)) or m:get(section, "protocol") or ""
+		local hop = (s.fields["hysteria2_hop"] and s.fields["hysteria2_hop"]:formvalue(section)) or m:get(section, "hysteria2_hop") or ""
+		if pv == "hysteria2" and api.trim(hop) ~= "" then return "" end
+		return nil, translate("Invalid port number.")
+	end
+	if api.datatypes.port(v) and tonumber(v) > 0 then return v end
 	return nil, translate("Invalid port number.")
 end
 
-o = s:option(Value, "override_address", translate("Override Dial Address (Keep Original SNI)"),
-	translate("Optional clean CDN IP or transit domain to dial instead of the server address above. Original TLS SNI and WebSocket/HTTP Host headers are preserved automatically, firewall anti-loop bypass is synced, and subscription refreshes never overwrite it."))
-o.placeholder = translate("Leave blank to dial original server address")
-o.validate = function(self, value)
-	return api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
-end
 
 o = s:option(Value, "uuid", translate("ID"))
 o.password = true
@@ -471,8 +507,8 @@ if is_sb_extended then
 	if singbox_tags:find("with_masque") then
 		o = s:option(ListValue, "masque_network", translate("Transport"))
 		o.default = "h3"
-		o:value("h3", "HTTP/3 QUIC (Recommended)")
-		o:value("h2", "HTTP/2 TLS (TCP Fallback)")
+		o:value("h3", translate("HTTP/3 QUIC (Recommended)"))
+		o:value("h2", translate("HTTP/2 TLS (TCP Fallback)"))
 		o:value("h3-l4proxy", "HTTP/3 L4Proxy")
 		o:depends({ protocol = "masque" })
 
@@ -702,10 +738,10 @@ if singbox_tags:find("with_quic") then
 
 	o = s:option(ListValue, "hysteria2_bbr_profile", translate("BBR Congestion Profile"))
 	o.default = ""
-	o:value("", translate("Default") .. " (standard)")
-	o:value("conservative", "conservative")
-	o:value("standard", "standard")
-	o:value("aggressive", "aggressive")
+	o:value("", translate("Default") .. " (" .. translate("standard") .. ")")
+	o:value("conservative", translate("conservative"))
+	o:value("standard", translate("standard"))
+	o:value("aggressive", translate("aggressive"))
 	o:depends({ protocol = "hysteria2" })
 
 	o = s:option(Flag, "hysteria2_disable_chrome_parrot", translate("Disable Chrome QUIC Parrot"),
@@ -1284,7 +1320,7 @@ o:value("ipv6_only", translate("IPv6 Only"))
 local protocols = s.fields["protocol"].keylist
 if #protocols > 0 then
 	for i, v in ipairs(protocols) do
-		if not v:find("^_") then
+		if not v:find("^_") and v ~= "custom_json" then
 			local depends_condition = { protocol = v }
 			s.fields["address"]:depends(depends_condition)
 			s.fields["port"]:depends(depends_condition)

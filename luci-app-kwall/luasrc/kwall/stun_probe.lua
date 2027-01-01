@@ -23,29 +23,18 @@ local PROXY_STUN_SERVERS = {
 	{ host = "stun.l.google.com", port = 19302, rfc5780 = false },
 }
 
--- Precomputed 8-bit XOR lookup table (0..255 x 0..255) for pure Lua 5.1 speed & precision
-local XOR8 = {}
-do
-	for a = 0, 255 do
-		local row = {}
-		for b = 0, 255 do
-			local res, bitval, x, y = 0, 1, a, b
-			while x > 0 or y > 0 do
-				local rx = x % 2
-				local ry = y % 2
-				if rx ~= ry then res = res + bitval end
-				x = (x - rx) / 2
-				y = (y - ry) / 2
-				bitval = bitval * 2
-			end
-			row[b] = res
-		end
-		XOR8[a] = row
-	end
-end
-
+-- Zero-table-allocation 8-bit XOR for RFC 5389 XOR-MAPPED-ADDRESS (6 bytes per response, 0 heap pressure on require)
 local function bxor8(a, b)
-	return XOR8[a % 256][b % 256]
+	a, b = a % 256, b % 256
+	local res, bitval = 0, 1
+	while a > 0 or b > 0 do
+		local ra, rb = a % 2, b % 2
+		if ra ~= rb then res = res + bitval end
+		a = (a - ra) / 2
+		b = (b - rb) / 2
+		bitval = bitval * 2
+	end
+	return res
 end
 
 local function read_monotonic_ms()
@@ -157,6 +146,10 @@ function M.parse_binding_response(pkt, expected_txid)
 	if type(pkt) ~= "string" or #pkt < 20 then return nil, "short_packet" end
 	local mtype = read_u16_be(pkt, 1)
 	if mtype ~= 0x0101 then return nil, "not_binding_response" end
+	local mc1, mc2, mc3, mc4 = pkt:byte(5, 8)
+	if mc1 ~= 0x21 or mc2 ~= 0x12 or mc3 ~= 0xA4 or mc4 ~= 0x42 then
+		return nil, "invalid_magic_cookie"
+	end
 	local mlen = read_u16_be(pkt, 3)
 	local txid = pkt:sub(9, 20)
 	if expected_txid and txid ~= expected_txid then
@@ -392,7 +385,7 @@ local function tcp_send_all(nx, tcp, data, deadline_ms)
 	return true
 end
 
--- Establish RFC 1928 SOCKS5 UDP ASSOCIATE session
+-- Establish RFC 1928 SOCKS5 UDP ASSOCIATE session (exported for shared QUIC/STUN/DNS UDP probes)
 local function open_socks5_udp_session(nx, socks_host, socks_port, timeout_ms)
 	local ok_t, tcp = pcall(nx.socket, "inet", "stream")
 	if not ok_t or not tcp then return nil, "socket_create_failed" end
@@ -506,6 +499,7 @@ local function open_socks5_udp_session(nx, socks_host, socks_port, timeout_ms)
 		end,
 	}
 end
+M.open_socks5_udp_session = open_socks5_udp_session
 
 local function open_direct_udp_session(nx, bind_ip)
 	local ok_u, udp = pcall(nx.socket, "inet", "dgram")
@@ -613,6 +607,15 @@ local function build_classification(res)
 		res.gaming_grade = "PS5 Type 3 / Switch NAT D (P2P Restricted)"
 		return res
 	end
+	if res.mapping_level == "unverified" and not res.filter_level then
+		res.nat_code = "udp_reachable"
+		res.badge_tone = "teal"
+		res.short_label = "UDP Reachable · Mapping Unverified"
+		res.mapping_behavior = "Single-Server STUN (2nd IP Timeout)"
+		res.filtering_behavior = "Unverified"
+		res.gaming_grade = "UDP Relay Active (2nd STUN IP Needed for NAT Grade)"
+		return res
+	end
 
 	-- Endpoint-Independent Mapping (Cone)
 	res.mapping_behavior = "Endpoint-Independent Mapping"
@@ -710,12 +713,14 @@ function M.probe_single_path(mode, opts)
 		end
 	end
 
-	local mapping_level = "ei"
+	local mapping_level = "unverified"
 	local public_addr2 = nil
 	if r2 and r2.mapped then
 		public_addr2 = r2.mapped.ip .. ":" .. tostring(r2.mapped.port)
 		if r2.mapped.port ~= map1.port or r2.mapped.ip ~= map1.ip then
 			mapping_level = "symmetric"
+		else
+			mapping_level = "ei"
 		end
 	end
 
@@ -731,15 +736,17 @@ function M.probe_single_path(mode, opts)
 		for idx = 1, #candidates do
 			if idx ~= start_idx and candidates[idx].rfc5780 then
 				local cr = stun_transaction(nx, session, candidates[idx].ip, candidates[idx].port, 0, 520)
+				if cr and not r2 and cr.mapped and candidates[idx].ip ~= s1.ip then
+					public_addr2 = cr.mapped.ip .. ":" .. tostring(cr.mapped.port)
+					if cr.mapped.port ~= map1.port or cr.mapped.ip ~= map1.ip then
+						mapping_level = "symmetric"
+					else
+						mapping_level = "ei"
+					end
+				end
 				if cr and cr.other and cr.other.ip ~= candidates[idx].ip and cr.other.port ~= candidates[idx].port then
 					rfc5780_server = candidates[idx]
 					rfc5780_resp = cr
-					if not r2 and cr.mapped then
-						public_addr2 = cr.mapped.ip .. ":" .. tostring(cr.mapped.port)
-						if cr.mapped.port ~= map1.port or cr.mapped.ip ~= map1.ip then
-							mapping_level = "symmetric"
-						end
-					end
 					break
 				end
 			end
@@ -748,16 +755,28 @@ function M.probe_single_path(mode, opts)
 
 	if rfc5780_server and rfc5780_resp then
 		local filter_wait = tonumber(opts.filter_timeout_ms) or 560
+		local function changed_origin_ok(f_resp, need_diff_ip, need_diff_port)
+			if not f_resp then return false, false end
+			local o_ip = (f_resp.origin and f_resp.origin.ip) or ((mode == "direct") and f_resp.src_ip or nil)
+			local o_port = (f_resp.origin and f_resp.origin.port) or ((mode == "direct") and f_resp.src_port or nil)
+			if o_ip == "0.0.0.0" or o_ip == "::" or o_ip == "127.0.0.1" then o_ip = nil end
+			if need_diff_ip and o_ip and o_ip == rfc5780_server.ip then return false, true end
+			if need_diff_port and o_port and tonumber(o_port) == tonumber(rfc5780_server.port) then return false, true end
+			return true, false
+		end
 		-- Test II (Filtering): Request response from alternate IP AND alternate port (0x06)
 		local f_ei = stun_transaction(nx, session, rfc5780_server.ip, rfc5780_server.port, 0x06, filter_wait)
-		if f_ei then
+		local ei_ok, ei_ignored = changed_origin_ok(f_ei, true, true)
+		if ei_ok then
 			filter_level = "ei"
-		else
+			if mapping_level == "unverified" then mapping_level = "ei" end
+		elseif not ei_ignored then
 			-- Test III (Filtering): Request response from primary IP and alternate port (0x02)
 			local f_ad = stun_transaction(nx, session, rfc5780_server.ip, rfc5780_server.port, 0x02, filter_wait)
-			if f_ad then
+			local ad_ok, ad_ignored = changed_origin_ok(f_ad, false, true)
+			if ad_ok then
 				filter_level = "ad"
-			else
+			elseif not ad_ignored then
 				filter_level = "apd"
 			end
 		end
@@ -937,7 +956,8 @@ function M.resolve_stun_candidates_fast(nx)
 	return resolve_stun_candidates(nx, {
 		{ host = "stun.cloudflare.com", port = 3478, rfc5780 = false },
 		{ host = "stun.l.google.com", port = 19302, rfc5780 = false },
-		{ host = "stun.qq.com", port = 3478, rfc5780 = true },
+		{ host = "stun.freeswitch.org", port = 3478, rfc5780 = true },
+		{ host = "stun.syncthing.net", port = 3478, rfc5780 = true },
 	}, { "223.5.5.5", "119.29.29.29", "1.1.1.1" })
 end
 

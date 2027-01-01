@@ -4,9 +4,61 @@ api.set_default_cbi()
 m = Map()
 m.redirect = api.url("node_list")
 
-if not arg[1] or not m:get(arg[1]) then
+if not arg[1] then
 	luci.http.redirect(m.redirect)
 	return
+end
+
+local VALID_DRAFT_PROTOS = {
+	socks = "SOCKS5", http = "HTTP", shadowsocks = "Shadowsocks", vmess = "VMess", vless = "VLESS",
+	trojan = "Trojan", hysteria2 = "Hysteria2", tuic = "TUIC", anytls = "AnyTLS", wireguard = "WireGuard",
+	warp = "Cloudflare WARP", masque = "Cloudflare MASQUE", ssh = "SSH", naive = "NaiveProxy",
+	_urltest = "URLTest", _iface = "Interface", custom_json = "Custom JSON",
+}
+
+if not m:get(arg[1]) then
+	if not api.is_ephemeral_draft_id(arg[1], "new_") then
+		luci.http.redirect(m.redirect)
+		return
+	end
+	local http = require "luci.http"
+	local q_proto = api.trim(http.formvalue("pw_protocol") or http.formvalue("protocol") or ""):lower()
+	if not VALID_DRAFT_PROTOS[q_proto] then q_proto = "vless" end
+	local q_group = api.trim(http.formvalue("group") or "")
+	if q_group:lower() == "default" then q_group = "" end
+	local q_rmk = api.trim(http.formvalue("remarks") or "")
+	if q_rmk == "" then
+		if q_proto == "_urltest" then
+			q_rmk = translate("URLTest")
+		elseif q_proto == "_iface" then
+			q_rmk = translate("Custom Interface")
+		elseif q_proto == "custom_json" then
+			q_rmk = translate("Custom Outbound JSON")
+		else
+			q_rmk = VALID_DRAFT_PROTOS[q_proto] or "VLESS"
+		end
+	end
+	local draft_defs = {
+		type = "sing-box",
+		add_mode = "1",
+		protocol = q_proto,
+		remarks = q_rmk,
+		group = (q_group ~= "") and q_group or nil,
+	}
+	if q_proto == "trojan" or q_proto == "anytls" then
+		draft_defs.tls = "1"
+	elseif q_proto == "masque" then
+		draft_defs.masque_network = "h3"
+	elseif q_proto == "_urltest" then
+		draft_defs.node_add_mode = "manual"
+	end
+	for _, qk in ipairs({ "address", "port", "method", "tls", "tls_serverName", "tls_allowInsecure" }) do
+		local qv = api.trim(http.formvalue(qk) or "")
+		if qv ~= "" then draft_defs[qk] = qv end
+	end
+	api.prepare_ephemeral_cbi_draft(m, arg[1], "nodes", draft_defs, {
+		seed_key = "kwl_seed_" .. arg[1],
+	})
 end
 
 if m:get(arg[1], "protocol") == "_shunt" then
@@ -39,6 +91,13 @@ o.value = arg[1]
 o = s:option(Value, "remarks", translate("Node Remarks"))
 o.default = translate("Remarks")
 o.rmempty = false
+o.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" then
+		return nil, translate("Remark cannot be empty.")
+	end
+	return v
+end
 
 o = s:option(Value, "group", translate("Group Name"))
 o.default = ""

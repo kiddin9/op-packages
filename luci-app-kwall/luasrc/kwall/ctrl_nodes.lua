@@ -54,25 +54,43 @@ local function gen_client_config()
 	end
 end
 
+local VALID_ADD_PROTOS = {
+	socks = true, http = true, shadowsocks = true, vmess = true, vless = true,
+	trojan = true, hysteria2 = true, tuic = true, anytls = true, wireguard = true,
+	warp = true, masque = true, ssh = true, naive = true, _urltest = true,
+	_iface = true, custom_json = true,
+}
+
 local function add_node()
 	local redirect = http.formvalue("redirect")
+	local is_ajax = (http.formvalue("ajax") == "1")
 
-	local uid = api.gen_random_char()
-	uci:section(c_config, "nodes", uid)
-
-	local group = http.formvalue("group")
-	if group and group ~= "default" then
-		uci_set(uid, "group", group)
+	local uid = "new_" .. api.gen_random_char()
+	local qp = {}
+	local proto = api.trim(http.formvalue("protocol") or ""):lower()
+	if VALID_ADD_PROTOS[proto] then
+		qp[#qp + 1] = "protocol=" .. api.UrlEncode(proto)
 	end
-
-	uci_set(uid, "type", "sing-box")
+	local group = api.trim(http.formvalue("group") or "")
+	if group ~= "" and group:lower() ~= "default" then
+		qp[#qp + 1] = "group=" .. api.UrlEncode(group)
+	end
+	local rmk = api.trim(http.formvalue("remarks") or "")
+	if rmk ~= "" then
+		qp[#qp + 1] = "remarks=" .. api.UrlEncode(rmk)
+	end
+	for _, dk in ipairs({ "address", "port", "method", "tls", "tls_serverName", "tls_allowInsecure" }) do
+		local dv = api.trim(http.formvalue(dk) or "")
+		if dv ~= "" then
+			qp[#qp + 1] = dk .. "=" .. api.UrlEncode(dv)
+		end
+	end
+	local target_url = api.url("node_config", uid) .. (#qp > 0 and ("?" .. table.concat(qp, "&")) or "")
 
 	if redirect == "1" then
-		uci_save()
-		http.redirect(api.url("node_config", uid))
+		http.redirect(target_url)
 	else
-		uci_save(true, false)
-		http_write_json({result = uid})
+		http_write_json({ ok = true, draft = true, result = uid, redirect = target_url })
 	end
 end
 
@@ -662,36 +680,57 @@ local function subscribe_del_all()
 	http.status(200, "OK")
 end
 
-local function sync_renamed_sub_group(old_remark, new_remark)
-	if not old_remark or old_remark == "" or old_remark == new_remark then return end
-	local function rename_encoded(raw)
-		if not raw or raw == "" then return nil end
-		local gs, changed = "", false
-		for g in raw:gmatch("%S+") do
-			if api.UrlDecode(g):lower() == old_remark:lower() then
-				gs = gs .. " " .. api.UrlEncode(new_remark)
-				changed = true
-			else
-				gs = gs .. " " .. g
-			end
-		end
-		return changed and api.trim(gs) or nil
+local PROTO_PRETTY_MAP = {
+	vless = "VLESS", vmess = "VMess", trojan = "Trojan",
+	ss = "Shadowsocks", ssr = "SSR",
+	hysteria2 = "Hysteria2", hy2 = "Hysteria2",
+	tuic = "TUIC", anytls = "AnyTLS", wireguard = "WireGuard",
+	warp = "WARP", masque = "MASQUE", socks = "SOCKS5", socks5 = "SOCKS5",
+	http = "HTTP", https = "HTTPS", ssh = "SSH", naive = "NaiveProxy",
+	shadowtls = "ShadowTLS",
+}
+
+local function init_new_subscribe_defaults(sid, remark, clean_url)
+	uci:section(c_config, "subscribe_list", sid)
+	uci_set(sid, "remark", remark)
+	uci_set(sid, "url", clean_url)
+	uci_set(sid, "sub_auto_dns", "1")
+	uci_set(sid, "update_week_mode", "7")
+	uci_set(sid, "update_time_mode", "04:30")
+	uci_set(sid, "update_interval_mode", "12")
+	uci_set(sid, "filter_keyword_mode", "5")
+	uci_set(sid, "post_update_workflow", "global")
+end
+
+local function normalize_and_validate_sub_url(raw_url, csc_env, allow_local_file)
+	local u = api.trim(tostring(raw_url or "")):gsub("%z", "")
+	if u == "" then
+		return nil, "", false, false, i18n.translate("Subscribe URL cannot be empty.")
 	end
-	uci_foreach("nodes", function(e)
-		if e.group and e.group:lower() == old_remark:lower() then
-			uci_set(e[".name"], "group", new_remark)
+	if allow_local_file and fs.access(u) then
+		return u, "", false, false, nil
+	end
+	csc_env = csc_env or get_csc_env()
+	local uw_name, uw_flag, uw_named = "", false, false
+	if csc_env.unwrap_import_url then
+		local uw = csc_env.unwrap_import_url(u)
+		if uw and uw.url and uw.url ~= "" then
+			u = uw.url
+			uw_name = uw.name or ""
+			uw_flag = uw.unwrapped and true or false
+			uw_named = uw.named and true or false
 		end
-		if e.protocol == "_urltest" and e.node_group then
-			local gs = rename_encoded(e.node_group)
-			if gs then uci_set(e[".name"], "node_group", gs) end
-		end
-	end)
-	local fo_ng = rename_encoded(uci_get("@global[0]", "failover_node_group"))
-	if fo_ng then uci_set("@global[0]", "failover_node_group", fo_ng) end
-	uci_foreach("socks", function(sk)
-		local s_ng = rename_encoded(sk.backup_node_group)
-		if s_ng then uci_set(sk[".name"], "backup_node_group", s_ng) end
-	end)
+	end
+	if csc_env.normalize_malformed_sub_url then
+		u = csc_env.normalize_malformed_sub_url(u)
+	end
+	if not u:lower():find("^https?://") or u:find("[\r\n%z%s]") then
+		return nil, "", false, false, i18n.translate("Must be a valid HTTP(S) URL.")
+	end
+	if api.is_ssrf_local_or_private_url(u) then
+		return nil, "", false, false, i18n.translate("Local or private LAN addresses are not permitted for subscription preview.")
+	end
+	return u, uw_name, uw_flag, uw_named, nil
 end
 
 local function upsert_subscribe_item(section, remark, current_url)
@@ -703,8 +742,9 @@ local function upsert_subscribe_item(section, remark, current_url)
 	if current_url == "" and existing and existing.url then
 		current_url = tostring(existing.url):gsub("%s+", ""):gsub("%z", "")
 	end
-	if current_url == "" then
-		return false, i18n.translate("Subscribe URL cannot be empty.")
+	local clean_u, _, _, _, u_err = normalize_and_validate_sub_url(current_url, nil, true)
+	if not clean_u then
+		return false, u_err
 	end
 	remark = api.trim(remark or (existing and existing.remark) or "")
 	if remark == "" then
@@ -724,16 +764,16 @@ local function upsert_subscribe_item(section, remark, current_url)
 		return false, i18n.translate("This remark already exists, please change a new remark.")
 	end
 	if not existing then
-		uci:section(c_config, "subscribe_list", section)
-		uci_set(section, "update_week_mode", "7")
-		uci_set(section, "update_time_mode", "04:30")
-	elseif existing.remark and existing.remark ~= remark then
-		sync_renamed_sub_group(existing.remark, remark)
-	end
-	if not existing or existing.remark ~= remark or existing.url ~= current_url then
-		uci_set(section, "remark", remark)
-		uci_set(section, "url", current_url)
-		uci_del(section, "md5")
+		init_new_subscribe_defaults(section, remark, clean_u)
+	else
+		if existing.remark and existing.remark ~= remark then
+			api.sync_renamed_sub_group(existing.remark, remark)
+		end
+		if existing.remark ~= remark or existing.url ~= clean_u then
+			uci_set(section, "remark", remark)
+			uci_set(section, "url", clean_u)
+			uci_del(section, "md5")
+		end
 	end
 	return true
 end
@@ -814,7 +854,17 @@ local function subscribe_status()
 			api.remove(qs_path)
 		end
 	end
-	http_write_json({ running = running, status = state, log = log_txt, quickstart = qs_info })
+	local sub_remarks = nil
+	if not running and state ~= "idle" then
+		sub_remarks = {}
+		pcall(function() uci:load(c_config) end)
+		uci_foreach("subscribe_list", function(s)
+			if s[".name"] and s.remark and s.remark ~= "" then
+				sub_remarks[s[".name"]] = s.remark
+			end
+		end)
+	end
+	http_write_json({ running = running, status = state, log = log_txt, quickstart = qs_info, sub_remarks = sub_remarks })
 end
 
 local function subscribe_manual()
@@ -1067,191 +1117,461 @@ local function gen_unique_sub_remark(preferred)
 	return base .. idx
 end
 
-local function quick_setup()
-	local raw_uid = tostring(http.formvalue("upload_id") or "")
-	local upload_id = raw_uid:match("^[%w_%-]+$")
-	if upload_id and #upload_id > 36 then
-		upload_id = upload_id:sub(1, 36)
-	end
-	local tmp_file = upload_id and ("/tmp/kwl_qs_" .. upload_id .. ".tmp") or "/tmp/kwl_quick_setup.tmp"
-	local chunk = http.formvalue("chunk")
-	local chunk_index = tonumber(http.formvalue("chunk_index"))
-	local total_chunks = tonumber(http.formvalue("total_chunks"))
-	local group = api.trim(http.formvalue("group") or "")
-	local auto_start = http.formvalue("auto_start") == "1"
+local function is_http_proxy_share_uri(u)
+	if not u or not u:lower():find("^https?://") then return false end
+	local no_frag = u:gsub("#.*$", "")
+	if no_frag:match("^https?://[^/%?#]+@[^/%?#]+/?$") then return true end
+	if no_frag:match("^https?://[^/%?#@]+:%d+/?$") then return true end
+	return false
+end
 
-	if not chunk or chunk_index == nil or total_chunks == nil or chunk_index < 0 or total_chunks < 1 or total_chunks > 512 or chunk_index >= total_chunks then
-		http_write_json_error({ message = "Invalid request" })
-		return
+-- Unified zero-network-fetch payload classifier & sampler shared by smart_import, quick_setup, and preview_subscribe_url
+local function inspect_import_payload(raw_text, csc_env, opts)
+	opts = type(opts) == "table" and opts or {}
+	csc_env = csc_env or get_csc_env()
+	local text = api.trim((tostring(raw_text or "")):gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\r", "\n"))
+	if text == "" then
+		return { ok = false, kind = "none", message = i18n.translate("Paste a subscription URL, node share links, or Clash / Sing-Box config first.") }
 	end
 
-	if chunk_index == 0 then
-		local now_ts = os.time()
-		local iter = fs.dir("/tmp")
-		if iter then
-			for fn in iter do
-				if fn:match("^kwl_qs_[%w_%-]+%.tmp$") and ("/tmp/" .. fn) ~= tmp_file then
-					local mt = fs.stat("/tmp/" .. fn, "mtime") or 0
-					if mt > 0 and (now_ts - mt) > 600 then
-						pcall(fs.remove, "/tmp/" .. fn)
-					end
-				end
-			end
+	if csc_env.unwrap_subscription_payload then
+		local unwrapped_body = csc_env.unwrap_subscription_payload(text)
+		if unwrapped_body and unwrapped_body ~= "" then
+			text = unwrapped_body
 		end
 	end
 
-	local fp = io.open(tmp_file, (chunk_index == 0) and "wb" or "ab")
-	if not fp then
-		http_write_json_error({ message = "Failed to write temporary buffer" })
-		return
-	end
-	fp:write(chunk)
-	fp:close()
+	local is_wg_conf = (csc_env.detect_wg_quick_format and csc_env.detect_wg_quick_format(text)) and true or false
+	local is_json = (text:sub(1, 1) == "{" or text:sub(1, 1) == "[")
+	local is_yaml = (not is_json) and (text:find("proxies:%s*[\r\n]") or text:find("^proxies:") or text:find("proxy%-providers:")) and true or false
+	local is_surge = (not is_json and not is_yaml and not is_wg_conf and csc_env.detect_surge_surfboard_format and csc_env.detect_surge_surfboard_format(text)) and true or false
 
-	if chunk_index + 1 < total_chunks then
-		http_write_json_ok({ status = "chunk" })
-		return
-	end
-
-	local raw = fs.readfile(tmp_file) or ""
-	api.remove(tmp_file)
-	raw = raw:gsub("\r\n", "\n"):gsub("\r", "\n")
-	local csc_env = get_csc_env()
-	if csc_env.detect_wg_quick_format and csc_env.detect_wg_quick_format(raw) then
-		local wg_links = csc_env.parse_wg_quick_to_links(raw, group)
-		if wg_links and #wg_links > 0 then
-			raw = table.concat(wg_links, "\n")
-		end
-	elseif api.extract_importable_links_from_messy_text then
-		local extracted = api.extract_importable_links_from_messy_text(raw)
+	if not (is_wg_conf or is_json or is_yaml or is_surge) and api.extract_importable_links_from_messy_text then
+		local extracted = api.extract_importable_links_from_messy_text(text)
 		if extracted and #extracted > 0 then
-			raw = table.concat(extracted, "\n")
+			text = table.concat(extracted, "\n")
 		end
 	end
 
-	local lines, sub_urls, sub_names, all_sub = {}, {}, {}, true
-	for line in raw:gmatch("[^\n]+") do
-		local s = api.trim(line)
-		if s ~= "" and s:sub(1, 1) ~= "#" then
-			lines[#lines + 1] = s
-			local sub_u, sub_n = nil, nil
-			if csc_env.unwrap_import_url then
-				local uw = csc_env.unwrap_import_url(s)
-				if uw and uw.url and uw.url:match("^https?://[^/%s@]+/.+$") then
-					sub_u = uw.url
-					sub_n = uw.name
+	-- 1. Check single or multi-line Subscription URLs (when subscription URL detection is enabled)
+	if opts.allow_sub_url ~= false and not (is_wg_conf or is_json or is_yaml or is_surge) then
+		local sub_items, seen_sub, all_sub, any_unwrapped, ssrf_err = {}, {}, true, false, nil
+		local line_cnt = 0
+		for line in text:gmatch("[^\n]+") do
+			local s = api.trim(line)
+			if s ~= "" and s:sub(1, 1) ~= "#" then
+				line_cnt = line_cnt + 1
+				local uw = csc_env.unwrap_import_url and csc_env.unwrap_import_url(s) or nil
+				local cand_u = (uw and uw.url and uw.url ~= "") and uw.url or nil
+				if cand_u and not uw.unwrapped and is_http_proxy_share_uri(s) then
+					cand_u = nil
 				end
-			end
-			if not sub_u and s:match("^https?://[^/%s@]+/.+$") then
-				sub_u = s
-			end
-			if sub_u then
-				sub_urls[#sub_urls + 1] = sub_u
-				sub_names[#sub_urls] = sub_n
-			else
-				all_sub = false
-			end
-		end
-	end
-
-	if #lines == 0 then
-		http_write_json_error({ message = i18n.translate("Please enter the correct link.") })
-		return
-	end
-
-	if all_sub and #sub_urls > 0 then
-		local sids, seen_u = {}, {}
-		for idx, u in ipairs(sub_urls) do
-			if not seen_u[u] then
-				seen_u[u] = true
-				local matched_sid = nil
-				uci_foreach("subscribe_list", function(s)
-					if s.url == u then
-						matched_sid = s[".name"]
-						return false
+				if cand_u then
+					if csc_env.normalize_malformed_sub_url then
+						cand_u = csc_env.normalize_malformed_sub_url(cand_u)
 					end
-				end)
-				if matched_sid then
-					uci_del(matched_sid, "md5")
-					sids[#sids + 1] = matched_sid
+					if not cand_u:lower():find("^https?://") or cand_u:find("[\r\n%z%s]") then
+						all_sub = false
+						break
+					elseif api.is_ssrf_local_or_private_url(cand_u) then
+						ssrf_err = i18n.translate("Local or private LAN addresses are not permitted for subscription preview.")
+						all_sub = false
+						break
+					elseif not seen_sub[cand_u] then
+						seen_sub[cand_u] = true
+						if uw and uw.unwrapped then any_unwrapped = true end
+						sub_items[#sub_items + 1] = {
+							url = cand_u,
+							name = (uw and uw.name) or "",
+							named = (uw and uw.named) and true or false,
+							unwrapped = (uw and uw.unwrapped) and true or false,
+						}
+					end
 				else
-					local sid = "sub_" .. api.gen_random_char(5)
-					local hint = (#sub_urls == 1) and (group ~= "" and group or (sub_names[idx] or ""))
-						or (group ~= "" and (group .. idx) or (sub_names[idx] or ""))
-					local rmk = gen_unique_sub_remark(hint)
-					uci:section(c_config, "subscribe_list", sid)
-					uci_set(sid, "remark", rmk)
-					uci_set(sid, "url", u)
-					uci_set(sid, "sub_auto_dns", "1")
-					uci_set(sid, "update_week_mode", "7")
-					uci_set(sid, "update_time_mode", "04:30")
-					sids[#sids + 1] = sid
+					all_sub = false
+					break
 				end
 			end
 		end
-		-- Commit subscribe_list without prematurely enabling or reloading KWall;
-		-- subscribe.lua (quickstart) enables and starts KWall only after subscription succeeds.
-		uci_save(true, false)
-		luci.sys.call("(/usr/share/kwall/app.sh start_crontab) </dev/null >/dev/null 2>&1 &")
-		local sid_arg = util.shellquote(table.concat(sids, ","))
-		local qs_arg = auto_start and " quickstart" or ""
-		start_manual_subscribe("start " .. sid_arg .. " manual" .. qs_arg)
-		local target_redir = auto_start and api.url("settings") or api.url("node_list")
-		http_write_json_ok({ mode = "subscribe", redirect = target_redir })
+		if ssrf_err then
+			return { ok = false, kind = "none", error_code = "SSRF", message = ssrf_err }
+		end
+		if all_sub and line_cnt > 0 and #sub_items > 0 then
+			local first = sub_items[1]
+			local custom_name = api.trim(tostring(opts.custom_name or ""))
+			return {
+				ok = true,
+				kind = "subscription",
+				url = first.url,
+				name = (custom_name ~= "") and custom_name or first.name,
+				named = first.named,
+				unwrapped = any_unwrapped,
+				count = #sub_items,
+				multi = (#sub_items > 1),
+				items = sub_items,
+			}
+		end
+	end
+
+	-- 2. Structured config / WG / Surge / Base64 / share URIs (pure memory inspection, zero external curl)
+	local format_label = opts.default_format_label or "URI"
+	local converted_links = ""
+	local skipped = {}
+
+	if is_json then
+		format_label = (csc_env.detect_structured_sub_format and csc_env.detect_structured_sub_format(text)) or "Sing-Box JSON"
+	elseif is_yaml then
+		format_label = "Clash YAML"
+	elseif is_wg_conf then
+		format_label = "WireGuard .conf"
+	elseif is_surge then
+		format_label = "Surge / Surfboard"
+	else
+		local det = csc_env.detect_structured_sub_format and csc_env.detect_structured_sub_format(text) or nil
+		if det then format_label = det end
+	end
+
+	if is_wg_conf and csc_env.parse_wg_quick_to_links then
+		local wg_skip = {}
+		local wg_links = csc_env.parse_wg_quick_to_links(text, (opts.custom_name and opts.custom_name ~= "" and opts.custom_name or nil), function(nm, why)
+			wg_skip[#wg_skip + 1] = { name = tostring(nm or ""), reason = tostring(why or "") }
+		end)
+		if wg_links and #wg_links > 0 then
+			converted_links = table.concat(wg_links, "\n")
+		end
+		skipped = wg_skip
+	elseif csc_env.parseClashNode and format_label ~= "URI" and format_label ~= "Base64 / URI" then
+		local c_out, _, c_skip = csc_env.parseClashNode(text, opts.group or "preview", false, function() return nil, "preview_deferred" end)
+		if c_out and c_out ~= "" and c_out ~= text then
+			converted_links = c_out
+		end
+		skipped = c_skip or {}
+	end
+
+	local provider_cnt = 0
+	if format_label == "Clash YAML" then
+		for _ in text:gmatch("[\r\n]%s+url:%s*['\"]?https?://") do
+			provider_cnt = provider_cnt + 1
+		end
+	end
+
+	if converted_links == "" then
+		local candidate = text
+		if not candidate:find("://", 1, true) then
+			local ok_b, dec = pcall(api.base64Decode, candidate)
+			if ok_b and dec and dec:find("://", 1, true) then
+				candidate = dec
+				format_label = "Base64 URI"
+			end
+		end
+		local uri_lines = {}
+		for ln in candidate:gmatch("[^\r\n]+") do
+			local cl = api.trim(ln)
+			if cl:match("^[%w%+%-]+://.+") then
+				uri_lines[#uri_lines + 1] = cl
+			end
+		end
+		if #uri_lines > 0 then
+			converted_links = table.concat(uri_lines, "\n")
+		end
+	end
+
+	local p_mode = api.trim(tostring(opts.filter_protocol_mode or "0"))
+	local p_list = opts.filter_protocol_list or ""
+	local r_pfx = tostring(opts.remark_prefix or "")
+	local total_nodes = 0
+	local proto_counts, proto_order, samples = {}, {}, {}
+
+	for ln in tostring(converted_links):gmatch("[^\r\n]+") do
+		local cl = api.trim(ln)
+		if cl ~= "" then
+			local raw_p = (cl:match("^([%w%+%-]+)://") or "other"):lower()
+			if p_mode == "0" or not api.passes_sub_protocol_filter or api.passes_sub_protocol_filter(raw_p, p_mode, p_list) then
+				total_nodes = total_nodes + 1
+				local plbl = PROTO_PRETTY_MAP[raw_p] or raw_p:upper()
+				if not proto_counts[plbl] then
+					proto_counts[plbl] = 0
+					proto_order[#proto_order + 1] = plbl
+				end
+				proto_counts[plbl] = proto_counts[plbl] + 1
+				if #samples < 5 then
+					local nm = api.UrlDecode(cl:match("#(.*)$") or "")
+					if nm == "" and raw_p == "vmess" then
+						local ok_v, vj = pcall(jsonParse, api.base64Decode(cl:sub(9)) or "")
+						if ok_v and type(vj) == "table" and vj.ps then nm = tostring(vj.ps) end
+					end
+					local base_nm = (nm ~= "") and nm or (plbl .. "-" .. tostring(total_nodes))
+					if r_pfx ~= "" and api.apply_sub_remark_prefix then
+						base_nm = api.apply_sub_remark_prefix(base_nm, r_pfx)
+					end
+					samples[#samples + 1] = base_nm
+				end
+			else
+				skipped[#skipped + 1] = raw_p
+			end
+		end
+	end
+
+	local protos_list = {}
+	for _, pk in ipairs(proto_order) do
+		protos_list[#protos_list + 1] = pk .. " ×" .. tostring(proto_counts[pk])
+	end
+
+	if total_nodes == 0 and provider_cnt == 0 then
+		return {
+			ok = false,
+			kind = "none",
+			format = format_label,
+			skipped_count = #skipped,
+			message = i18n.translate("No recognizable subscription URL, proxy share links, Clash YAML, or Sing-Box outbounds found."),
+		}
+	end
+
+	return {
+		ok = true,
+		kind = "nodes",
+		format = format_label,
+		is_wg_conf = is_wg_conf,
+		normalized_text = text,
+		converted_links = converted_links,
+		count = total_nodes,
+		provider_count = provider_cnt,
+		skipped_count = #skipped,
+		protocols = protos_list,
+		samples = samples,
+	}
+end
+
+local function write_unified_import_json(ok_flag, payload)
+	local data = type(payload) == "table" and payload or {}
+	local out = {
+		ok = ok_flag and true or false,
+		code = ok_flag and 1 or 0,
+		data = data,
+	}
+	for k, v in pairs(data) do
+		if out[k] == nil then out[k] = v end
+	end
+	http_write_json(out)
+end
+
+-- Unified chunked / direct import apply engine powering both quick_setup and smart_import(mode=apply)
+local function execute_unified_import_apply(default_trigger_sub)
+	local chunk = http.formvalue("chunk")
+	local raw = nil
+	if chunk ~= nil then
+		local raw_uid = tostring(http.formvalue("upload_id") or "")
+		local upload_id = raw_uid:match("^[%w_%-]+$")
+		if upload_id and #upload_id > 36 then upload_id = upload_id:sub(1, 36) end
+		local tmp_file = upload_id and ("/tmp/kwl_qs_" .. upload_id .. ".tmp") or "/tmp/kwl_quick_setup.tmp"
+		local chunk_index = tonumber(http.formvalue("chunk_index"))
+		local total_chunks = tonumber(http.formvalue("total_chunks"))
+		if chunk_index == nil or total_chunks == nil or chunk_index < 0 or total_chunks < 1 or total_chunks > 512 or chunk_index >= total_chunks then
+			write_unified_import_json(false, { message = "Invalid request" })
+			return
+		end
+		if chunk_index == 0 then
+			local now_ts = os.time()
+			local iter = fs.dir("/tmp")
+			if iter then
+				for fn in iter do
+					if fn:match("^kwl_qs_[%w_%-]+%.tmp$") and ("/tmp/" .. fn) ~= tmp_file then
+						local mt = fs.stat("/tmp/" .. fn, "mtime") or 0
+						if mt > 0 and (now_ts - mt) > 600 then pcall(fs.remove, "/tmp/" .. fn) end
+					end
+				end
+			end
+		end
+		local fp = io.open(tmp_file, (chunk_index == 0) and "wb" or "ab")
+		if not fp then
+			write_unified_import_json(false, { message = "Failed to write temporary buffer" })
+			return
+		end
+		fp:write(chunk)
+		fp:close()
+		if chunk_index + 1 < total_chunks then
+			write_unified_import_json(true, { status = "chunk" })
+			return
+		end
+		raw = fs.readfile(tmp_file) or ""
+		api.remove(tmp_file)
+	else
+		raw = http.formvalue("content") or ""
+	end
+
+	local group = api.trim(http.formvalue("group") or "")
+	local custom_name = api.trim(http.formvalue("remark") or "")
+	local auto_start = (http.formvalue("auto_start") == "1")
+	local trig_param = http.formvalue("trigger_fetch")
+	local csc_env = get_csc_env()
+	local inspected = inspect_import_payload(raw, csc_env, {
+		group = group,
+		custom_name = custom_name,
+	})
+
+	if not inspected.ok then
+		write_unified_import_json(false, {
+			kind = "none",
+			error_code = inspected.error_code,
+			message = (inspected.error_code == "SSRF") and inspected.message or i18n.translate("Please enter the correct link."),
+		})
 		return
 	end
 
+	if inspected.kind == "subscription" then
+		local sids, subs_out = {}, {}
+		local any_new = false
+		for idx, it in ipairs(inspected.items) do
+			local matched_sid = nil
+			uci_foreach("subscribe_list", function(s)
+				if s.url == it.url then
+					matched_sid = s[".name"]
+					return false
+				end
+			end)
+			if matched_sid then
+				uci_del(matched_sid, "md5")
+				sids[#sids + 1] = matched_sid
+				subs_out[#subs_out + 1] = {
+					id = matched_sid,
+					remark = uci_get(matched_sid, "remark") or it.name or matched_sid,
+					url = it.url,
+					existed = true,
+				}
+			else
+				any_new = true
+				local sid = nil
+				for _ = 1, 12 do
+					local cand = "sub_" .. api.gen_random_char(6)
+					if not uci_get(cand) then sid = cand; break end
+				end
+				sid = sid or ("sub_" .. tostring(os.time() % 1000000))
+				local base_pref = (custom_name ~= "" and custom_name)
+					or (group ~= "" and group:lower() ~= "default" and group)
+					or (it.name ~= "" and it.name)
+					or ""
+				local hint = (#inspected.items == 1) and base_pref or (base_pref ~= "" and (base_pref .. "_" .. tostring(idx)) or "")
+				local rmk = gen_unique_sub_remark(hint)
+				init_new_subscribe_defaults(sid, rmk, it.url)
+				sids[#sids + 1] = sid
+				subs_out[#subs_out + 1] = {
+					id = sid,
+					remark = rmk,
+					url = it.url,
+					existed = false,
+				}
+			end
+		end
+		local rem_changes = persist_uci_without_procd_reload()
+		if any_new then
+			luci.sys.call("(/usr/share/kwall/app.sh start_crontab) </dev/null >/dev/null 2>&1 &")
+		end
+		local should_trigger = (trig_param == "1") or (trig_param == nil and (default_trigger_sub or auto_start or #sids > 1))
+		if should_trigger then
+			local sid_arg = util.shellquote(table.concat(sids, ","))
+			local qs_arg = auto_start and " quickstart" or ""
+			start_manual_subscribe("start " .. sid_arg .. " manual" .. qs_arg)
+		end
+		local first_sub = subs_out[1] or {}
+		local target_redir = auto_start and api.url("settings") or api.url("node_list")
+		write_unified_import_json(true, {
+			mode = "subscribe",
+			kind = "subscription",
+			redirect = target_redir,
+			sub_id = first_sub.id,
+			sub_ids = sids,
+			subs = subs_out,
+			remark = first_sub.remark,
+			url = first_sub.url,
+			existed = (first_sub.existed == true),
+			triggered = should_trigger,
+			uci_changes_count = rem_changes,
+		})
+		return
+	end
+
+	-- Node payload import: pass raw structured payload directly to subscribe.lua add (direct_mode = true, zero lossy URI re-encoding)
 	local before_count = 0
 	local pre_existing_ids = {}
 	uci_foreach("nodes", function(n)
 		if api.has_valid_node_endpoint(n) then
 			before_count = before_count + 1
-			if n[".name"] then
-				pre_existing_ids[#pre_existing_ids + 1] = n[".name"]
-			end
+			if n[".name"] then pre_existing_ids[#pre_existing_ids + 1] = n[".name"] end
 		end
 	end)
+
+	local payload_to_write = inspected.normalized_text
+	if inspected.is_wg_conf and (custom_name ~= "" or (group ~= "" and group:lower() ~= "default")) and csc_env.parse_wg_quick_to_links then
+		local wg_links = csc_env.parse_wg_quick_to_links(payload_to_write, (custom_name ~= "" and custom_name or group))
+		if wg_links and #wg_links > 0 then
+			payload_to_write = table.concat(wg_links, "\n")
+		end
+	end
+
 	local link_file = "/tmp/kwall_links_" .. api.gen_random_char(6) .. ".conf"
-	fs.writefile(link_file, raw)
+	fs.writefile(link_file, payload_to_write)
 	local grp = (group ~= "" and group:lower() ~= "default") and group or "default"
-	luci.sys.call("lua /usr/share/kwall/subscribe.lua add " .. util.shellquote(grp) .. " " .. util.shellquote(link_file))
+	luci.sys.call("lua /usr/share/" .. appname .. "/subscribe.lua add " .. util.shellquote(grp) .. " " .. util.shellquote(link_file) .. " >/dev/null 2>&1")
 	pcall(fs.remove, link_file)
 	uci:load(c_config)
+
 	local after_count = 0
 	uci_foreach("nodes", function(n)
-		if api.has_valid_node_endpoint(n) then
-			after_count = after_count + 1
-		end
+		if api.has_valid_node_endpoint(n) then after_count = after_count + 1 end
 	end)
-	if after_count <= before_count then
-		http_write_json_error({ message = i18n.translate("No valid nodes were parsed from the input. Please check the link format.") })
+	local added_cnt = after_count - before_count
+	if added_cnt <= 0 then
+		write_unified_import_json(false, {
+			kind = "nodes",
+			message = i18n.translate("No valid nodes were parsed from the input. Please check the link format."),
+		})
 		return
 	end
+
 	if auto_start then
 		local pref_grps = (grp ~= "default") and { [grp:lower()] = true } or nil
 		local first_norm, best_rtt, qs_stats = select_first_usable_global_node(pref_grps, pre_existing_ids)
 		if not first_norm then
-			http_write_json_error({ message = i18n.translate("No valid nodes were parsed from the input. Please check the link format.") })
+			write_unified_import_json(false, {
+				kind = "nodes",
+				message = i18n.translate("No valid nodes were parsed from the input. Please check the link format."),
+			})
 			return
 		end
-		local added_cnt = after_count - before_count
 		local chosen_lbl = first_norm.remarks or first_norm.address or first_norm[".name"]
 		uci_set("@global[0]", "enabled", "1")
 		uci_save(true, false)
 		luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
-		http_write_json_ok({
+		write_unified_import_json(true, {
 			mode = "links",
+			kind = "nodes",
+			format = inspected.format,
 			redirect = api.url("settings"),
+			count = added_cnt,
 			imported_count = added_cnt,
+			group = grp,
 			selected_node = chosen_lbl,
 			selected_rtt = best_rtt or 0,
 			total_pool = (qs_stats and qs_stats.total) or added_cnt,
 		})
 	else
-		persist_uci_without_procd_reload()
+		local rem_changes = persist_uci_without_procd_reload()
 		local list_url = api.url("node_list") .. (grp ~= "default" and ("?group=" .. api.UrlEncode(grp)) or "")
-		http_write_json_ok({ mode = "links", redirect = list_url, imported_count = after_count - before_count })
+		write_unified_import_json(true, {
+			mode = "links",
+			kind = "nodes",
+			format = inspected.format,
+			redirect = list_url,
+			count = added_cnt,
+			imported_count = added_cnt,
+			group = grp,
+			uci_changes_count = rem_changes,
+		})
 	end
+end
+
+local function quick_setup()
+	execute_unified_import_apply(true)
 end
 
 
@@ -1773,7 +2093,13 @@ local function delete_dup_nodes()
 	end
 	local function rebind_list(sec, opt)
 		local v = uci_get(sec, opt)
-		if type(v) ~= "table" then return end
+		if type(v) == "string" then
+			local tmp = {}
+			for tok in v:gmatch("%S+") do tmp[#tmp + 1] = tok end
+			v = tmp
+		elseif type(v) ~= "table" then
+			return
+		end
 		local out, seen, changed = {}, {}, false
 		for _, item in ipairs(v) do
 			local target = remap[item] or item
@@ -1863,229 +2189,19 @@ end
 
 local function smart_import()
 	local mode = api.trim(http.formvalue("mode") or "preview")
-	local text = api.trim((http.formvalue("content") or ""):gsub("^\239\187\191", ""))
-	local group = api.trim(http.formvalue("group") or "default")
-	local custom_name = api.trim(http.formvalue("remark") or "")
-
-	if text == "" then
-		http_write_json({ ok = false, kind = "none", message = i18n.translate("Paste a subscription URL, node share links, or Clash / Sing-Box config first.") })
+	if mode == "apply" then
+		execute_unified_import_apply(false)
 		return
 	end
-
-	-- Load clash_subconverter helpers in an isolated environment
-	local csc_env = get_csc_env()
-
-	if csc_env.unwrap_subscription_payload then
-		local unwrapped_body = csc_env.unwrap_subscription_payload(text)
-		if unwrapped_body and unwrapped_body ~= "" then
-			text = unwrapped_body
-		end
-	end
-
-	local is_wg_conf = (csc_env.detect_wg_quick_format and csc_env.detect_wg_quick_format(text)) and true or false
-	if (not is_wg_conf) and api.extract_importable_links_from_messy_text and not (text:sub(1, 1) == "{" or text:sub(1, 1) == "[") then
-		local extracted = api.extract_importable_links_from_messy_text(text)
-		if extracted and #extracted > 0 then
-			text = table.concat(extracted, "\n")
-		end
-	end
-
-	-- 1. Single-line Subscription URL or One-Click Protocol URL (clash://, sing-box://, mihomo://, hiddify://, sub://)
-	if not text:find("[\r\n]") and csc_env.unwrap_import_url then
-		local uw = csc_env.unwrap_import_url(text)
-		if uw and uw.url then
-			local likely_http_proxy = (uw.url:match("^https?://[^/]+@[^/:]+:%d+/?$") ~= nil)
-			if mode == "preview" then
-				http_write_json({
-					ok = true,
-					kind = "subscription",
-					url = uw.url,
-					name = (custom_name ~= "") and custom_name or uw.name,
-					named = uw.named,
-					unwrapped = uw.unwrapped,
-					likely_proxy = likely_http_proxy,
-				})
-				return
-			elseif mode == "apply" then
-				local final_remark = (custom_name ~= "") and custom_name or (uw.name ~= "" and uw.name or "Subscription")
-				-- Ensure unique subscription remark
-				local existing_sid = nil
-				local remark_taken = {}
-				uci:foreach(c_config, "subscribe_list", function(s)
-					if s.url == uw.url then existing_sid = s[".name"] end
-					if s.remark and s.remark ~= "" then remark_taken[s.remark:lower()] = true end
-				end)
-				local sid = existing_sid
-				local rem_changes = nil
-				if not sid then
-					if remark_taken[final_remark:lower()] then
-						local idx = 2
-						while remark_taken[(final_remark .. "_" .. idx):lower()] do idx = idx + 1 end
-						final_remark = final_remark .. "_" .. idx
-					end
-					for _ = 1, 12 do
-						local cand = "sub_" .. api.gen_random_char(6)
-						if not uci_get(cand) then
-							sid = cand
-							break
-						end
-					end
-					sid = sid or ("sub_" .. tostring(os.time() % 1000000))
-					uci:section(c_config, "subscribe_list", sid)
-					uci_set(sid, "remark", final_remark)
-					uci_set(sid, "url", uw.url)
-					uci_set(sid, "sub_auto_dns", "1")
-					uci_set(sid, "update_week_mode", "7")
-					uci_set(sid, "update_time_mode", "04:30")
-					uci_set(sid, "update_interval_mode", "12")
-					uci_set(sid, "filter_keyword_mode", "5")
-					rem_changes = persist_uci_without_procd_reload()
-					luci.sys.call("(/usr/share/kwall/app.sh start_crontab) </dev/null >/dev/null 2>&1 &")
-				else
-					final_remark = uci_get(sid, "remark") or final_remark
-				end
-				http_write_json({
-					ok = true,
-					kind = "subscription",
-					sub_id = sid,
-					remark = final_remark,
-					existed = (existing_sid ~= nil),
-					uci_changes_count = rem_changes,
-				})
-				return
-			end
-		end
-	end
-
-	-- 2. Otherwise try parsing as Clash YAML, Sing-Box JSON, Base64 share list, or multi-line share URIs
-	local format_label = "URI"
-	local converted_links = ""
-	local skipped = {}
-
-	if text:sub(1, 1) == "{" or text:sub(1, 1) == "[" then
-		if csc_env.detect_structured_sub_format then
-			local det_lbl = csc_env.detect_structured_sub_format(text)
-			format_label = det_lbl or "JSON"
-		else
-			format_label = "Sing-Box JSON"
-		end
-	elseif text:find("proxies:%s*[\r\n]") or text:find("^proxies:") or text:find("proxy%-providers:") then
-		format_label = "Clash YAML"
-	elseif is_wg_conf then
-		format_label = "WireGuard .conf"
-	elseif csc_env.detect_surge_surfboard_format and csc_env.detect_surge_surfboard_format(text) then
-		format_label = "Surge / Surfboard"
-	end
-
-	if is_wg_conf and csc_env.parse_wg_quick_to_links then
-		local wg_skip = {}
-		local wg_links = csc_env.parse_wg_quick_to_links(text, (custom_name ~= "" and custom_name or nil), function(nm, why)
-			wg_skip[#wg_skip + 1] = { name = tostring(nm or ""), reason = tostring(why or "") }
-		end)
-		if wg_links and #wg_links > 0 then
-			converted_links = table.concat(wg_links, "\n")
-		end
-		skipped = wg_skip
-	elseif csc_env.parseClashNode and (format_label ~= "URI") then
-		local function preview_fetch_prov(p_url)
-			if mode == "preview" then return nil, "preview_deferred" end
-			local clean_pu = api.trim(tostring(p_url or ""))
-			if clean_pu == "" or clean_pu:find("[\r\n%z%s]") or not clean_pu:match("^https?://") then
-				return nil, "invalid_url"
-			end
-			local p_tmp = "/tmp/kwl_imp_prov_" .. api.gen_random_char(6)
-			local rc = api.curl_auto(clean_pu, p_tmp, { "-skfL", "--connect-timeout 4", "--max-time 10" })
-			local body = (rc == 0 and fs.access(p_tmp)) and fs.readfile(p_tmp) or nil
-			api.remove(p_tmp)
-			return body, (not body) and "fetch_failed" or nil
-		end
-		local c_out, _, c_skip = csc_env.parseClashNode(text, group, false, preview_fetch_prov)
-		if c_out and c_out ~= "" and c_out ~= text then
-			converted_links = c_out
-		end
-		skipped = c_skip or {}
-	end
-
-	-- Count proxy-providers in YAML preview mode when external fetch is deferred
-	local provider_cnt = 0
-	if format_label == "Clash YAML" then
-		for _ in text:gmatch("[\r\n]%s+url:%s*['\"]?https?://") do
-			provider_cnt = provider_cnt + 1
-		end
-	end
-
-	if converted_links == "" then
-		local candidate = text
-		if not candidate:find("://") then
-			local ok_b, dec = pcall(api.base64Decode, candidate)
-			if ok_b and dec and dec:find("://") then
-				candidate = dec
-				format_label = "Base64 URI"
-			end
-		end
-		local uri_lines = {}
-		for ln in candidate:gmatch("[^\r\n]+") do
-			local cl = api.trim(ln)
-			if cl:match("^[%w%+%-]+://.+") then
-				uri_lines[#uri_lines + 1] = cl
-			end
-		end
-		if #uri_lines > 0 then
-			converted_links = table.concat(uri_lines, "\n")
-		end
-	end
-
-	local link_count = 0
-	local sample_names = {}
-	for ln in tostring(converted_links):gmatch("[^\r\n]+") do
-		if api.trim(ln) ~= "" then
-			link_count = link_count + 1
-			if #sample_names < 5 then
-				local nm = api.UrlDecode(ln:match("#(.*)$") or "")
-				if nm == "" and ln:lower():find("^vmess://") then
-					local ok_v, vj = pcall(jsonParse, api.base64Decode(ln:sub(9)) or "")
-					if ok_v and type(vj) == "table" and vj.ps then nm = tostring(vj.ps) end
-				end
-				sample_names[#sample_names + 1] = (nm ~= "") and nm or (ln:match("^([%w%+%-]+)://") or "node")
-			end
-		end
-	end
-
-	if link_count == 0 and provider_cnt == 0 then
-		http_write_json({
-			ok = false,
-			kind = "none",
-			message = i18n.translate("No recognizable subscription URL, proxy share links, Clash YAML, or Sing-Box outbounds found."),
-		})
-		return
-	end
-
-	if mode == "preview" then
-		http_write_json({
-			ok = true,
-			kind = "nodes",
-			format = format_label,
-			count = link_count,
-			provider_count = provider_cnt,
-			skipped_count = #skipped,
-			samples = sample_names,
-		})
-		return
-	end
-
-	-- Apply batch node import via subscribe.lua add <group> <tmpfile>
-	if group == "" then group = "default" end
-	local imp_link_file = "/tmp/kwall_links_" .. api.gen_random_char(6) .. ".conf"
-	fs.writefile(imp_link_file, (converted_links ~= "") and converted_links or text)
-	local rc = luci.sys.call("lua /usr/share/" .. appname .. "/subscribe.lua add " .. util.shellquote(group) .. " " .. util.shellquote(imp_link_file) .. " >/dev/null 2>&1")
-	api.remove(imp_link_file)
-	http_write_json({
-		ok = (rc == 0),
-		kind = "nodes",
-		format = format_label,
-		count = link_count,
-		group = group,
+	local res = inspect_import_payload(http.formvalue("content") or "", get_csc_env(), {
+		group = api.trim(http.formvalue("group") or "default"),
+		custom_name = api.trim(http.formvalue("remark") or ""),
 	})
+	if res.ok and res.kind == "nodes" then
+		res.normalized_text = nil
+		res.converted_links = nil
+	end
+	http_write_json(res)
 end
 
 -- =============================================================================
@@ -2124,7 +2240,6 @@ local function resolve_safe_chain_probe_url(raw_probe_url, landing_node)
 	end
 	local candidates = {
 		normalize_host_for_self_check(landing_node.address),
-		normalize_host_for_self_check(landing_node.override_address),
 		normalize_host_for_self_check(landing_node.tls_serverName),
 	}
 	for _, ch in ipairs(candidates) do
@@ -2299,24 +2414,13 @@ local function test_chain_proxy()
 		chain_desc = chain_desc .. " → Cloudflare WARP"
 	end
 
-	-- Allocate ephemeral local SOCKS port (+ ephemeral Clash API port when supported for single-process Alone vs Chain matrix)
-	local tmp_port = tonumber(api.trim(luci.sys.exec('. /usr/share/kwall/utils.sh; get_new_port 49520 tcp 2>/dev/null') or "")) or (49520 + (os.time() % 300))
+	-- Allocate ephemeral local SOCKS port (+ Clash API port) via zero-fork nixio bind prober
+	local tmp_port = api.alloc_ephemeral_tcp_port(49520)
 	local has_capi = api.singbox_has_clash_api and api.singbox_has_clash_api() or false
-	local api_port = nil
-	if has_capi and (cp == "1" or cp == "2" or cp == "warp") then
-		api_port = tonumber(api.trim(luci.sys.exec('. /usr/share/kwall/utils.sh; get_new_port ' .. tostring(tmp_port + 1) .. ' tcp 2>/dev/null') or "")) or (tmp_port + 17)
-	end
-
+	local api_port = (has_capi and (cp == "1" or cp == "2" or cp == "warp"))
+		and api.alloc_ephemeral_tcp_port(tmp_port + 1, { [tmp_port] = true }) or nil
 	local test_id = "chain_probe_" .. api.gen_random_char(6)
-	fs.mkdirr("/tmp/etc/kwall_tmp")
-	local cfg_file = "/tmp/etc/kwall_tmp/" .. test_id .. ".json"
-	local err_file = "/tmp/etc/kwall_tmp/" .. test_id .. ".err"
-	local pid_file = "/tmp/etc/kwall_tmp/" .. test_id .. ".pid"
-	local bin_path = api.finded_com("sing-box")
-	if not bin_path or bin_path == "" then
-		http_write_json({ ok = false, message = core_type .. " binary not found." })
-		return
-	end
+	local cache_db_path = "/tmp/kwl_chaintest_" .. test_id .. ".db"
 
 	local hop_probe_specs = {}
 	local ok_gen, cfg_json = pcall(function()
@@ -2423,32 +2527,8 @@ local function test_chain_proxy()
 			push_sb_ob(node_tbl, main_tag, nil)
 		end
 
-		local raw_ddns = api.trim(tostring(uci_get("@global[0]", "direct_dns") or ""))
-		local first_ddns = raw_ddns:match("^([^,%s]+)") or ""
-		local ddns_ip, ddns_port = nil, 53
-		if first_ddns ~= "" then
-			local b6, p6 = first_ddns:match("^%[([^%]]+)%][:#](%d+)$")
-			if b6 and api.datatypes.ip6addr(b6) then
-				ddns_ip, ddns_port = b6, tonumber(p6) or 53
-			elseif api.datatypes.ip6addr(first_ddns) then
-				ddns_ip = first_ddns
-			else
-				local h4, p4 = first_ddns:match("^([^:#]+)[:#](%d+)$")
-				if h4 and api.datatypes.ip4addr(h4) then
-					ddns_ip, ddns_port = h4, tonumber(p4) or 53
-				elseif api.datatypes.ip4addr(first_ddns) then
-					ddns_ip = first_ddns
-				end
-			end
-		end
-		if not ddns_ip then
-			ddns_ip, ddns_port = "223.5.5.5", 53
-		end
-
 		local dns_cfg = {
-			servers = {
-				{ tag = "direct", type = "udp", server = ddns_ip, server_port = ddns_port, detour = "direct" },
-			},
+			servers = { api.build_bootstrap_direct_dns_server() },
 			final = "direct",
 		}
 		if type(util_sb.add_ech_dns) == "function" then
@@ -2469,7 +2549,7 @@ local function test_chain_proxy()
 			if need_warp_db or need_masque_db then
 				exp_cfg.cache_file = {
 					enabled = true,
-					path = "/tmp/kwl_chaintest_" .. test_id .. ".db",
+					path = cache_db_path,
 					store_warp_config = need_warp_db or nil,
 					store_masque_config = need_masque_db or nil,
 				}
@@ -2502,50 +2582,20 @@ local function test_chain_proxy()
 		return
 	end
 
-	fs.writefile(cfg_file, cfg_json)
-	local chk_out = api.trim(luci.sys.exec(util.shellquote(bin_path) .. " check --disable-color -c " .. util.shellquote(cfg_file) .. " 2>&1; printf '\n__RC=%d' $?") or "")
-	local chk_rc = tonumber(chk_out:match("__RC=(%d+)%s*$") or "1") or 1
-	if chk_rc ~= 0 then
-		local clean_chk = api.trim(chk_out:gsub("__RC=%d+%s*$", "")):sub(1, 240)
-		pcall(fs.remove, cfg_file)
-		http_write_json({
-			ok = false,
-			chain = chain_desc,
-			message = i18n.translate("Parameter syntax error:") .. " " .. (clean_chk ~= "" and clean_chk or "sing-box check failed")
-		})
-		return
-	end
-	luci.sys.call(string.format("(%s run --disable-color -c %s >%s 2>&1 & echo $! >%s) </dev/null >/dev/null 2>&1",
-		util.shellquote(bin_path), util.shellquote(cfg_file), util.shellquote(err_file), util.shellquote(pid_file)))
-	local probe_pid = api.trim(fs.readfile(pid_file) or "")
-
-	-- Wait up to 3.0s for ephemeral SOCKS port to listen; abort fast if core process already exited
-	local ready = false
-	for step = 1, 15 do
-		local listening = tonumber(api.trim(luci.sys.exec('. /usr/share/kwall/utils.sh; check_port_exists ' .. tostring(tmp_port) .. ' tcp 2>/dev/null') or "")) or 0
-		if listening > 0 then
-			ready = true
-			break
-		end
-		if step >= 2 and probe_pid:match("^%d+$") then
-			if luci.sys.call("kill -0 " .. probe_pid .. " >/dev/null 2>&1") ~= 0 then
-				break
-			end
-		end
-		luci.sys.call("sleep 0.2 2>/dev/null || sleep 1")
-	end
-
 	local raw_probe_url = api.get_probe_url()
 	local chain_probe_url, self_target_fallback = resolve_safe_chain_probe_url(raw_probe_url, landing_ref)
 	local rtt_ms, http_code, exit_ip, country, isp = nil, 0, "", "", ""
 	local hop_matrix = {}
 	local port_audit_suspected = false
 
-	if ready then
-		-- 1) Concurrent single-instance Alone vs. Chain dual-hop probe via ephemeral loopback Clash API
+	local hres = api.run_ephemeral_singbox(cfg_json, tmp_port, {
+		precheck = true,
+		ready_timeout_ms = 2800,
+		extra_files = { cache_db_path },
+	}, function(_, listen_p, work_dir)
 		if api_port and #hop_probe_specs > 0 then
 			local sh_cmds = {}
-			local out_dir = "/tmp/etc/kwall_tmp/" .. test_id .. "_m"
+			local out_dir = work_dir .. "/m"
 			fs.mkdirr(out_dir)
 			local enc_alone_u = util.urlencode(raw_probe_url)
 			local enc_chain_u = util.urlencode(chain_probe_url)
@@ -2570,9 +2620,7 @@ local function test_chain_proxy()
 				local a_ms = (a_ok and type(a_obj) == "table" and tonumber(a_obj.delay) and tonumber(a_obj.delay) > 0) and math.floor(tonumber(a_obj.delay)) or nil
 				local c_ms = (c_ok and type(c_obj) == "table" and tonumber(c_obj.delay) and tonumber(c_obj.delay) > 0) and math.floor(tonumber(c_obj.delay)) or nil
 				local c_err = (c_ok and type(c_obj) == "table" and tostring(c_obj.message or "")) or ""
-				if c_ms then
-					if not rtt_ms or c_ms < rtt_ms then rtt_ms = c_ms end
-				end
+				if c_ms and (not rtt_ms or c_ms < rtt_ms) then rtt_ms = c_ms end
 				local verdict = "ok"
 				if not a_ms and not c_ms then
 					verdict = "hop_dead"
@@ -2589,11 +2637,9 @@ local function test_chain_proxy()
 					err = (not c_ms and c_err ~= "") and c_err:sub(1, 90) or nil,
 				}
 			end
-			luci.sys.call("rm -rf " .. util.shellquote(out_dir) .. " 2>/dev/null")
 		end
 
-		-- 2) End-to-end SOCKS probe (measures final chain HTTP RTT if Clash API wasn't used, and resolves real Landing Exit IP / Country / ASN)
-		local socks_u = util.shellquote("socks5h://127.0.0.1:" .. tostring(tmp_port))
+		local socks_u = util.shellquote("socks5h://127.0.0.1:" .. tostring(listen_p))
 		if not rtt_ms then
 			local t_out = luci.sys.exec('/usr/bin/curl --connect-timeout 4 --max-time 7 -o /dev/null -I -sk -A "Mozilla/5.0" -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" -x ' .. socks_u .. ' ' .. util.shellquote(chain_probe_url) .. ' 2>/dev/null') or ""
 			local c_s, pre_s, st_s = t_out:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")
@@ -2621,38 +2667,26 @@ local function test_chain_proxy()
 				end
 			end
 		end
-	end
-
-	local core_err = ""
-	if not ready and fs.access(err_file) then
-		local raw_err = (fs.readfile(err_file) or ""):gsub("\27%[[0-9;]*m", "")
-		for line in raw_err:gmatch("[^\r\n]+") do
-			local s = api.trim(line)
-			if s ~= "" then
-				s = s:gsub("^[%+%-]?%d+%s+%d+:%d+:%d+%s+", ""):gsub("^FATAL%[%d+%]%s*", ""):gsub("^ERROR%[%d+%]%s*", "")
-				core_err = s
-			end
-		end
-	end
-
-	-- Cleanup ephemeral core process & config file unconditionally
-	if probe_pid:match("^%d+$") then
-		luci.sys.call("kill -9 " .. probe_pid .. " >/dev/null 2>&1")
-	end
-	luci.sys.call("busybox pgrep -af " .. util.shellquote(test_id) .. " | awk '{print $1}' | xargs -r kill -9 >/dev/null 2>&1")
-	api.remove(cfg_file)
-	api.remove(err_file)
-	api.remove(pid_file)
-	api.remove("/tmp/kwl_chaintest_" .. test_id .. ".db")
+	end)
 
 	local can_offer_fallback = (hop_is_group and not hop_group_is_fallback and api.is_singbox_extended() and port_audit_suspected) and true or false
 
-	if not ready then
-		local base_msg = i18n.translate("Temporary core failed to start; check TLS / protocol / port fields.")
-		if core_err ~= "" then
-			base_msg = base_msg .. " (" .. core_err .. ")"
+	if not hres or not hres.ok then
+		if hres and hres.stage == "missing_bin" then
+			http_write_json({ ok = false, message = core_type .. " binary not found." })
+		elseif hres and hres.stage == "check" then
+			http_write_json({
+				ok = false,
+				chain = chain_desc,
+				message = i18n.translate("Parameter syntax error:") .. " " .. tostring(hres.error or "sing-box check failed"),
+			})
+		else
+			local base_msg = i18n.translate("Temporary core failed to start; check TLS / protocol / port fields.")
+			if hres and hres.error and hres.error ~= "" then
+				base_msg = base_msg .. " (" .. hres.error .. ")"
+			end
+			http_write_json({ ok = false, chain = chain_desc, message = base_msg })
 		end
-		http_write_json({ ok = false, chain = chain_desc, message = base_msg })
 		return
 	end
 	if not rtt_ms then
@@ -2714,26 +2748,15 @@ local function save_subscribe_quick()
 	local discard_raw = http.formvalue("filter_discard_list") or ""
 	local keep_raw = http.formvalue("filter_keep_list") or ""
 
-	if raw_url == "" then
-		http_write_json({ ok = false, message = i18n.translate("Subscribe URL cannot be empty.") })
-		return
-	end
-
-	-- Auto-unwrap clash:// / sing-box:// / sub:// protocol links
 	local csc_env = get_csc_env()
-	if csc_env.unwrap_import_url and not fs.access(raw_url) then
-		local uw = csc_env.unwrap_import_url(raw_url)
-		if uw and uw.url and uw.url ~= "" then
-			raw_url = uw.url
-			if remark == "" and uw.name and uw.name ~= "" then
-				remark = uw.name
-			end
-		end
-	end
-
-	if not raw_url:lower():find("^https?://") and not fs.access(raw_url) then
-		http_write_json({ ok = false, message = i18n.translate("Must be a valid HTTP(S) URL.") })
+	local clean_url, uw_name, _, _, url_err = normalize_and_validate_sub_url(raw_url, csc_env, true)
+	if not clean_url then
+		http_write_json({ ok = false, message = url_err })
 		return
+	end
+	raw_url = clean_url
+	if remark == "" and uw_name ~= "" then
+		remark = uw_name
 	end
 	if homepage_url and homepage_url ~= "" and not homepage_url:lower():find("^https?://%S+$") then
 		http_write_json({ ok = false, message = i18n.translate("Must be a valid HTTP(S) URL.") })
@@ -2772,11 +2795,11 @@ local function save_subscribe_quick()
 	local sid = id
 	if is_new then
 		sid = "sub_" .. api.gen_random_char(6)
-		uci:section(c_config, "subscribe_list", sid)
+		init_new_subscribe_defaults(sid, remark, raw_url)
 	else
 		local old_rmk = uci_get(sid, "remark") or ""
 		if old_rmk ~= "" and old_rmk ~= remark then
-			sync_renamed_sub_group(old_rmk, remark)
+			api.sync_renamed_sub_group(old_rmk, remark)
 		end
 	end
 
@@ -2902,6 +2925,24 @@ local function delete_subscribe_quick()
 			removed_nodes = purge_nodes_and_cleanup_refs(to_del_map)
 		end
 	end
+	if api.clear_sub_diff_entry then pcall(api.clear_sub_diff_entry, id) end
+	pcall(function()
+		local diag_f = (api.SUB_DIAG_FILE and fs.access(api.SUB_DIAG_FILE)) and api.SUB_DIAG_FILE or (api.TMP_PATH .. "/sub_diag.json")
+		if fs.access(diag_f) then
+			local ok_d, dt = pcall(jsonParse, fs.readfile(diag_f) or "")
+			if ok_d and type(dt) == "table" and dt[id] ~= nil then
+				dt[id] = nil
+				fs.writefile(diag_f, jsonStringify(dt) or "{}")
+			end
+		end
+		if fs.access("/etc/kwall/sub_skipped.json") then
+			local ok_s, st = pcall(jsonParse, fs.readfile("/etc/kwall/sub_skipped.json") or "")
+			if ok_s and type(st) == "table" and st[id] ~= nil then
+				st[id] = nil
+				fs.writefile("/etc/kwall/sub_skipped.json", jsonStringify(st) or "{}")
+			end
+		end
+	end)
 	local changes_cnt = persist_uci_without_procd_reload()
 	luci.sys.call("(/usr/share/kwall/app.sh start_crontab) </dev/null >/dev/null 2>&1 &")
 	http_write_json({
@@ -2911,103 +2952,226 @@ local function delete_subscribe_quick()
 	})
 end
 
+local QUICK_CREATE_PROTOS = {
+	socks = true, http = true, trojan = true, hysteria2 = true,
+	anytls = true, shadowsocks = true, warp = true, masque = true,
+}
+
 local function save_node_quick()
+	local is_create = (http.formvalue("create") == "1")
 	local id = api.trim(http.formvalue("id") or "")
-	local sec = (id ~= "" and id:match("^[%w_%-]+$")) and uci_get(id) or nil
-	if not sec or sec[".type"] ~= "nodes" then
-		http_write_json({ ok = false, message = i18n.translate("Node does not exist.") })
-		return
+	local sec, proto
+	if is_create then
+		proto = api.trim(http.formvalue("protocol") or ""):lower()
+		if not QUICK_CREATE_PROTOS[proto] then
+			http_write_json({ ok = false, message = i18n.translate("Unsupported quick-create protocol.") })
+			return
+		end
+		sec = {}
+	else
+		sec = (id ~= "" and id:match("^[%w_%-]+$")) and uci_get(id) or nil
+		if not sec or sec[".type"] ~= "nodes" then
+			http_write_json({ ok = false, message = i18n.translate("Node does not exist.") })
+			return
+		end
+		proto = tostring(sec.protocol or "")
 	end
 	local remarks = api.trim(http.formvalue("remarks") or "")
-	if remarks == "" then
-		http_write_json({ ok = false, message = i18n.translate("Remark cannot be empty.") })
-		return
-	end
 	local group = api.trim(http.formvalue("group") or "")
 	if group:lower() == "default" then group = "" end
 
-	local proto = tostring(sec.protocol or "")
 	local is_virtual = (proto:find("^_") ~= nil)
 	local old_rmk = tostring(sec.remarks or "")
 	local old_grp = tostring(sec.group or "")
 	local old_addr = tostring(sec.address or "")
-	local old_ov_addr = tostring(sec.override_address or "")
 	local old_port = tostring(sec.port or "")
 	local old_cp = tostring(sec.chain_proxy or "")
 	local old_pre = tostring(sec.preproxy_node or "")
 	local old_to = tostring(sec.to_node or "")
-	local is_sub_node = (tostring(sec.add_mode or "0") == "2")
-
-	uci_set(id, "remarks", remarks)
-	if group ~= "" then
-		uci_set(id, "group", group)
-	else
-		uci:delete(c_config, id, "group")
+	local old_iface = tostring(sec.outbound_iface or "")
+	local old_vals = {}
+	for _, ek in ipairs({ "uuid", "username", "password", "hysteria2_auth_password", "method", "tls", "tls_serverName", "tls_allowInsecure", "ws_host", "httpupgrade_host", "xhttp_host" }) do
+		old_vals[ek] = tostring(sec[ek] or "")
 	end
+	local is_sub_node = (not is_create) and (tostring(sec.add_mode or "0") == "2")
 
+	local addr, port, cp, pre_id, to_id, out_iface
+	local raw_uuid = http.formvalue("uuid")
 	if not is_virtual then
-		local addr = api.normalize_net_token(http.formvalue("address") or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
-		local port = api.normalize_net_token(http.formvalue("port") or "", "nospace")
-		local ov_addr = http.formvalue("override_address")
-		if ov_addr ~= nil then
-			ov_addr = api.normalize_net_token(ov_addr, "nospace"):gsub("^%[", ""):gsub("%]$", "")
-			if ov_addr ~= "" then uci_set(id, "override_address", ov_addr) else uci:delete(c_config, id, "override_address") end
-		end
-		if addr ~= "" then
-			uci_set(id, "address", addr)
-		end
-		if port ~= "" then
-			if not port:match("^%d+$") or tonumber(port) < 1 or tonumber(port) > 65535 then
-				http_write_json({ ok = false, message = i18n.translate("Invalid port number.") })
-				return
+		addr = api.normalize_net_token(http.formvalue("address") or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+		port = api.normalize_net_token(http.formvalue("port") or "", "nospace")
+		if is_create then
+			if proto == "warp" then
+				if addr == "" then addr = "engage.cloudflareclient.com" end
+				if port == "" then port = "2408" end
+				if remarks == "" then remarks = "Cloudflare WARP" end
+			elseif proto == "masque" then
+				if addr == "" then addr = "162.159.198.1" end
+				if port == "" then port = "443" end
+				if remarks == "" then remarks = "Cloudflare MASQUE" end
+			else
+				if addr == "" then
+					http_write_json({ ok = false, message = i18n.translate("Server address cannot be empty.") })
+					return
+				end
+				if port == "" then
+					http_write_json({ ok = false, message = i18n.translate("Invalid port number.") })
+					return
+				end
+				if proto == "trojan" or proto == "anytls" or (proto == "shadowsocks" and api.trim(http.formvalue("method") or "") ~= "none") then
+					if api.trim(http.formvalue("password") or "") == "" then
+						http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
+						return
+					end
+				elseif proto == "hysteria2" then
+					if api.trim(http.formvalue("hysteria2_auth_password") or "") == "" then
+						http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
+						return
+					end
+				end
+				if remarks == "" then
+					remarks = (PROTO_PRETTY_MAP[proto] or proto:upper()) .. " · " .. addr .. ":" .. port
+				end
 			end
-			uci_set(id, "port", port)
+		elseif remarks == "" then
+			http_write_json({ ok = false, message = i18n.translate("Remark cannot be empty.") })
+			return
 		end
-
-		local cp = api.trim(http.formvalue("chain_proxy") or "")
-		local pre_id = api.trim(http.formvalue("preproxy_node") or "")
-		local to_id = api.trim(http.formvalue("to_node") or "")
+		if port ~= "" and (not port:match("^%d+$") or tonumber(port) < 1 or tonumber(port) > 65535) then
+			http_write_json({ ok = false, message = i18n.translate("Invalid port number.") })
+			return
+		end
+		if raw_uuid ~= nil and (proto == "vless" or proto == "vmess" or proto == "tuic") and api.trim(raw_uuid) == "" then
+			http_write_json({ ok = false, message = i18n.translate("UUID cannot be empty.") })
+			return
+		end
+		cp = api.trim(http.formvalue("chain_proxy") or "")
+		pre_id = api.trim(http.formvalue("preproxy_node") or "")
+		to_id = api.trim(http.formvalue("to_node") or "")
+		out_iface = api.trim(http.formvalue("outbound_iface") or "")
 		if cp == "1" then
 			local ok_chain, chain_err = api.validate_chain_proxy(id, "1", pre_id)
 			if not ok_chain then
 				http_write_json({ ok = false, message = chain_err or i18n.translate("Select a valid Preproxy Node (cannot point to itself).") })
 				return
 			end
-			uci_set(id, "chain_proxy", "1")
-			uci_set(id, "preproxy_node", pre_id)
-			uci:delete(c_config, id, "to_node")
 		elseif cp == "2" then
 			local ok_chain, chain_err = api.validate_chain_proxy(id, "2", to_id)
 			if not ok_chain then
 				http_write_json({ ok = false, message = chain_err or i18n.translate("Select a valid Landing Node (cannot point to itself).") })
 				return
 			end
+		elseif cp == "3" then
+			if out_iface == "" or not out_iface:match("^[%w%.%_%-:]+$") then
+				http_write_json({ ok = false, message = i18n.translate("Select or enter a valid outbound interface name.") })
+				return
+			end
+		end
+	end
+
+	if is_create then
+		if remarks == "" then remarks = (PROTO_PRETTY_MAP[proto] or proto:upper()) end
+		id = api.gen_random_char()
+		uci:section(c_config, "nodes", id)
+		uci_set(id, "type", "sing-box")
+		uci_set(id, "add_mode", "1")
+		uci_set(id, "protocol", proto)
+		if proto == "trojan" or proto == "anytls" then uci_set(id, "tls", "1") end
+		if proto == "masque" then uci_set(id, "masque_network", "h3") end
+	elseif remarks == "" then
+		http_write_json({ ok = false, message = i18n.translate("Remark cannot be empty.") })
+		return
+	end
+
+	uci_set(id, "remarks", remarks)
+	if group ~= "" then
+		uci_set(id, "group", group)
+	elseif not is_create then
+		uci:delete(c_config, id, "group")
+	end
+
+	if not is_virtual then
+		if addr ~= "" then
+			uci_set(id, "address", addr)
+		end
+		if port ~= "" then
+			uci_set(id, "port", port)
+		end
+		if proto == "shadowsocks" and http.formvalue("method") ~= nil then
+			local mval = api.trim(http.formvalue("method") or "")
+			if mval ~= "" then uci_set(id, "method", mval) end
+		end
+		if proto == "http" and http.formvalue("tls") ~= nil then
+			if http.formvalue("tls") == "1" then uci_set(id, "tls", "1") else uci:delete(c_config, id, "tls") end
+		end
+		for _, ck in ipairs({ "uuid", "username", "password", "hysteria2_auth_password" }) do
+			local rv = http.formvalue(ck)
+			if rv ~= nil then
+				local cv = api.trim(rv)
+				if cv ~= "" then uci_set(id, ck, cv) else uci:delete(c_config, id, ck) end
+			end
+		end
+		local raw_sni = http.formvalue("tls_serverName")
+		if raw_sni ~= nil then
+			local sni = api.normalize_net_token(raw_sni, "nospace"):gsub("^%[", ""):gsub("%]$", "")
+			if sni ~= "" then uci_set(id, "tls_serverName", sni) else uci:delete(c_config, id, "tls_serverName") end
+			-- Preserve original domain in WS/HTTPUpgrade/XHTTP Host header when switching address to a CDN/relay IP
+			if sni ~= "" and old_addr ~= "" and not api.is_ip(old_addr) and sni == old_addr and addr ~= "" and addr ~= old_addr then
+				local tr = tostring(sec.transport or "")
+				if tr == "ws" and api.trim(tostring(sec.ws_host or "")) == "" then
+					uci_set(id, "ws_host", old_addr)
+				elseif tr == "httpupgrade" and api.trim(tostring(sec.httpupgrade_host or "")) == "" then
+					uci_set(id, "httpupgrade_host", old_addr)
+				elseif tr == "xhttp" and api.trim(tostring(sec.xhttp_host or "")) == "" then
+					uci_set(id, "xhttp_host", old_addr)
+				end
+			end
+		end
+		local raw_insec = http.formvalue("tls_allowInsecure")
+		if raw_insec ~= nil and tostring(sec.reality or "0") ~= "1" then
+			if raw_insec == "1" then uci_set(id, "tls_allowInsecure", "1") else uci:delete(c_config, id, "tls_allowInsecure") end
+		end
+		if cp == "1" then
+			uci_set(id, "chain_proxy", "1")
+			uci_set(id, "preproxy_node", pre_id)
+			uci:delete(c_config, id, "to_node")
+			uci:delete(c_config, id, "outbound_iface")
+		elseif cp == "2" then
 			uci_set(id, "chain_proxy", "2")
 			uci_set(id, "to_node", to_id)
 			uci:delete(c_config, id, "preproxy_node")
+			uci:delete(c_config, id, "outbound_iface")
 		elseif cp == "warp" then
 			uci_set(id, "chain_proxy", "warp")
 			uci:delete(c_config, id, "preproxy_node")
 			uci:delete(c_config, id, "to_node")
+			uci:delete(c_config, id, "outbound_iface")
 		elseif cp == "3" then
 			uci_set(id, "chain_proxy", "3")
+			uci_set(id, "outbound_iface", out_iface)
 			uci:delete(c_config, id, "preproxy_node")
 			uci:delete(c_config, id, "to_node")
 		else
 			uci:delete(c_config, id, "chain_proxy")
 			uci:delete(c_config, id, "preproxy_node")
 			uci:delete(c_config, id, "to_node")
+			uci:delete(c_config, id, "outbound_iface")
 		end
 	end
 
 	local new_sec = uci_get(id) or {}
+	local extra_changed = false
+	for ek, ov in pairs(old_vals) do
+		if tostring(new_sec[ek] or "") ~= ov then extra_changed = true; break end
+	end
 	local conn_changed = (not is_virtual) and (
 		tostring(new_sec.address or "") ~= old_addr
-		or tostring(new_sec.override_address or "") ~= old_ov_addr
 		or tostring(new_sec.port or "") ~= old_port
 		or tostring(new_sec.chain_proxy or "") ~= old_cp
 		or tostring(new_sec.preproxy_node or "") ~= old_pre
 		or tostring(new_sec.to_node or "") ~= old_to
+		or tostring(new_sec.outbound_iface or "") ~= old_iface
+		or extra_changed
 	)
 
 	local locked_str = tostring(new_sec.user_edited or "")
@@ -3028,11 +3192,14 @@ local function save_node_quick()
 		check_track("remarks", old_rmk, new_sec.remarks)
 		check_track("group", old_grp, new_sec.group)
 		check_track("address", old_addr, new_sec.address)
-		check_track("override_address", old_ov_addr, new_sec.override_address)
 		check_track("port", old_port, new_sec.port)
 		check_track("chain_proxy", old_cp, new_sec.chain_proxy)
 		check_track("preproxy_node", old_pre, new_sec.preproxy_node)
 		check_track("to_node", old_to, new_sec.to_node)
+		check_track("outbound_iface", old_iface, new_sec.outbound_iface)
+		for _, ek in ipairs({ "uuid", "username", "password", "hysteria2_auth_password", "method", "tls", "tls_serverName", "tls_allowInsecure", "ws_host", "httpupgrade_host", "xhttp_host" }) do
+			check_track(ek, old_vals[ek], new_sec[ek])
+		end
 		if lock_dirty then
 			locked_str = api.format_user_edited_str(locked)
 			if locked_str ~= "" then
@@ -3106,6 +3273,7 @@ local function save_node_quick()
 
 	http_write_json({
 		ok = true,
+		created = is_create or nil,
 		id = id,
 		remarks = remarks,
 		group = (group ~= "") and group or "default",
@@ -3536,7 +3704,7 @@ local function sub_retry_via_proxy()
 	end
 	uci_set(sid, "access_mode", "proxy")
 	persist_uci_without_procd_reload()
-	luci.sys.call(string.format("(lua /usr/share/kwall/subscribe.lua start %s manual) </dev/null >/dev/null 2>&1 &", util.shellquote(sid)))
+	start_manual_subscribe("start " .. util.shellquote(sid) .. " manual")
 	http_write_json({ ok = true, section = sid, access_mode = "proxy" })
 end
 
@@ -3733,35 +3901,192 @@ local function lan_socks_share_info()
 	})
 end
 
-local function is_ssrf_local_or_private_host(raw_url)
-	local host = extract_url_host(raw_url)
-	if host == "" or host == "localhost" or host:match("%.lan$") or host:match("%.local$") then
-		return true
+local function save_socks_quick()
+	local raw_id = api.trim(http.formvalue("id") or "")
+	local is_create = (raw_id == "")
+	local sec = {}
+	if not is_create then
+		sec = (raw_id:match("^[%w_%-]+$")) and uci_get(raw_id) or nil
+		if not sec or sec[".type"] ~= "socks" then
+			http_write_json({ ok = false, message = i18n.translate("Socks instance does not exist.") })
+			return
+		end
 	end
-	if host == "::1" or host == "::" or host:lower():find("^fe80:") or host:lower():find("^fc00:") or host:lower():find("^fd") then
-		return true
-	end
-	local a, b = host:match("^(%d+)%.(%d+)%.%d+%.%d+$")
-	a, b = tonumber(a), tonumber(b)
-	if a and b then
-		if a == 0 or a == 10 or a == 127 then return true end
-		if a == 169 and b == 254 then return true end
-		if a == 172 and b >= 16 and b <= 31 then return true end
-		if a == 192 and b == 168 then return true end
-		if a == 198 and (b == 18 or b == 19) then return true end
-	end
-	return false
-end
 
-local PROTO_PRETTY_MAP = {
-	vless = "VLESS", vmess = "VMess", trojan = "Trojan",
-	ss = "Shadowsocks", ssr = "SSR",
-	hysteria2 = "Hysteria2", hy2 = "Hysteria2",
-	tuic = "TUIC", anytls = "AnyTLS", wireguard = "WireGuard",
-	warp = "WARP", masque = "MASQUE", socks = "SOCKS5", socks5 = "SOCKS5",
-	http = "HTTP", https = "HTTPS", ssh = "SSH", naive = "NaiveProxy",
-	shadowtls = "ShadowTLS",
-}
+	local enabled = (http.formvalue("enabled") == "0") and "0" or "1"
+	local auto_enable_main = (http.formvalue("auto_enable_main") == "1")
+	local node = api.trim(http.formvalue("node") or "")
+	if node == "" then node = "default" end
+
+	local p = tonumber(api.trim(http.formvalue("port") or ""))
+	if not p or p ~= math.floor(p) or p < 1 or p > 65535 then
+		http_write_json({ ok = false, message = i18n.translate("Port must be between 1 and 65535.") })
+		return
+	end
+
+	local port_conflict = false
+	uci_foreach("socks", function(sk)
+		if sk[".name"] ~= raw_id then
+			if tonumber(sk.port) == p or (tonumber(sk.http_port or 0) or 0) == p then
+				port_conflict = true
+				return false
+			end
+		end
+	end)
+	if port_conflict then
+		http_write_json({ ok = false, message = i18n.translatef("Listen Port %d is already occupied by another Local Socks instance.", p) })
+		return
+	end
+
+	local has_sb = (api.finded_com("sing-box") ~= nil and api.finded_com("sing-box") ~= false)
+	local mixed = (has_sb and http.formvalue("mixed") == "0") and "0" or "1"
+	local enable_http = (has_sb and http.formvalue("enable_http") == "1")
+	local hp = 0
+	if enable_http then
+		hp = tonumber(api.trim(http.formvalue("http_port") or ""))
+		if not hp or hp ~= math.floor(hp) or hp < 1 or hp > 65535 then
+			http_write_json({ ok = false, message = i18n.translate("Port must be between 1 and 65535.") })
+			return
+		end
+		if hp == p then
+			http_write_json({ ok = false, message = i18n.translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port.") })
+			return
+		end
+		local hp_conflict = false
+		uci_foreach("socks", function(sk)
+			if sk[".name"] ~= raw_id then
+				if tonumber(sk.port) == hp or (tonumber(sk.http_port or 0) or 0) == hp then
+					hp_conflict = true
+					return false
+				end
+			end
+		end)
+		if hp_conflict then
+			http_write_json({ ok = false, message = i18n.translatef("HTTP Listen Port %d is already occupied by another Local Socks instance.", hp) })
+			return
+		end
+	end
+
+	if node == "default" then
+		if not is_create and uci_get("@global[0]", "node") == raw_id then
+			http_write_json({ ok = false, message = i18n.translate("This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node.") })
+			return
+		end
+	else
+		local nsec = (node:match("^[%w_%-]+$")) and uci_get(node) or nil
+		if not nsec or nsec[".type"] ~= "nodes" then
+			http_write_json({ ok = false, message = i18n.translate("Node does not exist.") })
+			return
+		end
+	end
+
+	local bind_local = (http.formvalue("bind_local") == "1") and "1" or "0"
+	local enable_auth = (http.formvalue("enable_auth") == "1") and "1" or "0"
+	local auth_user = api.trim(tostring(http.formvalue("username") or ""))
+	local auth_pass = tostring(http.formvalue("password") or "")
+	if enable_auth == "1" then
+		if auth_user == "" then
+			http_write_json({ ok = false, message = i18n.translate("Username cannot be empty when authentication is enabled.") })
+			return
+		end
+		if auth_user:find(":", 1, true) or auth_user:find("[%c%s]") then
+			http_write_json({ ok = false, message = i18n.translate("Username cannot contain spaces, colons (:), or control characters.") })
+			return
+		end
+		if api.trim(auth_pass) == "" then
+			http_write_json({ ok = false, message = i18n.translate("Password cannot be empty when authentication is enabled.") })
+			return
+		end
+		if auth_pass:find("%c") then
+			http_write_json({ ok = false, message = i18n.translate("Password cannot contain control characters.") })
+			return
+		end
+	end
+
+	local enable_log = (http.formvalue("log") == "1") and "1" or "0"
+	local apply_now = (http.formvalue("apply") == "1")
+	local prev_socks_on = (uci_get("@global[0]", "socks_enabled") == "1")
+
+	local sid = raw_id
+	if is_create then
+		for _ = 1, 8 do
+			local cand = "socks_" .. api.gen_random_char(5)
+			if not uci_get(cand) then
+				sid = cand
+				break
+			end
+		end
+		if sid == "" then sid = "socks_" .. api.gen_random_char(6) end
+		uci:section(c_config, "socks", sid, {
+			enabled = enabled,
+			node = node,
+			port = tostring(p),
+		})
+	else
+		if tostring(sec.enabled or "") ~= enabled then uci_set(sid, "enabled", enabled) end
+		if tostring(sec.node or "") ~= node then uci_set(sid, "node", node) end
+		if tostring(sec.port or "") ~= tostring(p) then uci_set(sid, "port", tostring(p)) end
+	end
+
+	-- Zero unmodified-default UCI bloat: persist only non-default overrides and clean up options returned to default
+	if has_sb then
+		if mixed == "0" then
+			if tostring(sec.mixed or "") ~= "0" then uci_set(sid, "mixed", "0") end
+		elseif sec.mixed ~= nil then
+			uci_del(sid, "mixed")
+		end
+
+		if enable_http and hp > 0 then
+			if tostring(sec.http_port or "") ~= tostring(hp) then uci_set(sid, "http_port", tostring(hp)) end
+		elseif sec.http_port ~= nil then
+			uci_del(sid, "http_port")
+		end
+	end
+
+	if bind_local == "1" then
+		if tostring(sec.bind_local or "") ~= "1" then uci_set(sid, "bind_local", "1") end
+	elseif sec.bind_local ~= nil then
+		uci_del(sid, "bind_local")
+	end
+
+	if enable_auth == "1" then
+		if tostring(sec.enable_auth or "") ~= "1" then uci_set(sid, "enable_auth", "1") end
+		if tostring(sec.username or "") ~= auth_user then uci_set(sid, "username", auth_user) end
+		if tostring(sec.password or "") ~= auth_pass then uci_set(sid, "password", auth_pass) end
+	elseif sec.enable_auth ~= nil then
+		uci_del(sid, "enable_auth")
+	end
+
+	if enable_log == "1" then
+		if tostring(sec.log or "") ~= "1" then uci_set(sid, "log", "1") end
+	elseif sec.log ~= nil then
+		uci_del(sid, "log")
+	end
+
+	if auto_enable_main and enabled == "1" and uci_get("@global[0]", "socks_enabled") ~= "1" then
+		uci_set("@global[0]", "socks_enabled", "1")
+	end
+
+	local changes_cnt = persist_uci_without_procd_reload()
+	local now_socks_on = (uci_get("@global[0]", "socks_enabled") == "1")
+	local now_global_on = (uci_get("@global[0]", "enabled") == "1")
+	local reloaded = false
+	if apply_now and (now_socks_on or now_global_on or prev_socks_on) then
+		luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+		reloaded = true
+	end
+
+	http_write_json({
+		ok = true,
+		created = is_create or nil,
+		id = sid,
+		port = p,
+		http_port = (enable_http and hp > 0) and hp or nil,
+		reloaded = reloaded,
+		socks_enabled = now_socks_on,
+		uci_changes_count = changes_cnt,
+	})
+end
 
 local function preview_subscribe_url()
 	local raw_url = api.trim(http.formvalue("url") or "")
@@ -3774,32 +4099,14 @@ local function preview_subscribe_url()
 	if is_auto_ua then
 		ua = "clash.meta/v1.19.10"
 	end
-	if raw_url == "" then
-		http_write_json({ ok = false, message = i18n.translate("Subscribe URL cannot be empty.") })
-		return
-	end
 
 	local csc_env = get_csc_env()
-
-	local unwrapped_name = ""
-	if csc_env.unwrap_import_url then
-		local uw = csc_env.unwrap_import_url(raw_url)
-		if uw and uw.url and uw.url ~= "" then
-			raw_url = uw.url
-			unwrapped_name = uw.name or ""
-		end
-	end
-	if csc_env.normalize_malformed_sub_url then
-		raw_url = csc_env.normalize_malformed_sub_url(raw_url)
-	end
-	if not raw_url:lower():find("^https?://") or raw_url:find("[\r\n%z%s]") then
-		http_write_json({ ok = false, message = i18n.translate("Must be a valid HTTP(S) URL.") })
+	local clean_url, unwrapped_name, _, _, url_err = normalize_and_validate_sub_url(raw_url, csc_env, false)
+	if not clean_url then
+		http_write_json({ ok = false, message = url_err })
 		return
 	end
-	if is_ssrf_local_or_private_host(raw_url) then
-		http_write_json({ ok = false, message = i18n.translate("Local or private LAN addresses are not permitted for subscription preview.") })
-		return
-	end
+	raw_url = clean_url
 
 	local socks_server = api.get_cache_var("GLOBAL_SOCKS_server")
 	local proxy_avail = (socks_server and socks_server ~= "") and true or false
@@ -3880,95 +4187,30 @@ local function preview_subscribe_url()
 		return
 	end
 
-	local function parse_preview_body(raw_txt)
-		local t = raw_txt
-		if csc_env.unwrap_subscription_payload then
-			t = csc_env.unwrap_subscription_payload(t)
-		end
-		local fmt = "Base64 / URI"
-		local links = ""
-		local sk = {}
-		local det = csc_env.detect_structured_sub_format and csc_env.detect_structured_sub_format(t) or nil
-		if det then
-			fmt = det
-		elseif t:find("proxies:%s*[\r\n]") or t:find("^proxies:") or t:find("proxy%-providers:") then
-			fmt = "Clash YAML"
-		end
-		if fmt ~= "Base64 / URI" and csc_env.parseClashNode then
-			local c_out, _, c_skip = csc_env.parseClashNode(t, "preview", false, function() return nil, "preview_deferred" end)
-			if c_out and c_out ~= "" then links = c_out end
-			sk = c_skip or {}
-		else
-			local cand = api.trim(t)
-			if not cand:find("://") then
-				local ok_b, dec = pcall(api.base64Decode, cand)
-				if ok_b and dec and dec:find("://") then
-					cand = dec
-					fmt = "Base64 URI"
-				end
-			end
-			local ulines = {}
-			for ln in cand:gmatch("[^\r\n]+") do
-				local cl = api.trim(ln)
-				if cl:match("^[%w%+%-]+://.+") then ulines[#ulines + 1] = cl end
-			end
-			links = table.concat(ulines, "\n")
-		end
-		return fmt, links, sk
-	end
-
-	local format_label, converted_links, skipped = parse_preview_body(body_raw)
-	if is_auto_ua and (not used_fb_ua) and api.trim(converted_links) == "" then
+	local inspect_opts = {
+		allow_sub_url = false,
+		default_format_label = "Base64 / URI",
+		filter_protocol_mode = api.trim(http.formvalue("filter_protocol_mode") or "0"),
+		filter_protocol_list = http.formvalue("filter_protocol_list") or "",
+		remark_prefix = http.formvalue("remark_prefix") or "",
+	}
+	local parsed = inspect_import_payload(body_raw, csc_env, inspect_opts)
+	if is_auto_ua and (not used_fb_ua) and ((not parsed.ok) or (parsed.count or 0) == 0) then
 		local rc2, hc2, body2, hdr2
 		local ok2 = pcall(function()
 			rc2, hc2, body2, hdr2 = fetch_with_ua(eff_mode, "v2rayN/7.10")
 		end)
 		if ok2 and rc2 == 0 and hc2 == 200 and api.trim(body2) ~= "" then
-			local fmt2, links2, sk2 = parse_preview_body(body2)
-			if api.trim(links2) ~= "" then
-				format_label, converted_links, skipped = fmt2, links2, sk2
+			local parsed2 = inspect_import_payload(body2, csc_env, inspect_opts)
+			if parsed2.ok and (parsed2.count or 0) > 0 then
+				parsed = parsed2
+				body_raw = body2
 				if api.trim(hdr2) ~= "" then hdr_raw = hdr2 end
 			end
 		end
 	end
 
-	local total_nodes = 0
-	local proto_counts, proto_order = {}, {}
-	local samples = {}
-	for ln in tostring(converted_links):gmatch("[^\r\n]+") do
-		local cl = api.trim(ln)
-		if cl ~= "" then
-			local raw_p = (cl:match("^([%w%+%-]+)://") or "other"):lower()
-			local p_mode = api.trim(http.formvalue("filter_protocol_mode") or "0")
-			local p_list = http.formvalue("filter_protocol_list") or ""
-			local r_pfx = http.formvalue("remark_prefix") or ""
-			if not api.passes_sub_protocol_filter or api.passes_sub_protocol_filter(raw_p, p_mode, p_list) then
-				total_nodes = total_nodes + 1
-				local plbl = PROTO_PRETTY_MAP[raw_p] or raw_p:upper()
-				if not proto_counts[plbl] then
-					proto_counts[plbl] = 0
-					proto_order[#proto_order + 1] = plbl
-				end
-				proto_counts[plbl] = proto_counts[plbl] + 1
-				if #samples < 5 then
-					local nm = api.UrlDecode(cl:match("#(.*)$") or "")
-					if nm == "" and raw_p == "vmess" then
-						local ok_v, vj = pcall(jsonParse, api.base64Decode(cl:sub(9)) or "")
-						if ok_v and type(vj) == "table" and vj.ps then nm = tostring(vj.ps) end
-					end
-					local base_nm = (nm ~= "") and nm or (plbl .. "-" .. tostring(total_nodes))
-					if r_pfx ~= "" and api.apply_sub_remark_prefix then
-						base_nm = api.apply_sub_remark_prefix(base_nm, r_pfx)
-					end
-					samples[#samples + 1] = base_nm
-				end
-			else
-				skipped[#skipped + 1] = raw_p
-			end
-		end
-	end
-
-	if total_nodes == 0 then
+	if not parsed.ok or (parsed.count or 0) == 0 then
 		local pmsg = csc_env.extract_sub_provider_error_msg and csc_env.extract_sub_provider_error_msg(body_raw:sub(1, 512)) or nil
 		http_write_json({
 			ok = false,
@@ -3977,11 +4219,6 @@ local function preview_subscribe_url()
 			suggest_proxy = (eff_mode ~= "proxy" and proxy_avail) and true or false,
 		})
 		return
-	end
-
-	local protos_list = {}
-	for _, pk in ipairs(proto_order) do
-		protos_list[#protos_list + 1] = pk .. " ×" .. tostring(proto_counts[pk])
 	end
 
 	local quota_summary = ""
@@ -4009,11 +4246,11 @@ local function preview_subscribe_url()
 		ok = true,
 		normalized_url = raw_url,
 		suggested_name = unwrapped_name,
-		format = format_label,
-		count = total_nodes,
-		skipped_count = #skipped,
-		protocols = protos_list,
-		samples = samples,
+		format = parsed.format,
+		count = parsed.count,
+		skipped_count = parsed.skipped_count or 0,
+		protocols = parsed.protocols or {},
+		samples = parsed.samples or {},
 		quota_summary = quota_summary,
 		used_mode = eff_mode,
 	})
@@ -4135,6 +4372,7 @@ M.sub_retry_via_proxy = sub_retry_via_proxy
 M.sub_retry_once_direct = sub_retry_once_direct
 M.batch_assign_urltest_group = batch_assign_urltest_group
 M.lan_socks_share_info = lan_socks_share_info
+M.save_socks_quick = save_socks_quick
 M.dangling_refs_action = dangling_refs_action
 M.probe_warp_endpoints = probe_warp_endpoints
 M.switch_group_to_fallback = switch_group_to_fallback

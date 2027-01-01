@@ -171,6 +171,10 @@ msgid "The Vantage feed or other feeds reported errors. Package versions may be 
 msgstr "Источник Vantage или другие источники пакетов сообщили об ошибках. Сведения о версиях могут быть взяты из кеша. Перед обновлением проверьте журнал."
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The package database could not be read in full, so no upgrade is offered."
+msgstr "Не удалось полностью прочитать базу пакетов, поэтому обновление не предлагается."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The package manager finished without upgrading the selected packages. See the log below for details."
 msgstr "Менеджер пакетов завершил работу, не обновив выбранные пакеты. Подробности в журнале ниже."
 
@@ -181,6 +185,10 @@ msgstr "Предыдущий запуск неожиданно прервалс�
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The updater returned an unexpected error."
 msgstr "Программа обновления вернула непредвиденную ошибку."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The upgrade ended without a saved result. Look at the installed versions below, then check for updates again."
+msgstr "Обновление завершилось без сохранённого результата. Посмотрите установленные версии ниже, затем снова проверьте обновления."
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The upgrade exited with an error. See the log below for details."

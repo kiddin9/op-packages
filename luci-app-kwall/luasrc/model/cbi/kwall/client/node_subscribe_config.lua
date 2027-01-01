@@ -56,31 +56,7 @@ end
 o.write = function(self, section, value)
 	local old = m:get(section, self.option) or ""
 	if old ~= "" and old ~= value then
-		local function rename_encoded_groups(raw)
-			if not raw or raw == "" then return nil end
-			local gs = ""
-			local changed = false
-			for g in raw:gmatch("%S+") do
-				if api.UrlDecode(g):lower() == old:lower() then
-					gs = gs .. " " .. api.UrlEncode(value)
-					changed = true
-				else
-					gs = gs .. " " .. g
-				end
-			end
-			return changed and api.trim(gs) or nil
-		end
-		m:foreach("nodes", function(e)
-			if e["group"] and e["group"]:lower() == old:lower() then
-				self.map:set(e[".name"], "group", value)
-			end
-			if e["protocol"] == "_urltest" and e["node_group"] then
-				local gs = rename_encoded_groups(e["node_group"])
-				if gs then self.map:set(e[".name"], "node_group", gs) end
-			end
-		end)
-		local fo_ng = rename_encoded_groups(m:get("@global[0]", "failover_node_group"))
-		if fo_ng then self.map:set("@global[0]", "failover_node_group", fo_ng) end
+		api.sync_renamed_sub_group(old, value, self.map)
 	end
 	return Value.write(self, section, value)
 end

@@ -1,0 +1,16 @@
+#pw_dns_autotune_panel button.pw-bare-btn.pw-dns-cand-btn {
+		min-height: 0 !important;
+		height: auto !important;
+		padding: 2px 9px !important;
+		line-height: 1.45 !important;
+		cursor: pointer;
+		user-select: none;
+		transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+	}
+	#pw_dns_autotune_panel button.pw-bare-btn.pw-dns-cand-btn:not(.is-selected):hover {
+		border-color: rgba(37, 99, 235, 0.52);
+		background: rgba(37, 99, 235, 0.09);
+	}
+	#pw_dns_autotune_panel button.pw-bare-btn.pw-dns-cand-btn.is-selected {
+		box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.45);
+	}

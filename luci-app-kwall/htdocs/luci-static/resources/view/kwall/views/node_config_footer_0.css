@@ -1,0 +1,21 @@
+.pw-json-preview-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px 12px;
+	}
+	.pw-json-pre {
+		margin: 10px 0 0 0;
+		padding: 12px 14px;
+		border-radius: 8px;
+		border: 1px solid rgba(127, 127, 127, 0.24);
+		background: rgba(127, 127, 127, 0.06);
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 12px;
+		line-height: 1.5;
+		max-height: 360px;
+		overflow: auto;
+		white-space: pre;
+		color: inherit;
+	}

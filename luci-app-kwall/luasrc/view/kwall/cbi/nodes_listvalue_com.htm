@@ -11,7 +11,7 @@ end
 if need_np then
 	local json = require "luci.jsonc"
 	local api = (map and map.api) or require("luci.kwall.api")
-	local ver = pcdata(api.get_version()) .. ".r113"
+	local ver = pcdata(api.get_version())
 	local np_i18n = {
 		pleaseChoose = translate("-- Please choose --"),
 		clearBackupConfirm = translate("Clear all nodes in the manual backup list?"),

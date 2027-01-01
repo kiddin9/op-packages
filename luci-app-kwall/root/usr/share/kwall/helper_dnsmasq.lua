@@ -19,9 +19,21 @@ local function tinsert(table_name, val)
 end
 
 local function backup_servers()
+	local merged = {}
+	local prev_bak = api.uci_get(api.c_config, "@global[0]", "dnsmasq_servers")
+	if type(prev_bak) == "table" then
+		for _, v in ipairs(prev_bak) do tinsert(merged, v) end
+	elseif type(prev_bak) == "string" and prev_bak ~= "" then
+		tinsert(merged, prev_bak)
+	end
 	local DNSMASQ_DNS = api.uci_get("dhcp", "@dnsmasq[0]", "server")
-	if DNSMASQ_DNS and #DNSMASQ_DNS > 0 then
-		api.uci_set_c("@global[0]", "dnsmasq_servers", DNSMASQ_DNS)
+	if type(DNSMASQ_DNS) == "table" then
+		for _, v in ipairs(DNSMASQ_DNS) do tinsert(merged, v) end
+	elseif type(DNSMASQ_DNS) == "string" and DNSMASQ_DNS ~= "" then
+		tinsert(merged, DNSMASQ_DNS)
+	end
+	if #merged > 0 then
+		api.uci_set_c("@global[0]", "dnsmasq_servers", merged)
 		api.uci_save_c(true)
 	end
 end

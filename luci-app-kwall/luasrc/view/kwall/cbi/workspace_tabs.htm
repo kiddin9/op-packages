@@ -40,7 +40,7 @@ local req_tab = http.formvalue("tab") or ""
 	if active == "devices" then
 		init_sft = "devices"
 	elseif active == "rule" or not has_shunt_core then
-		init_sft = (req_tab == "rule_update" and "rule_update") or "srs_view"
+		init_sft = "rule_update"
 	else
 		if req_tab == "params" then
 			init_sft = "params"
@@ -88,11 +88,8 @@ local req_tab = http.formvalue("tab") or ""
 		<a href="<%=api.url('simple_shunt')%>?tab=params" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('params', this.href, false, event);"><%:Shunt Parameters%></a>
 	</li>
 	<% end %>
-	<li id="pw_sft_srs_view" data-sft="srs_view" class="<%=init_sft == 'srs_view' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>?tab=srs_view" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('srs_view', this.href, false, event);"><%:Rule-Set Inspector%></a>
-	</li>
 	<li id="pw_sft_rule_update" data-sft="rule_update" class="<%=init_sft == 'rule_update' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>?tab=rule_update" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rule_update', this.href, false, event);"><%:Rule Library & Update%></a>
+		<a href="<%=api.url('rule')%>"><%:Rule Library & Update%></a>
 	</li>
 </ul>
 <script type="text/javascript">
@@ -103,11 +100,11 @@ local req_tab = http.formvalue("tab") or ""
 		var VALID_KEYS = (CUR_PAGE === "devices")
 			? { devices: true }
 			: ((CUR_PAGE === "rule" || !HAS_SHUNT_CORE)
-				? { srs_view: true, rule_update: true }
+				? { rule_update: true }
 				: { rules: true, pin_lists: true, topology: true, params: true });
 
 		function syncFlatTabHighlight(key) {
-			["rules", "pin_lists", "topology", "devices", "params", "srs_view", "rule_update"].forEach(function(k) {
+			["rules", "pin_lists", "topology", "devices", "params", "rule_update"].forEach(function(k) {
 				var li = document.getElementById("pw_sft_" + k);
 				var nextCls = (k === key) ? "cbi-tab" : "cbi-tab-disabled";
 				if (li && li.className !== nextCls) li.className = nextCls;
@@ -152,9 +149,6 @@ local req_tab = http.formvalue("tab") or ""
 				try {
 					var u = new URL(window.location.href);
 					u.searchParams.set("tab", targetKey);
-					if (targetKey !== "srs_view" && u.searchParams.has("q")) {
-						u.searchParams.delete("q");
-					}
 					var nextUrl = u.pathname + u.search + (u.hash || "");
 					window.history.replaceState(null, "", nextUrl);
 					var form = document.querySelector('form[name="cbi"]');

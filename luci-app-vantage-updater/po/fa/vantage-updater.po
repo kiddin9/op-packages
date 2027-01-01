@@ -171,6 +171,10 @@ msgid "The Vantage feed or other feeds reported errors. Package versions may be 
 msgstr "منبع Vantage یا منابع دیگر خطا گزارش کرده‌اند. نسخه‌های بسته‌ها ممکن است از حافظه‌ی نهان باشند. پیش از ارتقا گزارش را بررسی کنید."
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The package database could not be read in full, so no upgrade is offered."
+msgstr "پایگاه داده‌ی بسته‌ها به‌طور کامل خوانده نشد؛ بنابراین ارتقایی پیشنهاد نمی‌شود."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The package manager finished without upgrading the selected packages. See the log below for details."
 msgstr "مدیر بسته بدون ارتقای بسته‌های انتخاب‌شده به کار خود پایان داد. جزئیات را در گزارش زیر ببینید."
 
@@ -181,6 +185,10 @@ msgstr "اجرای قبلی به‌طور غیرمنتظره متوقف شد. گ
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The updater returned an unexpected error."
 msgstr "به‌روزرسان خطایی غیرمنتظره برگرداند."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The upgrade ended without a saved result. Look at the installed versions below, then check for updates again."
+msgstr "ارتقا بدون نتیجه‌ی ذخیره‌شده پایان یافت. نسخه‌های نصب‌شده را در پایین ببینید، سپس دوباره به‌روزرسانی‌ها را بررسی کنید."
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The upgrade exited with an error. See the log below for details."

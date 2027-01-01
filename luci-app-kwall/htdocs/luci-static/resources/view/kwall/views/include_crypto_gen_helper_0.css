@@ -1,0 +1,75 @@
+.pw-cgen-bar {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 5px;
+		margin-left: 6px;
+		vertical-align: middle;
+	}
+	.pw-cgen-bar.is-block {
+		display: flex;
+		margin-left: 0;
+		margin-top: 6px;
+	}
+	.pw-cgen-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		padding: 2px 9px !important;
+		font-size: 11.5px !important;
+		line-height: 1.45 !important;
+		border-radius: 999px !important;
+		border: 1px solid rgba(59, 130, 246, 0.35) !important;
+		background: rgba(59, 130, 246, 0.08) !important;
+		color: #1d4ed8 !important;
+		cursor: pointer;
+		font-weight: 600;
+		transition: background 0.15s ease, border-color 0.15s ease;
+	}
+	.pw-cgen-btn:hover {
+		background: rgba(59, 130, 246, 0.16) !important;
+		border-color: rgba(59, 130, 246, 0.55) !important;
+	}
+	.pw-cgen-btn:disabled {
+		opacity: 0.55;
+		cursor: wait;
+	}
+	.pw-cgen-paired {
+		margin-top: 6px;
+		padding: 7px 10px;
+		border-radius: 8px;
+		border: 1px solid rgba(16, 185, 129, 0.35);
+		background: rgba(16, 185, 129, 0.07);
+		font-size: 12px;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px 10px;
+		max-width: 620px;
+	}
+	.pw-cgen-paired code,
+	.pw-cgen-paired pre {
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 11.5px;
+		word-break: break-all;
+		white-space: pre-wrap;
+		margin: 2px 0 0 0;
+		background: transparent;
+		border: 0;
+		padding: 0;
+		color: inherit;
+	}
+	html[data-darkmode="true"] .pw-cgen-btn,
+	html[data-pw-dark="1"] .pw-cgen-btn,
+	html[data-argon-mode="dark"] .pw-cgen-btn {
+		color: #93c5fd !important;
+		border-color: rgba(96, 165, 250, 0.38) !important;
+		background: rgba(59, 130, 246, 0.16) !important;
+	}
+	html[data-darkmode="true"] .pw-cgen-paired,
+	html[data-pw-dark="1"] .pw-cgen-paired,
+	html[data-argon-mode="dark"] .pw-cgen-paired {
+		background: rgba(16, 185, 129, 0.14);
+		border-color: rgba(52, 211, 153, 0.36);
+	}

@@ -26,6 +26,7 @@ PROXY_IPV6="$(config_n_get @global_forwarding[0] ipv6_tproxy 0)"
 	ip link show kwl-tun >/dev/null 2>&1 || exit 0
 	ip link set kwl-tun up 2>/dev/null || true
 	sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1 || true
+	ip route replace blackhole default table 106 metric 65535 2>/dev/null || true
 	ip route replace default dev kwl-tun table 106 2>/dev/null || true
 	if ! ip rule show 2>/dev/null | grep -Eq "${TUN_FWMARK}.*lookup 106"; then
 		while ip rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null; do :; done
@@ -33,6 +34,7 @@ PROXY_IPV6="$(config_n_get @global_forwarding[0] ipv6_tproxy 0)"
 	fi
 	if [ "$PROXY_IPV6" = "1" ]; then
 		sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1 || true
+		ip -6 route replace blackhole default table 106 metric 65535 2>/dev/null || true
 		ip -6 route replace default dev kwl-tun table 106 2>/dev/null || true
 		if ! ip -6 rule show 2>/dev/null | grep -Eq "${TUN_FWMARK}.*lookup 106"; then
 			while ip -6 rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null; do :; done

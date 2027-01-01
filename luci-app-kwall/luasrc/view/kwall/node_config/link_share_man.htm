@@ -13,7 +13,7 @@ local lsm_cfg = {
 	config = config,
 	option = self.option,
 	sid = self.value,
-	current_type = current_node.type or "",
+	current_type = "sing-box",
 	gen_url = api.url("gen_client_config"),
 	has_singbox = tostring(has_singbox),
 	has_hysteria2 = "",
@@ -39,7 +39,7 @@ local lsm_cfg = {
 -%>
 <script type="text/javascript">window.KW_LSM_CFG = <%=(json.stringify(lsm_cfg)):gsub("</", "<\/")%>;</script>
 <script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r112"></script>
+<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=<%=pcdata(api.get_version())%>"></script>
 <style>
 .share-toolbar {
 	display: inline-block;
@@ -77,10 +77,17 @@ local lsm_cfg = {
 		<input id="exportUrlBtn" type="button" class="btn cbi-button cbi-button-apply" value='<%:Build Share URL%>' onclick="return exportUrl(this, '<%=self.option%>', '<%=self.value%>')" />
 		<input id="genQrcodeBtn" type="button" class="btn cbi-button cbi-button-apply" value='<%:Generate QRCode%>' onclick="return genQrcode(this, '<%=self.option%>', '<%=self.value%>')" />
 		<% end -%>
+		<% if not map.pw_ephemeral_draft then -%>
 		<input id="exportConfigFileBtn" type="button" class="btn cbi-button cbi-button-apply" value='<%:Export Config File%>' onclick="return exportConfigFile(this, '<%=self.value%>')" />
+		<% end -%>
 	</div>
 	<div id="qrcode_div" style="padding:8px 0;display:none;text-align:center;">
 		<div id="qrcode" style="display:inline-flex;justify-content:center;padding:10px;background:#ffffff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.10);"></div>
+	</div>
+	<div id="<%=self.option%>-paste-bar" class="kwl-lsm-paste-bar" style="display:none;margin:6px 0 4px;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;">
+		<input id="<%=self.option%>-paste-input" type="text" class="cbi-input-text" style="min-width:260px;max-width:460px;flex:1 1 280px;" placeholder="<%:Paste Share URL Here%> (vless:// vmess:// hy2:// ss:// ...)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.kwlConfirmSharePaste&&window.kwlConfirmSharePaste();}else if(event.key==='Escape'){event.preventDefault();window.kwlToggleSharePaste&&window.kwlToggleSharePaste(false);}" />
+		<button type="button" class="btn cbi-button cbi-button-positive" onclick="window.kwlConfirmSharePaste&&window.kwlConfirmSharePaste()"><%:Import%></button>
+		<button type="button" class="btn cbi-button cbi-button-neutral" onclick="window.kwlToggleSharePaste&&window.kwlToggleSharePaste(false)"><%:Cancel%></button>
 	</div>
 	<div style="text-align:center;padding:0;min-height:0;line-height:1;">
 		<span id="<%=self.option%>-status" class="status-text"></span>

@@ -1,0 +1,12 @@
+#set_node_div.pw-set-node-card { width: min(520px, 94vw) !important; max-width: 520px !important; }
+	.pw-set-slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 7px; margin: 4px 0 8px; max-height: 46vh; overflow-y: auto; padding-right: 2px; }
+	.pw-slot-pick-btn { text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--pw-sub-border, rgba(127,127,127,0.28)); background: var(--pw-sub-surface, rgba(127,127,127,0.05)); color: inherit; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease; }
+	.pw-slot-pick-btn:hover { border-color: var(--pw-accent, #2563eb); background: color-mix(in srgb, var(--pw-accent, #2563eb) 9%, transparent); }
+	.pw-slot-pick-btn.is-def { border-color: rgba(37,99,235,0.38); }
+	.pw-slot-pick-btn.is-current { border-color: #16a34a; background: rgba(22,163,74,0.10); }
+	.pw-spb-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 700; font-size: 12.5px; }
+	.pw-spb-tag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(22,163,74,0.18); color: #15803d; }
+	html[data-darkmode="true"] .pw-spb-tag, html[data-pw-dark="1"] .pw-spb-tag { color: #4ade80; }
+	.pw-spb-sub { margin-top: 3px; font-size: 11px; opacity: 0.76; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.pw-slot-fold { margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(127,127,127,0.25); font-size: 12px; }
+	.pw-slot-fold > summary { cursor: pointer; font-weight: 600; opacity: 0.85; user-select: none; }

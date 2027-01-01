@@ -1,0 +1,127 @@
+.cbi-section.pw-modal-card.pw-sub-modal-card {
+	width: min(860px, 100%);
+}
+.pw-sub-modal-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 8px;
+}
+.pw-sub-modal-title-wrap {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+.pw-sub-modal-title {
+	margin: 0 !important;
+	padding: 0 !important;
+	border: none !important;
+	background: transparent !important;
+	font-size: 17px;
+	font-weight: 700;
+	line-height: 1.35;
+	color: inherit;
+}
+.pw-sub-spinner {
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	border: 2.2px solid rgba(127, 127, 127, 0.25);
+	border-top-color: var(--pw-accent, #2563eb);
+	animation: pwSubSpin 0.75s linear infinite;
+	flex-shrink: 0;
+}
+@keyframes pwSubSpin {
+	to { transform: rotate(360deg); }
+}
+.pw-sub-modal-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+.pw-sub-modal-actions .cbi-button {
+	margin: 0 !important;
+}
+.pw-sub-status-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 2px 0 12px;
+	min-height: 26px;
+}
+.pw-sub-status-bar .cbi-button {
+	margin: 0 !important;
+}
+.pw-sub-status-text {
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.45;
+}
+.pw-sub-status-text.is-running {
+	color: var(--pw-accent, #2563eb);
+}
+.pw-sub-status-text.is-ok {
+	color: #16a34a;
+}
+.pw-sub-status-text.is-warn {
+	color: #d97706;
+}
+.pw-sub-status-text.is-error {
+	color: #dc2626;
+}
+html[data-darkmode="true"] .pw-sub-status-text.is-running,
+html[data-pw-dark="1"] .pw-sub-status-text.is-running { color: #60a5fa; }
+html[data-darkmode="true"] .pw-sub-status-text.is-ok,
+html[data-pw-dark="1"] .pw-sub-status-text.is-ok { color: #4ade80; }
+html[data-darkmode="true"] .pw-sub-status-text.is-warn,
+html[data-pw-dark="1"] .pw-sub-status-text.is-warn { color: #fbbf24; }
+html[data-darkmode="true"] .pw-sub-status-text.is-error,
+html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
+.pw-sub-terminal {
+	margin: 0;
+	padding: 15px 18px;
+	border-radius: 9px;
+	background: #0f172a;
+	color: #e2e8f0;
+	border: 1px solid rgba(148, 163, 184, 0.2);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+	font-size: 13px;
+	line-height: 1.66;
+	min-height: 270px;
+	max-height: min(58vh, 460px);
+	overflow-y: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
+	scrollbar-width: thin;
+	scrollbar-color: #334155 #0f172a;
+}
+.pw-sub-line {
+	display: block;
+}
+.pw-sub-ts {
+	color: #94a3b8;
+	margin-right: 8px;
+	user-select: text;
+}
+.pw-sub-msg-ok { color: #86efac; }
+.pw-sub-msg-info { color: #f1f5f9; }
+.pw-sub-msg-muted { color: #93c5fd; }
+.pw-sub-msg-warn { color: #fcd34d; }
+.pw-sub-msg-err { color: #fca5a5; }
+@media screen and (max-width: 600px) {
+	.pw-sub-modal-title {
+		font-size: 15.5px;
+	}
+	.pw-sub-status-text {
+		font-size: 14px;
+	}
+	.pw-sub-terminal {
+		padding: 12px 14px;
+		font-size: 12px;
+		min-height: 210px;
+	}
+}

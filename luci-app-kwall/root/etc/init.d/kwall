@@ -74,7 +74,7 @@ procd_hot_sync() {
 boot_func() {
 	rm -f "${LOCK_PATH}/${CONFIG}_ready.lock"
 	if ! all_disabled; then
-		local delay=$(uci -q get ${CONFIG}.@global_delay[0].start_delay || echo 1)
+		local delay=$(uci -q get ${CONFIG}.@global_delay[0].start_delay || echo 0)
 		if [ "$delay" -gt 0 ] 2>/dev/null; then
 			echolog "执行启动延时 $delay 秒后再启动!"
 			sleep "$delay"
@@ -190,10 +190,7 @@ stop_service() {
 }
 
 shutdown() {
-	rm -f "/etc/kwall/.run_sentinel" 2>/dev/null
-	if command -v lua >/dev/null 2>&1; then
-		lua -e "local ok, api = pcall(require, 'luci.kwall.api'); if ok and api and api.sync_logbook_to_flash then pcall(api.sync_logbook_to_flash) end" >/dev/null 2>&1 || true
-	fi
+	return 0
 }
 
 restart() {

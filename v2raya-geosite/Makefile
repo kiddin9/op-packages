@@ -10,8 +10,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=v2raya-geosite
-PKG_VERSION:=20261231063245
-PKG_RELEASE:=38
+PKG_VERSION:=20270101043415
+PKG_RELEASE:=39
 
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=Amr Fateem <amr.fateem@yahoo.com>
@@ -19,7 +19,7 @@ PKG_MAINTAINER:=Amr Fateem <amr.fateem@yahoo.com>
 include $(INCLUDE_DIR)/package.mk
 
 GEOSITE_FILE:=dlc.dat.$(PKG_VERSION)
-GEOSITE_HASH:=1348511b7f8711e7c6f533847884f62c48269d86950663f58126c8ff0053468b
+GEOSITE_HASH:=799f86272a7d1671c19d4b377e6ff991d29a19afc5db40ab2a1992fc503027e5
 
 define Download/geosite
 	URL:=https://github.com/v2fly/domain-list-community/releases/download/$(PKG_VERSION)/

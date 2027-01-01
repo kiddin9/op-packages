@@ -63,6 +63,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			method: "GET"
 		}).then(res => {
 			if (res.ok) {
+				if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
 				location.reload();
 			} else {
 				alert("<%:Failed to delete.%>");
@@ -83,6 +84,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			method: "GET"
 		}).then(res => {
 			if (res.ok) {
+				if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
 				location.reload();
 			} else {
 				alert("<%:Failed to delete.%>");
@@ -111,7 +113,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		var urlInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".url']");
 		var currentRemark = (cached && cached.remark) || (remarkInput ? remarkInput.value.trim() : "");
 		var currentUrl = (cached && cached.url) || (urlInput ? urlInput.value.trim() : "");
-		if (!currentUrl) {
+		if (!currentUrl && (urlInput || !sectionId)) {
 			if (window.pwToast) window.pwToast("<%:Subscribe URL cannot be empty.%>", "warn");
 			else alert("<%:Subscribe URL cannot be empty.%>");
 			if (urlInput) urlInput.focus();
@@ -141,7 +143,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		var uaInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".user_agent'], select[name='cbid." + appname + "." + sectionId + ".user_agent']");
 		var params = new URLSearchParams();
 		params.append("section", sectionId);
-		params.append("url", currentUrl);
+		if (currentUrl) params.append("url", currentUrl);
 		if (currentRemark) params.append("remark", currentRemark);
 		if (accessInput) params.append("access_mode", accessInput.value);
 		if (uaInput) params.append("user_agent", uaInput.value.trim());
@@ -156,15 +158,60 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 				if (window.pwToast) window.pwToast(data.msg || "<%:Error%>", "err"); else alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
-				var listTarget = '<%= api.url("node_list") %>' + ((currentRemark && currentRemark.toLowerCase() !== "default") ? ('?group=' + encodeURIComponent(currentRemark)) : '');
+				var inNodeMgr = !!document.getElementById("pw_nm_overview_body");
+				var wasOverview = inNodeMgr && (window.pwNodeMgrActiveTab === "overview");
+				var latestRemark = currentRemark;
+				var refreshedInFinish = false;
+				var buildListTarget = function(rmk) {
+					return '<%= api.url("node_list") %>' + ((rmk && rmk.toLowerCase() !== "default") ? ('?group=' + encodeURIComponent(rmk)) : '');
+				};
 				window.pwOpenSubscribeModal({
-					redirectUrl: listTarget,
+					redirectUrl: buildListTarget(latestRemark),
 					goText: "<%:View Node List%>",
-					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
-					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
+					doneTpl: wasOverview ? "<%:Subscription completed, refreshing Subscription Overview in %s seconds...%>" : "<%:Subscription completed, opening Node List in %s seconds...%>",
+					warnTpl: wasOverview ? "<%:Subscription finished with warnings, refreshing Subscription Overview in %s seconds...%>" : "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
+					onFinish: function(res, opts) {
+						if (res && res.sub_remarks && res.sub_remarks[sectionId]) {
+							latestRemark = res.sub_remarks[sectionId];
+							if (cached) cached.remark = latestRemark;
+							if (opts) opts.redirectUrl = buildListTarget(latestRemark);
+						}
+						if (inNodeMgr) {
+							refreshedInFinish = true;
+							if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+							if (window.pwRefreshNodeListInPlace && (window._pwNodeListLoaded || !wasOverview)) {
+								window.pwRefreshNodeListInPlace(!wasOverview ? (latestRemark || undefined) : undefined);
+							}
+						}
+					},
+					onGoClick: function(res, closeFn) {
+						if (inNodeMgr && typeof window.pwSwitchNodeMgrTab === "function") {
+							closeFn();
+							var grpArg = (latestRemark && latestRemark.toLowerCase() !== "default") ? latestRemark : undefined;
+							window.pwSwitchNodeMgrTab("list", grpArg);
+							if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace(grpArg);
+							return true;
+						}
+						return false;
+					},
+					onCountdownDone: function(res, closeFn) {
+						if (inNodeMgr) {
+							closeFn();
+							if (!wasOverview && typeof window.pwSwitchNodeMgrTab === "function") {
+								var grpArg = (latestRemark && latestRemark.toLowerCase() !== "default") ? latestRemark : undefined;
+								window.pwSwitchNodeMgrTab("list", grpArg);
+							}
+							return true;
+						}
+						return false;
+					},
 					onClose: function(done) {
 						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-						if (done) { if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true); if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace(); else location.reload(); }
+						if (done && !refreshedInFinish) {
+							if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+							if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace();
+							else if (!inNodeMgr) location.reload();
+						}
 					}
 				});
 			} else {
@@ -232,14 +279,49 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 				if (window.pwToast) window.pwToast(data.msg || "<%:Error%>", "err"); else alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
+				var allInNodeMgr = !!document.getElementById("pw_nm_overview_body");
+				var allWasOverview = allInNodeMgr && (window.pwNodeMgrActiveTab === "overview");
+				var allRefreshed = false;
 				window.pwOpenSubscribeModal({
 					redirectUrl: '<%= api.url("node_list") %>',
 					goText: "<%:View Node List%>",
-					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
-					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
+					doneTpl: allWasOverview ? "<%:Subscription completed, refreshing Subscription Overview in %s seconds...%>" : "<%:Subscription completed, opening Node List in %s seconds...%>",
+					warnTpl: allWasOverview ? "<%:Subscription finished with warnings, refreshing Subscription Overview in %s seconds...%>" : "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
+					onFinish: function() {
+						if (allInNodeMgr) {
+							allRefreshed = true;
+							if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+							if (window.pwRefreshNodeListInPlace && (window._pwNodeListLoaded || !allWasOverview)) {
+								window.pwRefreshNodeListInPlace();
+							}
+						}
+					},
+					onGoClick: function(res, closeFn) {
+						if (allInNodeMgr && typeof window.pwSwitchNodeMgrTab === "function") {
+							closeFn();
+							window.pwSwitchNodeMgrTab("list");
+							if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace();
+							return true;
+						}
+						return false;
+					},
+					onCountdownDone: function(res, closeFn) {
+						if (allInNodeMgr) {
+							closeFn();
+							if (!allWasOverview && typeof window.pwSwitchNodeMgrTab === "function") {
+								window.pwSwitchNodeMgrTab("list");
+							}
+							return true;
+						}
+						return false;
+					},
 					onClose: function(done) {
 						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-						if (done) { if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true); if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace(); else location.reload(); }
+						if (done && !allRefreshed) {
+							if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+							if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace();
+							else if (!allInNodeMgr) location.reload();
+						}
 					}
 				});
 			} else {

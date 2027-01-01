@@ -115,15 +115,26 @@ kwl_tz_write_fixed() {
 }
 
 ensure_go_core_tz() {
-	local zn off zfile="${TMP_PATH}/core.zone"
+	local zn off zfile="${TMP_PATH}/core.zone" zcache="/var/run/kwall_go_tz.cache" tz_txt=""
+	[ -r /etc/TZ ] && read -r tz_txt < /etc/TZ 2>/dev/null || :
+	if [ -r "$zcache" ]; then
+		local c_sig="" c_val=""
+		{ read -r c_sig; read -r c_val; } < "$zcache" 2>/dev/null || :
+		if [ "$c_sig" = "tz:${tz_txt}" ] && [ -n "$c_val" ] && [ -f "${c_val#:}" ]; then
+			printf '%s' "$c_val"
+			return 0
+		fi
+	fi
 	zn="$(uci -q get system.@system[0].zonename 2>/dev/null)"
 	if [ -n "$zn" ] && kwl_tz_is_tzif "/usr/share/zoneinfo/$zn"; then
+		printf 'tz:%s\n:%s\n' "$tz_txt" "/usr/share/zoneinfo/$zn" > "$zcache" 2>/dev/null || :
 		printf ':%s' "/usr/share/zoneinfo/$zn"
 		return 0
 	fi
 	if kwl_tz_is_tzif "/etc/localtime"; then
 		local real_lt="$(readlink -f /etc/localtime 2>/dev/null || echo /etc/localtime)"
 		if kwl_tz_is_tzif "$real_lt"; then
+			printf 'tz:%s\n:%s\n' "$tz_txt" "$real_lt" > "$zcache" 2>/dev/null || :
 			printf ':%s' "$real_lt"
 			return 0
 		fi
@@ -134,6 +145,7 @@ ensure_go_core_tz() {
 	fi
 	off="$(kwl_tz_local_offset)" || off=""
 	if [ -n "$off" ] && kwl_tz_write_fixed "$zfile" "$off"; then
+		printf 'tz:%s\n:%s\n' "$tz_txt" "$zfile" > "$zcache" 2>/dev/null || :
 		printf ':%s' "$zfile"
 		return 0
 	fi
@@ -1122,9 +1134,10 @@ sync_wan_ip_cache_and_conntrack() {
 
 	local has_ct=0
 	command -v conntrack >/dev/null 2>&1 && has_ct=1
+	local norm_new_ips=" $(printf '%s' "$new_ips" | tr '\r\n\t' '   ') "
 	local old_ip
 	for old_ip in $old_ips; do
-		case " $new_ips " in
+		case "$norm_new_ips" in
 			*" $old_ip "*) ;;
 			*)
 				echo "$old_ip"
@@ -1275,30 +1288,7 @@ emit_uci_single_node_ip_rules() {
 
 filter_stock_user_ip_rules() {
 	local fname="$1" is_rh="$2"
-	local ufile="${USER_RULES_PATH}/${fname}"
-	local bfile="${USER_RULES_PATH}/block_ip"
-	local migrated_flag="${USER_RULES_PATH}/.builtin_migrated"
-	local ofile=""
-	if [ "$fname" = "direct_ip" ]; then
-		ofile="${USER_RULES_PATH}/proxy_ip"
-	elif [ "$fname" = "proxy_ip" ]; then
-		ofile="${USER_RULES_PATH}/direct_ip"
-	fi
 	{
-		if [ "$fname" != "block_ip" ] && [ -s "$bfile" ]; then
-			sed 's/#.*//' "$bfile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "BLK\t" $0}'
-		fi
-		if [ -n "$ofile" ] && [ -s "$ofile" ]; then
-			if [ -f "$migrated_flag" ]; then
-				sed 's/#.*//' "$ofile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "OVR\t" $0}'
-			fi
-		fi
-		if [ -s "$ufile" ]; then
-			if [ "$fname" != "block_ip" ] && [ "$is_rh" = "1" ] && [ ! -f "$migrated_flag" ]; then
-				emit_builtin_ip_rules "$fname" | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "SKP\t" $0}'
-			fi
-			sed 's/#.*//' "$ufile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "USR\t" $0}'
-		fi
 		emit_uci_single_node_ip_rules "$fname"
 		if [ "$fname" != "block_ip" ] && [ "$is_rh" != "1" ]; then
 			emit_builtin_ip_rules "$fname" | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "STK\t" $0}'
@@ -1312,10 +1302,9 @@ filter_stock_user_ip_rules() {
 		}
 		$1 == "BLK" { blk[norm_ip_key($2)] = 1; next }
 		$1 == "OVR" { ovr[norm_ip_key($2)] = 1; next }
-		$1 == "SKP" { skp[norm_ip_key($2)] = 1; next }
 		$1 == "USR" {
 			k = norm_ip_key($2)
-			if (k in blk || k in skp || k in seen) next
+			if (k in blk || k in seen) next
 			if (mode == "proxy_ip" && (k in ovr)) next
 			seen[k] = 1
 			print $2

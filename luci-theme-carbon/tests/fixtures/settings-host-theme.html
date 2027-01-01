@@ -1,0 +1,152 @@
+<!doctype html>
+<!-- Simulates rendering view/system/carbon-update.js inside a non-Carbon LuCI
+     theme (such as Bootstrap or Argon): NO carbon.css, NO carbon.js, and NO
+     preloaded i18n script, with host-theme CSS rules that compete on
+     .cbi-section, h3, button, input, .cbi-button, and .alert-message. -->
+<html lang="zh-cn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" id="host-favicon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'/%3E">
+<style>
+	body { margin: 0; padding: 20px; font-family: sans-serif; background: #f8f9fa; color: #212529; }
+	:root[data-darkmode="true"] body { background: #222; color: #eee; }
+	body.argon-dark { background: #1e1e26; color: #e5e7eb; }
+	.container { max-width: 1180px; margin: 0 auto; }
+	/* Host theme rules mirroring Bootstrap / Argon conflicts */
+	.cbi-section {
+		background: #ffffff;
+		border: 1px solid #d0d7de;
+		border-radius: 8px;
+		box-shadow: 0 4px 18px rgba(0, 0, 0, .1);
+		padding: 20px;
+		margin: 0 0 20px;
+	}
+	:root[data-darkmode="true"] .cbi-section,
+	body.argon-dark .cbi-section { background: #2b2d38; border-color: #444; }
+	.cbi-section h3 {
+		font-size: 18px;
+		font-weight: 700;
+		padding: 10px 14px;
+		margin: 0 0 12px;
+		border-bottom: 1px solid #e5e7eb;
+	}
+	button, input, select { font-size: 14px; line-height: 1.8; display: inline-block; }
+	.cbi-button {
+		display: inline-block;
+		padding: 4px 12px;
+		border: 1px solid #ccc;
+		border-radius: 4px;
+		background: #fff;
+		color: #222;
+		text-decoration: none;
+		cursor: pointer;
+	}
+	:root[data-darkmode="true"] .cbi-button,
+	body.argon-dark .cbi-button { background: #333; color: #eee; border-color: #555; }
+	.alert-message {
+		display: block;
+		padding: 10px 12px;
+		border: 1px solid #efbd0b;
+		border-radius: 4px;
+		background: #fceec1;
+		color: #333;
+	}
+</style>
+</head>
+<body>
+<div id="maincontent" class="container"><div id="view"></div></div>
+<script>
+const params = new URLSearchParams(location.search);
+if (params.get('lang')) document.documentElement.lang = params.get('lang');
+if (params.get('darkmode')) document.documentElement.setAttribute('data-darkmode', params.get('darkmode'));
+if (params.has('argon-dark')) document.body.classList.add('argon-dark');
+
+function E(tag, attrs, children) {
+	const el = document.createElement(tag);
+	for (const [k, v] of Object.entries(attrs || {})) {
+		if (v == null || v === false) continue;
+		if (typeof v === 'function') el.addEventListener(k, v);
+		else el.setAttribute(k, v === true ? '' : v);
+	}
+	if (Array.isArray(children))
+		children.forEach((c) => el.appendChild(c instanceof Node ? c : document.createTextNode(`${c}`)));
+	else if (children instanceof Node) el.appendChild(children);
+	else if (children != null) el.innerHTML = `${children}`;
+	return el;
+}
+
+const mount = params.get('mount') || location.pathname.split('/')[1] || 'src';
+/* Rewrite absolute /luci-static/carbon/... asset URLs to this test server's mount */
+const origCreateElement = document.createElement.bind(document);
+document.createElement = function (tag, opts) {
+	const el = origCreateElement(tag, opts);
+	if (tag === 'link' || tag === 'script') {
+		const attr = tag === 'link' ? 'href' : 'src';
+		const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), attr);
+		if (desc && desc.set) {
+			Object.defineProperty(el, attr, {
+				configurable: true,
+				get() { return desc.get.call(this); },
+				set(v) {
+					const mapped = typeof v === 'string' && v.startsWith('/luci-static/')
+						? `/${mount}/htdocs${v}`
+						: v;
+					desc.set.call(this, mapped);
+				}
+			});
+		}
+	}
+	return el;
+};
+
+const L = {
+	hasViewPermission: () => true,
+	env: { cgi_base: '/cgi-bin/luci', lang: document.documentElement.lang },
+	url: (...parts) => '/cgi-bin/luci/' + parts.join('/')
+};
+const data = {
+	current: '1.2.6-r1',
+	latest: '1.2.6-r1',
+	can_upgrade: false,
+	manager: 'apk',
+	notes: '',
+	mirror: '',
+	content_width: 'standard',
+	dashboard_custom: false,
+	simple_menu_custom: false,
+	logo: `/${mount}/htdocs/luci-static/carbon/logo.svg`
+};
+const stubs = {
+	view: { extend: (o) => o },
+	rpc: {
+		declare: ({ object, method }) => async () => {
+			if (object === 'luci.carbon_names' && method === 'list')
+				return { devices: { '02:11:22:33:44:55': { name: '客厅电视', type: 'tv' } }, count: 1, max: 256 };
+			return Object.assign({}, data);
+		},
+		getSessionID: () => 'test'
+	},
+	poll: { add() {} },
+	ui: { menu: { flushCache() {}, load: async () => null } },
+	request: {}
+};
+
+const text = (url) => fetch(url).then((r) => r.text());
+Promise.all([
+	text('../../htdocs/luci-static/resources/view/system/carbon-update.js'),
+	text('../../htdocs/luci-static/resources/carbon/markdown.js'),
+	text('../../htdocs/luci-static/resources/carbon/home.js')
+]).then(async ([src, mdSrc, homeSrc]) => {
+	const markdown = new Function('baseclass', mdSrc)({ extend: (o) => o });
+	const home = new Function('baseclass', 'ui', homeSrc)({ extend: (o) => o }, { menu: { getChildren: () => [] } });
+	const v = new Function('view', 'rpc', 'poll', 'ui', 'request', 'markdown', 'home', 'E', 'L', '_', src)(
+		stubs.view, stubs.rpc, stubs.poll, stubs.ui, stubs.request, markdown, home, E, L, (s) => s
+	);
+	const loaded = await v.load();
+	document.getElementById('view').appendChild(v.render(loaded));
+	document.body.dataset.ready = '1';
+});
+</script>
+</body>
+</html>

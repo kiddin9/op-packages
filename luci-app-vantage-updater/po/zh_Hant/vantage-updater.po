@@ -171,6 +171,10 @@ msgid "The Vantage feed or other feeds reported errors. Package versions may be 
 msgstr "Vantage 套件來源或其他套件來源回報了錯誤，套件版本可能是快取資料。升級前請先檢查日誌。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The package database could not be read in full, so no upgrade is offered."
+msgstr "未能完整讀取套件資料庫，因此不提供升級。"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The package manager finished without upgrading the selected packages. See the log below for details."
 msgstr "套件管理員已結束，但未升級所選的套件。詳細資料請參閱下方日誌。"
 
@@ -181,6 +185,10 @@ msgstr "上一次執行意外中止。請檢查日誌後再試一次。"
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The updater returned an unexpected error."
 msgstr "更新程式傳回未預期的錯誤。"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The upgrade ended without a saved result. Look at the installed versions below, then check for updates again."
+msgstr "升級已結束，但沒有儲存結果。請查看下方的已安裝版本，然後重新檢查更新。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The upgrade exited with an error. See the log below for details."
