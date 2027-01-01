@@ -22,7 +22,8 @@ if not m:get(arg[1]) then
 		return
 	end
 	local http = require "luci.http"
-	local q_proto = api.trim(http.formvalue("pw_protocol") or http.formvalue("protocol") or ""):lower()
+	local post_proto = api.trim(http.formvalue("cbid." .. m.config .. "." .. arg[1] .. ".singbox_protocol") or ""):lower()
+	local q_proto = (VALID_DRAFT_PROTOS[post_proto] and post_proto) or api.trim(http.formvalue("pw_protocol") or http.formvalue("protocol") or ""):lower()
 	if not VALID_DRAFT_PROTOS[q_proto] then q_proto = "vless" end
 	local q_group = api.trim(http.formvalue("group") or "")
 	if q_group:lower() == "default" then q_group = "" end
@@ -91,6 +92,7 @@ o.value = arg[1]
 o = s:option(Value, "remarks", translate("Node Remarks"))
 o.default = translate("Remarks")
 o.rmempty = false
+o.pw_validate_empty = true
 o.validate = function(self, value)
 	local v = api.trim(tostring(value or ""))
 	if v == "" then

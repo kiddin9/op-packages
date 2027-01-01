@@ -114,9 +114,15 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		var currentRemark = (cached && cached.remark) || (remarkInput ? remarkInput.value.trim() : "");
 		var currentUrl = (cached && cached.url) || (urlInput ? urlInput.value.trim() : "");
 		if (!currentUrl && (urlInput || !sectionId)) {
-			if (window.pwToast) window.pwToast("<%:Subscribe URL cannot be empty.%>", "warn");
+			if (urlInput && window.pwFocusFieldError) window.pwFocusFieldError(urlInput, "<%:Subscribe URL cannot be empty.%>", { toast: true });
+			else if (window.pwToast) window.pwToast("<%:Subscribe URL cannot be empty.%>", "warn");
 			else alert("<%:Subscribe URL cannot be empty.%>");
 			if (urlInput) urlInput.focus();
+			return;
+		}
+		if (urlInput && currentUrl && !/^(https?|clash|sing-box):\/\/\S+$/i.test(currentUrl)) {
+			if (window.pwFocusFieldError) window.pwFocusFieldError(urlInput, "<%:Subscribe URL must start with http:// or https://.%>", { toast: true });
+			else if (window.pwToast) window.pwToast("<%:Subscribe URL must start with http:// or https://.%>", "warn");
 			return;
 		}
 		var accessInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".access_mode']");
@@ -333,5 +339,53 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
 		});
 	}
+
+	(function() {
+		function findSubCfgSec() {
+			var r = document.querySelector('[id^="cbi-' + appname + '-"][id$="-remark"]');
+			if (!r) return "";
+			var m = r.id.match(new RegExp("^cbi-" + appname + "-([^-]+)-remark$"));
+			return m ? m[1] : "";
+		}
+		function bootSubCfgValidation() {
+			var sec = findSubCfgSec();
+			if (!sec) return;
+			function row(opt) { return document.getElementById("cbi-" + appname + "-" + sec + "-" + opt); }
+			function val(opt) {
+				var r = row(opt);
+				if (!r) return "";
+				var hid = r.querySelector('input[type="hidden"][name="cbid.' + appname + '.' + sec + '.' + opt + '"]');
+				if (hid && r.querySelector(".lv-dropdown-display")) return String(hid.value || "").trim();
+				var c = r.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea');
+				return c ? String(c.value || "").trim() : "";
+			}
+			function star(opt, on) {
+				var r = row(opt);
+				var t = r && r.querySelector(".cbi-value-title");
+				if (t && window.pwSetReqStar) window.pwSetReqStar(t, on, "<%:Required field%>");
+			}
+			function syncStars() {
+				star("remark", true);
+				star("url", true);
+				var wm = val("update_week_mode");
+				star("update_time_mode", wm === "7" || wm === "1");
+				var fpm = val("filter_protocol_mode");
+				star("filter_protocol_list", fpm === "keep" || fpm === "discard");
+				var cp = val("chain_proxy");
+				star("preproxy_node", cp === "1");
+				star("to_node", cp === "2");
+				star("outbound_iface", cp === "3");
+			}
+			syncStars();
+			var f = document.querySelector("form");
+			if (f && f.getAttribute("data-pw-subcfg-vld") !== "1") {
+				f.setAttribute("data-pw-subcfg-vld", "1");
+				f.addEventListener("change", function() { setTimeout(syncStars, 20); }, true);
+				document.addEventListener("dependency-update", function() { setTimeout(syncStars, 10); });
+			}
+		}
+		if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function() { setTimeout(bootSubCfgValidation, 60); });
+		else setTimeout(bootSubCfgValidation, 60);
+	})();
 	//]]>
 </script>

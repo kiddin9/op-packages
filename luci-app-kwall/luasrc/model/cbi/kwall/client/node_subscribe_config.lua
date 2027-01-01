@@ -65,10 +65,21 @@ o = s:option(TextValue, "url", translate("Subscribe URL"))
 o.rows = 4
 o.rmempty = false
 o.validate = function(self, value)
-	if not value or value == "" then
-		return nil, translate("URL cannot be empty.")
+	local v = tostring(value or ""):gsub("%s+", ""):gsub("%z", "")
+	if v == "" then
+		return nil, translate("Subscribe URL cannot be empty.")
 	end
-	return value:gsub("%s+", ""):gsub("%z", "")
+	if v:lower():find("^clash://") or v:lower():find("^sing%-box://") then
+		local q_url = v:match("[?&]url=([^&#]+)")
+		if q_url and api.UrlDecode then
+			local dec = api.trim(api.UrlDecode(q_url) or "")
+			if dec ~= "" then v = dec end
+		end
+	end
+	if not v:lower():match("^https?://%S+$") then
+		return nil, translate("Subscribe URL must start with http:// or https://.")
+	end
+	return v
 end
 
 o = s:option(DummyValue, "_quick_sub_now", translate("Quick Action"))
@@ -132,6 +143,7 @@ o:value("23:30", "23:30")
 o.default = "04:30"
 o.placeholder = "04:30"
 o.datatype = "timehhmm"
+o.rmempty = false
 o.forcewrite = true
 o:depends("update_week_mode", "7")
 o:depends("update_week_mode", "1")
@@ -139,6 +151,15 @@ api.preserve_when_hidden(o, "update_week_mode", { "7", "1" })
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
 	return (v ~= "") and v or "04:30"
+end
+o.validate = function(self, value)
+	local norm = api.normalize_net_token(value or "", "nospace")
+	local hh, mm = norm:match("^(%d%d?):(%d%d)$")
+	local hn, mn = tonumber(hh), tonumber(mm)
+	if not hn or not mn or hn < 0 or hn > 23 or mn < 0 or mn > 59 then
+		return nil, translate("Invalid Update Time (expected HH:MM, e.g. 04:30).")
+	end
+	return string.format("%02d:%02d", hn, mn)
 end
 
 o = s:option(ListValue, "update_interval_mode", translate("Update Interval"))
@@ -188,15 +209,18 @@ o = s:option(Value, "country_filter", translate("Structured Region Filter (ISO C
 	translate("Optional compact region rule: e.g. 'HK,JP,SG' keeps only those regions, while '!RU,!IN' excludes specific regions regardless of keyword mode."))
 o.placeholder = "HK,JP,SG,!RU"
 o.validate = function(self, value)
-	local v = api.trim(tostring(value or "")):upper()
+	local v = api.normalize_net_token(value or "", "nospace"):upper()
 	if v == "" then return "" end
+	local toks = {}
 	for tok in v:gmatch("[^,%s;|]+") do
-		local cc = (tok:sub(1, 1) == "!" or tok:sub(1, 1) == "-") and tok:sub(2) or tok
+		local pfx = (tok:sub(1, 1) == "!" or tok:sub(1, 1) == "-") and "!" or ""
+		local cc = (pfx ~= "") and tok:sub(2) or tok
 		if not cc:match("^[A-Z][A-Z]$") then
 			return nil, translate("Region filter must use 2-letter ISO codes separated by commas (e.g. HK,JP,!RU).")
 		end
+		toks[#toks + 1] = pfx .. cc
 	end
-	return v
+	return table.concat(toks, ",")
 end
 
 o = s:option(ListValue, "filter_protocol_mode", translate("Protocol Type Filter"),
@@ -221,8 +245,9 @@ o:value("socks", "SOCKS5")
 o:value("http", "HTTP")
 o:depends("filter_protocol_mode", "keep")
 o:depends("filter_protocol_mode", "discard")
+o.pw_validate_empty = true
 api.preserve_when_hidden(o, "filter_protocol_mode", { "keep", "discard" })
-o.validate = function(self, value)
+o.validate = function(self, value, section)
 	local arr = type(value) == "table" and value or { value }
 	local out, seen = {}, {}
 	for _, item in ipairs(arr) do
@@ -236,6 +261,10 @@ o.validate = function(self, value)
 				out[#out + 1] = k
 			end
 		end
+	end
+	local fpm = s.fields["filter_protocol_mode"] and s.fields["filter_protocol_mode"]:formvalue(section) or "0"
+	if (fpm == "keep" or fpm == "discard") and #out == 0 then
+		return nil, translate("Please select at least one protocol type.")
 	end
 	return out
 end
@@ -388,22 +417,48 @@ descrStr = translate(descrStr) .. "<br>" .. translate("Only support a layer of p
 
 o1 = s:option(ListValue, "preproxy_node", translate("Preproxy Node"))
 o1:depends({ ["chain_proxy"] = "1" })
+o1.rmempty = false
 o1.description = descrStr
 o1.template = m:template_path("/cbi/nodes_listvalue")
-o1.group = {}
+o1:value("", "-- " .. translate("Please choose") .. " --")
+o1.group = { "" }
+o1.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" or not m:get(v) then
+		return nil, translate("Select a valid Preproxy Node.")
+	end
+	return v
+end
 
 o2 = s:option(ListValue, "to_node", translate("Landing Node"))
 o2:depends({ ["chain_proxy"] = "2" })
+o2.rmempty = false
 o2.description = descrStr
 o2.template = m:template_path("/cbi/nodes_listvalue")
-o2.group = {}
+o2:value("", "-- " .. translate("Please choose") .. " --")
+o2.group = { "" }
+o2.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" or not m:get(v) then
+		return nil, translate("Select a valid Landing Node.")
+	end
+	return v
+end
 
 o3 = s:option(Value, "outbound_iface", translate("Outbound Interface"))
 o3:depends({ ["chain_proxy"] = "3" })
-o3:value("", translate("All"))
+o3.rmempty = false
+o3.placeholder = "pppoe-wan / eth1"
 local iface = api.get_network_devices()
 for _, d in ipairs(iface) do
 	o3:value(d.name, d.label)
+end
+o3.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" or not v:match("^[%w%.%_%-:]+$") then
+		return nil, translate("Select or enter a valid outbound interface name.")
+	end
+	return v
 end
 
 for _, v in pairs(nodes_table) do

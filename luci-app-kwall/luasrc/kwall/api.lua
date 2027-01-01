@@ -326,6 +326,8 @@ function uci_commit_without_procd(cursor, config)
 					if type(sec) == "string" and sec ~= "" and type(sec_tbl) == "table" then
 						if type(sec_tbl[".type"]) == "string" and sec_tbl[".type"] ~= "" then
 							tuples[#tuples + 1] = { "set", sec, sec_tbl[".type"] }
+						elseif sec_tbl[".type"] == "" then
+							tuples[#tuples + 1] = { "remove", sec }
 						end
 						for opt, val in pairs(sec_tbl) do
 							if type(opt) == "string" and opt:sub(1, 1) ~= "." then
@@ -676,6 +678,21 @@ end
 function base64Encode(text)
 	if not text then return nil end
 	return nixio.bin.b64encode(text)
+end
+
+function base64_decoded_byte_len(raw)
+	if type(raw) ~= "string" then return nil end
+	local b64 = trim(raw):gsub("%-", "+"):gsub("_", "/")
+	if b64 == "" or b64:find("[^A-Za-z0-9%+/=]") then return nil end
+	local no_pad = b64:gsub("=+$", "")
+	local pad_cnt = #b64 - #no_pad
+	if pad_cnt > 2 or no_pad:find("=", 1, true) then return nil end
+	local rem = #no_pad % 4
+	if rem == 1 then return nil end
+	if pad_cnt > 0 and ((rem + pad_cnt) ~= 4) then return nil end
+	local padded = (rem > 0) and (no_pad .. string.rep("=", 4 - rem)) or no_pad
+	local dec = nixio and nixio.bin and nixio.bin.b64decode(padded) or nil
+	return dec and #dec or nil
 end
 
 function UrlEncode(szText)
@@ -1800,21 +1817,32 @@ end
 
 function get_node_remarks(n)
 	local remarks = ""
-	if n then
-		local type_name = (n.type == "sing-box") and "Sing-Box" or n.type
+	if type(n) == "table" then
+		local type_name = (n.type == "sing-box") and "Sing-Box" or trim(tostring(n.type or ""))
+		local raw_rmk = trim(tostring(n.remarks or ""))
+		local fallback_rmk = (raw_rmk ~= "" and raw_rmk) or trim(tostring(n[".name"] or n.id or ""))
 		if n.protocol and (n.protocol == "_shunt" or n.protocol == "_iface" or n.protocol == "_urltest") then
 			if n.protocol == "_shunt" then
-				remarks = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
+				local s_lbl = i18n.translate("Simple Shunt")
+				remarks = (type_name ~= "") and trim(string.format("%s：[%s]", type_name, s_lbl)) or s_lbl
 			elseif n.protocol == "_urltest" and is_singbox_extended() and n.urltest_group_type == "fallback" then
-				remarks = trim("%s：[%s]" % {type_name .. " " .. i18n.translate("Fallback"), n.remarks})
+				local p_lbl = trim((type_name ~= "" and (type_name .. " ") or "") .. i18n.translate("Fallback"))
+				remarks = (fallback_rmk ~= "") and trim(string.format("%s：[%s]", p_lbl, fallback_rmk)) or p_lbl
 			else
-				remarks = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(n.protocol), n.remarks})
+				local p_lbl = trim((type_name ~= "" and (type_name .. " ") or "") .. i18n.translate(n.protocol))
+				remarks = (fallback_rmk ~= "") and trim(string.format("%s：[%s]", p_lbl, fallback_rmk)) or p_lbl
 			end
 		else
-			if n.type == "sing-box" and n.protocol then
+			if n.type == "sing-box" and n.protocol and n.protocol ~= "" then
 				type_name = type_name .. " " .. format_singbox_proto_label(n)
 			end
-			remarks = trim("%s：[%s]" % {type_name, n.remarks})
+			if type_name ~= "" and fallback_rmk ~= "" then
+				remarks = trim(string.format("%s：[%s]", type_name, fallback_rmk))
+			elseif fallback_rmk ~= "" then
+				remarks = fallback_rmk
+			else
+				remarks = type_name
+			end
 		end
 	end
 	return remarks
@@ -4363,11 +4391,11 @@ function gen_wireguard_key()
 end
 
 function get_socks_port_by_cache(node_id)
-	return get_cache_var("node_%s_socks_port" % { node_id })
+	return get_cache_var("node_" .. tostring(node_id or "") .. "_socks_port")
 end
 
 function set_socks_port_to_cache(node_id, v)
-	set_cache_var("node_%s_socks_port" % { node_id }, v)
+	set_cache_var("node_" .. tostring(node_id or "") .. "_socks_port", v)
 end
 
 function get_lan_devices()
@@ -5179,6 +5207,7 @@ local _LAZY_SUBMODULES = {
 	["can_fast_core_reload_cursor"] = "api_reload",
 	["can_hot_reload_cursor"] = "api_reload",
 	["canonicalize_quick_rule_line"] = "api_diag",
+	["cbi_dep_satisfied"] = "api_cbi",
 	["cbi_preview"] = "api_cbi",
 	["cbi_preview_protocol"] = "api_cbi",
 	["check_system_clock_skew"] = "api_probe",
@@ -5207,6 +5236,7 @@ local _LAZY_SUBMODULES = {
 	["_get_version_uncached"] = "api_pkg",
 	["has_node_cycle"] = "api_cbi",
 	["is_cgroup_control_name"] = "api_diag",
+	["is_ephemeral_draft_id"] = "api_cbi",
 	["is_hk_node"] = "api_probe",
 	["is_private_or_overlay_host"] = "api_diag",
 	["is_self_dns_port53_loop"] = "api_diag",
@@ -5215,6 +5245,7 @@ local _LAZY_SUBMODULES = {
 	["match_node_rule"] = "api_cbi",
 	["migrate_legacy_configs"] = "api_migrate",
 	["parse_http_date_utc"] = "api_probe",
+	["prepare_ephemeral_cbi_draft"] = "api_cbi",
 	["prepare_fast_core_reload_files"] = "api_reload",
 	["prepare_preflight_check_file"] = "api_reload",
 	["preview_pcap_packets"] = "api_diag",

@@ -4,8 +4,63 @@ local api = map.api
 -%>
 <!-- map footer -->
 <%
-local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_after_save) and true or false
-local menu_changed = map.pw_menu_changed and true or false
+local cbi_mod = require "luci.cbi"
+local is_post_submit = (luci.http.formvalue("cbi.submit") ~= nil)
+local save_ok = (map.save ~= false) and (map.state ~= cbi_mod.FORM_INVALID) and ((tonumber(map.state) or 0) >= 0)
+local is_applying = save_ok and (luci.http.formvalue("cbi.apply") == "1" or map.redirect_after_save) and true or false
+local menu_changed = (save_ok and map.pw_menu_changed) and true or false
+local srv_validation_errs = {}
+if is_post_submit and not save_ok then
+	local seen_err_keys = {}
+	local sec_fallbacks = {}
+	local function walk_cbi_errs(node)
+		if type(node) ~= "table" then return end
+		if node.option and type(node.error) == "table" then
+			for sec_name, err_msg in pairs(node.error) do
+				local msg_str = tostring(err_msg or "")
+				if msg_str == "missing" or msg_str == "" then
+					msg_str = translate("Required field")
+				elseif msg_str == "invalid" then
+					msg_str = translate("Invalid value")
+				end
+				local row_id = "cbi-" .. tostring(node.config or map.config) .. "-" .. tostring(sec_name) .. "-" .. tostring(node.option or "")
+				local dedup = row_id .. "\0" .. msg_str
+				if not seen_err_keys[dedup] then
+					seen_err_keys[dedup] = true
+					srv_validation_errs[#srv_validation_errs + 1] = {
+						row_id = row_id,
+						opt = tostring(node.option or ""),
+						title = tostring(node.title or node.option or ""),
+						msg = msg_str,
+					}
+				end
+			end
+		elseif not node.option and type(node.error) == "table" then
+			for sec_name, err_list in pairs(node.error) do
+				if type(err_list) == "table" then
+					for _, em in ipairs(err_list) do
+						local ms = tostring(em or "")
+						if ms ~= "" then
+							sec_fallbacks[#sec_fallbacks + 1] = {
+								row_id = "cbi-" .. tostring(map.config) .. "-" .. tostring(sec_name),
+								opt = "",
+								title = tostring(node.title or ""),
+								msg = ms,
+							}
+						end
+					end
+				end
+			end
+		end
+		for _, ch in ipairs(node.children or {}) do
+			walk_cbi_errs(ch)
+		end
+	end
+	walk_cbi_errs(map)
+	if #srv_validation_errs == 0 and #sec_fallbacks > 0 then
+		srv_validation_errs = sec_fallbacks
+	end
+end
 -%>
 <script type="text/javascript">
 	window.pwFlushLuciMenuCache = function() {
@@ -414,4 +469,63 @@ local menu_changed = map.pw_menu_changed and true or false
 		};
 	})();
 </script>
+<% if is_post_submit and not save_ok and #srv_validation_errs > 0 then
+	local srv_err_json = (api.jsonc.stringify(srv_validation_errs) or "[]"):gsub("</", "<\\/")
+-%>
+<script type="text/javascript">
+	(function() {
+		var SRV_ERRS = <%= srv_err_json %>;
+		function surfaceServerValidationErrors() {
+			if (!Array.isArray(SRV_ERRS) || SRV_ERRS.length === 0) return;
+			var firstInp = null;
+			var firstToast = "";
+			for (var i = 0; i < SRV_ERRS.length; i++) {
+				var it = SRV_ERRS[i];
+				if (!it || !it.msg) continue;
+				var row = it.row_id ? document.getElementById(it.row_id) : null;
+				if (!row && it.opt) {
+					row = document.querySelector('div.cbi-value[id$="-' + it.opt + '"], div.cbi-value[data-name="' + it.opt + '"]');
+				}
+				if (row) {
+					row.classList.remove("pw-adv-hidden");
+					var pane = row.closest ? row.closest(".cbi-tabcontainer") : null;
+					if (pane && pane.id && pane.id.indexOf("container.") === 0) {
+						var pm = pane.id.match(/^container\.(.+)\.([^.]+)$/);
+						if (pm && typeof window.cbi_t_switch === "function") {
+							try { window.cbi_t_switch(pm[1], pm[2]); } catch (e) {}
+						}
+					} else if (pane && pane.getAttribute("data-tab") && pane.parentElement) {
+						Array.from(pane.parentElement.children).forEach(function(sib) {
+							if (sib.classList && sib.classList.contains("cbi-tabcontainer")) {
+								sib.setAttribute("data-tab-active", sib === pane ? "true" : "false");
+							}
+						});
+					}
+				}
+				var inp = row ? row.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea') : null;
+				if (!firstToast) {
+					var cleanTitle = String(it.title || "").replace(/<[^>]*>/g, "").replace(/\s*\*\s*$/, "").trim();
+					firstToast = cleanTitle ? ("[" + cleanTitle + "] " + it.msg) : it.msg;
+				}
+				if (!firstInp && (inp || row)) {
+					firstInp = inp || row;
+				} else if ((inp || row) && typeof window.pwMarkFieldError === "function") {
+					window.pwMarkFieldError(inp || row, it.msg);
+				}
+			}
+			if (firstInp && typeof window.pwFocusFieldError === "function") {
+				window.pwFocusFieldError(firstInp, SRV_ERRS[0].msg, { toast: false });
+			}
+			if (firstToast && typeof window.pwToast === "function") {
+				window.pwToast(firstToast, "err");
+			}
+		}
+		if (document.readyState === "loading") {
+			document.addEventListener("DOMContentLoaded", function() { setTimeout(surfaceServerValidationErrors, 150); });
+		} else {
+			setTimeout(surfaceServerValidationErrors, 150);
+		}
+	})();
+</script>
+<%- end %>
 <%+kwall/global/subscribe_modal%>

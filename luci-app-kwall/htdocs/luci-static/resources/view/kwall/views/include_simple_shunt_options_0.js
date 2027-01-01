@@ -178,6 +178,10 @@ const shunt = {
 			if (kwWrap) {
 				kwWrap.style.display = (val === "_auto_keyword") ? "" : "none";
 			}
+			if (window.pwSetReqStar) {
+				window.pwSetReqStar("pw_dr_remarks", true, _kwlT("Required field"));
+				window.pwSetReqStar("pw_dr_auto_kw", val === "_auto_keyword", _kwlT("Required field"));
+			}
 			const isSpecial = isSpecialShuntTarget(val, false);
 			const fbWrap = document.getElementById("pw_dr_fb_wrap");
 			const fbHint = document.getElementById("pw_dr_fb_hint");
@@ -343,6 +347,8 @@ const shunt = {
 			drCurrentId = (rid && rid !== "__new__") ? rid : "";
 			drInsertBeforeId = (!drCurrentId && opts && opts.insertBeforeId) ? String(opts.insertBeforeId) : "";
 			drInsertBeforeName = (!drCurrentId && opts && opts.insertBeforeName) ? String(opts.insertBeforeName) : "";
+			window._pwDrFocusDevice = !!focusDevice;
+			if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask);
 			mask.classList.add("is-open");
 
 			document.getElementById("pw_dr_title").textContent = drCurrentId
@@ -582,6 +588,12 @@ const shunt = {
 		};
 
 		window.pwSaveDrawerRule = function(applyNow, btn) {
+			const mask = document.getElementById("pw_shunt_drawer_mask");
+			if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask);
+			const portInp = document.getElementById("pw_dr_port");
+			const normPort = window.pwNormNetStr ? window.pwNormNetStr(portInp ? portInp.value : "", "ports") : (portInp ? portInp.value.trim() : "");
+			if (portInp && portInp.value !== normPort) portInp.value = normPort;
+
 			const payload = {
 				id: drCurrentId,
 				expected_rev: drCurrentRev,
@@ -599,15 +611,43 @@ const shunt = {
 				domains: document.getElementById("pw_dr_domains").value || "",
 				ip_cidrs: document.getElementById("pw_dr_ips").value || "",
 				sources: document.getElementById("pw_dr_sources").value || "",
-				port: (document.getElementById("pw_dr_port").value || "").trim(),
+				port: normPort,
 				network: document.getElementById("pw_dr_network").value || "tcp,udp",
 				auto_unblock_kernel: !!(document.getElementById("pw_dr_auto_unblock_kernel")?.checked),
 				apply: !!applyNow
 			};
 			if (!payload.remarks) {
-				document.getElementById("pw_dr_remarks").focus();
-				if (window.pwToast) window.pwToast("" + _kwlT("Remark cannot be empty.") + "", "warn"); else alert("" + _kwlT("Remark cannot be empty.") + "");
+				if (window.pwFocusFieldError) window.pwFocusFieldError("pw_dr_remarks", _kwlT("Remark cannot be empty."), { toast: true });
+				else { document.getElementById("pw_dr_remarks").focus(); if (window.pwToast) window.pwToast(_kwlT("Remark cannot be empty."), "warn"); }
 				return;
+			}
+			if (payload.node === "_auto_keyword" && !payload.auto_keyword) {
+				if (window.pwFocusFieldError) window.pwFocusFieldError("pw_dr_auto_kw", _kwlT("Dynamic Match Keywords cannot be empty when Custom Keyword Auto-Pool is selected."), { toast: true });
+				return;
+			}
+			if (payload.port && window.pwIsValidPortSpec && !window.pwIsValidPortSpec(payload.port)) {
+				if (window.pwFocusFieldError) window.pwFocusFieldError("pw_dr_port", _kwlT("Invalid port or port range (e.g. 80,443,1000:2000)"), { toast: true });
+				return;
+			}
+			const rsuLines = String(payload.rule_set_urls || "").split(/\r?\n/).map(function(s) { return s.trim(); }).filter(function(s) { return s && s.charAt(0) !== "#"; });
+			for (let ri = 0; ri < rsuLines.length; ri++) {
+				const rv = rsuLines[ri];
+				const okRsu = /^https?:\/\/\S+$/i.test(rv) || /^local:\/\S+$/.test(rv) || /^\/\S+$/.test(rv)
+					|| /^(geosite[/:])?[A-Za-z0-9!@._-]+$/i.test(rv) || /^geoip[/:][A-Za-z0-9!@._-]+$/i.test(rv);
+				if (!okRsu) {
+					if (window.pwFocusFieldError) window.pwFocusFieldError("pw_dr_rs_urls", rv + " " + _kwlT("Not true format, please re-enter!"), { toast: true });
+					return;
+				}
+			}
+			if (!drCurrentId) {
+				const hasNonComment = function(txt) {
+					return String(txt || "").split(/\r?\n/).some(function(l) { const t = l.trim(); return t !== "" && t.charAt(0) !== "#"; });
+				};
+				if (payload.rule_sets.length === 0 && rsuLines.length === 0 && !hasNonComment(payload.domains) && !hasNonComment(payload.ip_cidrs) && !hasNonComment(payload.sources) && !payload.port) {
+					const condEl = window._pwDrFocusDevice ? "pw_dr_sources" : "pw_dr_domains";
+					if (window.pwFocusFieldError) window.pwFocusFieldError(condEl, _kwlT("Please configure at least one matching condition (rule sets, domains, IP/CIDR, source devices, inbound, protocol, or port)."), { toast: true });
+					return;
+				}
 			}
 			if (btn) btn.disabled = true;
 			const fd = new FormData();

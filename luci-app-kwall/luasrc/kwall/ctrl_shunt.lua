@@ -2069,7 +2069,25 @@ local function shunt_rule_save()
 		end
 	end
 
-	local rsu_arr = split_clean_lines(type(payload.rule_set_urls) == "table" and table.concat(payload.rule_set_urls, "\n") or payload.rule_set_urls)
+	local saved_node = api.trim(tostring(payload.node or "_default"))
+	local akw = api.trim(tostring(payload.auto_keyword or ""))
+	if saved_node == "_auto_keyword" and akw == "" then
+		http_write_json({ ok = false, message = i18n.translate("Dynamic Match Keywords cannot be empty when Custom Keyword Auto-Pool is selected.") })
+		return
+	end
+
+	local rsu_arr = {}
+	for _, v in ipairs(split_clean_lines(type(payload.rule_set_urls) == "table" and table.concat(payload.rule_set_urls, "\n") or payload.rule_set_urls)) do
+		if v:sub(1, 1) ~= "#" then
+			local ok_rsu = v:match("^https?://%S+$") or v:match("^local:/%S+$") or v:match("^/%S+$")
+				or v:match("^(geosite[/:])?[%w!@%.%_%-]+$") or v:match("^geoip[/:][%w!@%.%_%-]+$")
+			if not ok_rsu then
+				http_write_json({ ok = false, message = v .. " " .. i18n.translate("Not true format, please re-enter!") })
+				return
+			end
+			rsu_arr[#rsu_arr + 1] = v
+		end
+	end
 	local port_v = api.normalize_net_token(tostring(payload.port or ""), "ports")
 	if port_v ~= "" then
 		for part in port_v:gmatch("[^,]+") do
@@ -2107,11 +2125,9 @@ local function shunt_rule_save()
 		uci:section(c_config, "simple_shunt_rule", rid)
 	end
 
-	local saved_node = api.trim(tostring(payload.node or "_default"))
 	uci_set(rid, "enabled", (tostring(payload.enabled) == "0") and "0" or "1")
 	uci_set(rid, "remarks", remarks)
 	uci_set(rid, "node", saved_node)
-	local akw = api.trim(tostring(payload.auto_keyword or ""))
 	if akw ~= "" and saved_node == "_auto_keyword" then
 		uci_set(rid, "auto_keyword", akw)
 	else

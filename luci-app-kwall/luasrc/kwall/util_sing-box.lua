@@ -2475,7 +2475,7 @@ function gen_config(var)
 				local use_auth = (section.enable_auth == "1" and section.username and section.username ~= "" and section.password and section.password ~= "")
 				return {
 					[".name"] = section[".name"],
-					remarks = "socks[%s]" % section.port,
+					remarks = "socks[" .. tostring(section.port or "") .. "]",
 					type = "sing-box",
 					protocol = "socks",
 					address = "127.0.0.1",

@@ -91,10 +91,14 @@ local o_cjson = s:option(TextValue, "custom_outbound_json", translate("Custom Si
 	translate("Paste a standard Sing-Box outbound JSON object. Supports {{tag}}, {{detour}}, and {{interface}} placeholders; remote server addresses are extracted automatically for firewall anti-loop bypass while remaining fully compatible with Simple Shunt, URLTest groups, Chain Proxy, and Live Switchboard."))
 o_cjson:depends({ protocol = "custom_json" })
 o_cjson.rmempty = false
+o_cjson.pw_validate_empty = true
 o_cjson.rows = 12
 o_cjson.wrap = "off"
 o_cjson.placeholder = '{\n  "type": "vless",\n  "tag": "{{tag}}",\n  "server": "example.com",\n  "server_port": 443,\n  "uuid": "00000000-0000-0000-0000-000000000000",\n  "tls": { "enabled": true, "server_name": "example.com" }\n}'
 o_cjson.validate = function(self, value, section)
+	if api.trim(tostring(value or "")) == "" then
+		return nil, translate("Paste a JSON object first.")
+	end
 	local ob, eps, err = api.parse_custom_outbound_json(value, "validate-tag", "", "")
 	if not ob then
 		if err == "missing_type" then
@@ -200,6 +204,7 @@ if load_urltest_options then -- [[ URLTest Start ]]
 		end
 	end
 	o.rmempty = false
+	o.pw_validate_empty = true
 	o.validate = function(self, value, section)
 		local cnt = 0
 		if type(value) == "table" then
@@ -229,6 +234,22 @@ if load_urltest_options then -- [[ URLTest Start ]]
 
 	o = s:option(Value, "node_match_rule", translate("Node Matching Rules"))
 	o:depends({ node_add_mode = "batch" })
+	o.pw_validate_empty = true
+	o.placeholder = "HK || SG || IEPL"
+	o.validate = function(self, value, section)
+		local v = api.trim(tostring(value or ""))
+		local add_mode = (s.fields["node_add_mode"] and s.fields["node_add_mode"]:formvalue(section)) or m:get(section, "node_add_mode") or "manual"
+		if add_mode == "batch" and v == "" then
+			local grp_v = s.fields["node_group"] and s.fields["node_group"]:formvalue(section)
+			local has_grp = (type(grp_v) == "table" and #grp_v > 0) or (type(grp_v) == "string" and api.trim(grp_v) ~= "")
+			local safe_v = s.fields["urltest_safe_only"] and s.fields["urltest_safe_only"]:formvalue(section)
+			local top_v = s.fields["urltest_keep_top"] and s.fields["urltest_keep_top"]:formvalue(section)
+			if not has_grp and tostring(safe_v or "0") ~= "1" and (tonumber(top_v or "0") or 0) <= 0 then
+				return nil, translate("In Batch mode, enter a Node Matching Rule or select at least one Group above.")
+			end
+		end
+		return v
+	end
 	local descrStr = "Example: <code>^A && B && !C && D$</code><br>"
 	descrStr = descrStr .. "This means the node remark must start with A (^), include B, exclude C (!), and end with D ($).<br>"
 	descrStr = descrStr .. "Conditions are joined by <code>&&</code> (AND), and their order does not affect the result.<br>"
@@ -359,12 +380,24 @@ if load_urltest_options then -- [[ URLTest Start ]]
 	end
 
 
+	local function validate_go_duration_opt(_, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" then return "" end
+		if v:match("^%d+$") and tonumber(v) and tonumber(v) > 0 then return v end
+		local stripped = v:gsub("%d+%s*[hms]", "")
+		if api.trim(stripped) == "" and api.format_go_time(v, "") ~= "" then
+			return v
+		end
+		return nil, translate("Invalid duration format (use seconds or units like 10s, 3m, 1h).")
+	end
+
 	if is_sb_extended then
 		o = s:option(Value, "fallback_blacklist_timeout", translate("Failure Blacklist Timeout"),
 			translate("Cooldown duration before a failed node is retried (e.g. 1m, 30s, 5m)."))
 		o:depends({ protocol = "_urltest", urltest_group_type = "fallback" })
 		o.default = "1m"
 		o.placeholder = "1m"
+		o.validate = validate_go_duration_opt
 	end
 
 	local ut_only_dep = is_sb_extended and { protocol = "_urltest", urltest_group_type = "urltest" } or { protocol = "_urltest" }
@@ -372,6 +405,7 @@ if load_urltest_options then -- [[ URLTest Start ]]
 	o:depends(ut_only_dep)
 	o.default = "3m"
 	o.placeholder = "3m"
+	o.validate = validate_go_duration_opt
 	o.description = translate("The interval between initiating probes.") .. "<br>" ..
 			translate("The time format is numbers + units, such as '10s', '2h45m', and the supported time units are <code>s</code>, <code>m</code>, <code>h</code>, which correspond to seconds, minutes, and hours, respectively.") .. "<br>" ..
 			translate("When the unit is not filled in, it defaults to seconds.") .. "<br>" ..
@@ -387,6 +421,7 @@ if load_urltest_options then -- [[ URLTest Start ]]
 	o:depends(ut_only_dep)
 	o.placeholder = "30m"
 	o.default = "30m"
+	o.validate = validate_go_duration_opt
 	o.description = translate("The idle timeout.") .. "<br>" ..
 			translate("The time format is numbers + units, such as '10s', '2h45m', and the supported time units are <code>s</code>, <code>m</code>, <code>h</code>, which correspond to seconds, minutes, and hours, respectively.") .. "<br>" ..
 			translate("When the unit is not filled in, it defaults to seconds.")
@@ -401,6 +436,8 @@ if load_iface_options then -- [[ 自定义接口 Start ]]
 	o = s:option(Value, "iface", translate("Interface"))
 	o:depends({ protocol = "_iface" })
 	o.rmempty = false
+	o.pw_validate_empty = true
+	o.placeholder = "wan / eth1 / wg0"
 	for _, d in ipairs(netdev_list) do
 		o:value(d.name, d.label)
 	end
@@ -416,53 +453,107 @@ end
 
 if load_normal_options then
 
+local function cur_proto(section)
+	return (s.fields["protocol"] and s.fields["protocol"]:formvalue(section)) or m:get(section, "protocol") or ""
+end
+
+local function cur_opt_val(key, section)
+	local fld = s.fields[key]
+	if fld then
+		local fv = fld:formvalue(section)
+		if fv ~= nil then return fv end
+	end
+	local cfg_k = (fld and (fld.rewrite_option or fld.config_option)) or key
+	return m:get(section, cfg_k)
+end
+
 local function is_zero_cfg_endpoint_proto(section)
-	local pv = (s.fields["protocol"] and s.fields["protocol"]:formvalue(section)) or m:get(section, "protocol") or ""
-	return (pv == "warp") or (is_sb_extended and pv == "masque")
+	local pv = cur_proto(section)
+	return (is_sb_extended and (pv == "warp" or pv == "masque"))
+end
+
+local function validate_b64_32byte_key(raw)
+	local v = api.trim(tostring(raw or ""))
+	if v == "" or v:find("[%c%s]") then return nil end
+	local std = v:gsub("%-", "+"):gsub("_", "/")
+	local rem = #std % 4
+	if rem == 1 then return nil end
+	if rem > 0 then std = std .. string.rep("=", 4 - rem) end
+	if not std:match("^[A-Za-z0-9+/]+=*$") then return nil end
+	local dec = api.nixio and api.nixio.bin and api.nixio.bin.b64decode(std) or nil
+	if not dec or #dec ~= 32 then return nil end
+	return v
 end
 
 o = s:option(Value, "address", translate("Address (Support Domain Name)"),
 	is_sb_extended and translate("Leave blank on Cloudflare WARP / MASQUE to auto-select official endpoint.") or nil)
 o.rmempty = false
+o.pw_validate_empty = true
+o.placeholder = "example.com / 1.2.3.4"
 o.validate = function(self, value, section)
 	local v = api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+	local pv = cur_proto(section)
 	if v == "" then
 		if is_zero_cfg_endpoint_proto(section) then return "" end
-		return nil, translate("Server Address cannot be empty.")
+		return nil, translate("Server address cannot be empty.")
 	end
 	if not (api.datatypes.hostname(v) or api.datatypes.ipaddr(v) or api.datatypes.ip4addr(v) or api.datatypes.ip6addr(v)) then
 		return nil, translate("Enter a valid Server Address (IP or domain).")
+	end
+	if is_sb_extended and pv == "masque" and not api.is_ip(v) then
+		return nil, translate("Cloudflare MASQUE endpoint address must be an IPv4/IPv6 address (or leave blank for auto endpoint).")
 	end
 	return v
 end
 
 o = s:option(Value, "port", translate("Port"))
 o.rmempty = false
+o.pw_validate_empty = true
+o.placeholder = "1-65535"
 o.validate = function(self, value, section)
 	local v = api.normalize_net_token(value or "", "nospace")
+	local pv = cur_proto(section)
 	if v == "" then
 		if is_zero_cfg_endpoint_proto(section) then return "" end
-		local pv = (s.fields["protocol"] and s.fields["protocol"]:formvalue(section)) or m:get(section, "protocol") or ""
-		local hop = (s.fields["hysteria2_hop"] and s.fields["hysteria2_hop"]:formvalue(section)) or m:get(section, "hysteria2_hop") or ""
+		local hop = tostring(cur_opt_val("hysteria2_hop", section) or "")
 		if pv == "hysteria2" and api.trim(hop) ~= "" then return "" end
-		return nil, translate("Invalid port number.")
+		if pv == "hysteria2" then
+			return nil, translate("Port cannot be empty (or configure Port hopping range below).")
+		end
+		return nil, translate("Port must be between 1 and 65535.")
 	end
-	if api.datatypes.port(v) and tonumber(v) > 0 then return v end
+	if v:match("^%d+$") and api.datatypes.port(v) and tonumber(v) > 0 then return v end
 	return nil, translate("Invalid port number.")
 end
 
 
 o = s:option(Value, "uuid", translate("ID"))
 o.password = true
+o.pw_validate_empty = true
+o.placeholder = "00000000-0000-0000-0000-000000000000"
 o:depends({ protocol = "vmess" })
 o:depends({ protocol = "vless" })
 o:depends({ protocol = "tuic" })
+o.validate = function(self, value, section)
+	local v = api.trim(tostring(value or ""))
+	if v == "" then
+		return nil, translate("UUID cannot be empty.")
+	end
+	if v:find("[%c%s]") then
+		return nil, translate("UUID cannot contain spaces or control characters.")
+	end
+	if cur_proto(section) == "tuic" and not v:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") then
+		return nil, translate("TUIC requires a standard 36-character UUID (e.g. 00000000-0000-0000-0000-000000000000).")
+	end
+	return v
+end
 
 local has_naive_outbound = (singbox_tags:find("with_naive_outbound") ~= nil)
 local has_upstream_masque = ((not is_sb_extended) and version_ge_1_15_0 and singbox_tags:find("with_quic") ~= nil)
 local has_extended_masque = (is_sb_extended and singbox_tags:find("with_masque") ~= nil)
 
 o = s:option(Value, "username", translate("Username"))
+o.pw_validate_empty = true
 o:depends({ protocol = "http" })
 o:depends({ protocol = "socks" })
 if has_ssh_support then o:depends({ protocol = "ssh" }) end
@@ -470,9 +561,30 @@ if has_naive_outbound then o:depends({ protocol = "naive" }) end
 if has_upstream_masque then
 	o:depends({ protocol = "masque" })
 end
+o.validate = function(self, value, section)
+	local v = api.trim(tostring(value or ""))
+	local pv = cur_proto(section)
+	if v == "" then
+		if pv == "naive" then
+			return nil, translate("Username cannot be empty.")
+		end
+		if pv == "socks" or pv == "http" then
+			local pw = api.trim(tostring(cur_opt_val("password", section) or ""))
+			if pw ~= "" then
+				return nil, translate("Username cannot be empty when Password is set.")
+			end
+		end
+		return ""
+	end
+	if v:find("%c") then
+		return nil, translate("Username cannot contain spaces, colons (:), or control characters.")
+	end
+	return v
+end
 
 o = s:option(Value, "password", translate("Password"))
 o.password = true
+o.pw_validate_empty = true
 o:depends({ protocol = "http" })
 o:depends({ protocol = "socks" })
 o:depends({ protocol = "shadowsocks" })
@@ -483,6 +595,49 @@ if has_ssh_support then o:depends({ protocol = "ssh" }) end
 if has_naive_outbound then o:depends({ protocol = "naive" }) end
 if has_upstream_masque then
 	o:depends({ protocol = "masque" })
+end
+o.validate = function(self, value, section)
+	local raw = tostring(value or "")
+	local v = api.trim(raw)
+	local pv = cur_proto(section)
+	if v == "" then
+		if pv == "trojan" or pv == "anytls" or pv == "naive" then
+			return nil, translate("Password cannot be empty.")
+		elseif pv == "shadowsocks" then
+			local m_val = api.trim(tostring(cur_opt_val("ss_method", section) or "none"))
+			if m_val ~= "" and m_val ~= "none" then
+				return nil, translate("Password cannot be empty.")
+			end
+		elseif pv == "socks" or pv == "http" then
+			local usr = api.trim(tostring(cur_opt_val("username", section) or ""))
+			if usr ~= "" then
+				return nil, translate("Password cannot be empty when Username is set.")
+			end
+		elseif pv == "ssh" then
+			local pk = api.trim(tostring(cur_opt_val("ssh_priv_key", section) or ""))
+			if pk == "" then
+				return nil, translate("SSH requires either a Password or a Private Key below.")
+			end
+		end
+		return ""
+	end
+	if raw:find("%c") then
+		return nil, translate("Password cannot contain control characters.")
+	end
+	if pv == "shadowsocks" then
+		local m_val = api.trim(tostring(cur_opt_val("ss_method", section) or ""))
+		if m_val:find("^2022%-blake3%-") and api.nixio and api.nixio.bin then
+			local need_bytes = m_val:find("128", 1, true) and 16 or 32
+			for part in v:gmatch("[^:]+") do
+				local p_trim = api.trim(part)
+				local dec = (#p_trim % 4 ~= 1 and p_trim:match("^[A-Za-z0-9+/]+=*$")) and api.nixio.bin.b64decode(p_trim) or nil
+				if not dec or #dec ~= need_bytes then
+					return nil, translatef("Shadowsocks 2022 (%s) requires a valid %d-byte Base64 key.", m_val, need_bytes)
+				end
+			end
+		end
+	end
+	return v
 end
 
 -- [[ Cloudflare WARP & MASQUE ]] --
@@ -648,6 +803,19 @@ o.default = ""
 o:value("", translate("Disable"))
 o:value("xtls-rprx-vision")
 o:depends({ protocol = "vless" })
+o.validate = function(self, value, section)
+	local v = api.trim(tostring(value or ""))
+	if v == "xtls-rprx-vision" and cur_proto(section) == "vless" then
+		local tr = api.trim(tostring(cur_opt_val("transport", section) or "tcp")):lower()
+		local tls_on = (tostring(cur_opt_val("tls", section) or "0") == "1")
+		local enc = api.trim(tostring(cur_opt_val("encryption", section) or "none"))
+		local has_vless_enc = is_sb_extended and enc ~= "" and enc ~= "none"
+		if (tr ~= "" and tr ~= "tcp") or (not tls_on and not has_vless_enc) then
+			return nil, translate("VLESS XTLS-Vision requires TCP transport with TLS / REALITY (or VLESS Encryption) enabled.")
+		end
+	end
+	return v
+end
 
 if singbox_tags:find("with_quic") then
 	o = s:option(ListValue, "tuic_congestion_control", translate("Congestion control algorithm"))
@@ -686,8 +854,30 @@ if singbox_tags:find("with_quic") then
 	o:depends({ protocol = "tuic" })
 
 	o = s:option(Value, "hysteria2_hop", translate("Port hopping range"))
+	o.placeholder = "20000-50000"
 	o.description = translate("Format as 1000:2000 or 1000-2000 Multiple groups are separated by commas (,).")
 	o:depends({ protocol = "hysteria2" })
+	o.validate = function(self, value)
+		local v = api.normalize_net_token(value or "", "ports")
+		if v == "" then return "" end
+		for seg in v:gmatch("[^,]+") do
+			local a, b = seg:match("^(%d+):(%d+)$")
+			if a and b then
+				local na, nb = tonumber(a), tonumber(b)
+				if not na or not nb or na < 1 or nb > 65535 or na > nb then
+					return nil, translate("Invalid port hopping range (use 1000-2000 or 1000:2000, 1-65535).")
+				end
+			elseif seg:match("^%d+$") then
+				local np = tonumber(seg)
+				if not np or np < 1 or np > 65535 then
+					return nil, translate("Invalid port hopping range (use 1000-2000 or 1000:2000, 1-65535).")
+				end
+			else
+				return nil, translate("Invalid port hopping range (use 1000-2000 or 1000:2000, 1-65535).")
+			end
+		end
+		return v
+	end
 
 	o = s:option(Value, "hysteria2_hop_interval", translate("Hop Interval(second)"), translate("Supports a fixed value or a random range (e.g., 30, 5-30), minimum 5."))
 	o.datatype = "or(uinteger,portrange)"
@@ -697,7 +887,15 @@ if singbox_tags:find("with_quic") then
 
 	o = s:option(Value, "hysteria2_auth_password", translate("Auth Password"))
 	o.password = true
+	o.pw_validate_empty = true
 	o:depends({ protocol = "hysteria2"})
+	o.validate = function(self, value, section)
+		local v = api.trim(tostring(value or ""))
+		if cur_proto(section) == "hysteria2" and v == "" then
+			return nil, translate("Password cannot be empty.")
+		end
+		return v
+	end
 
 	o = s:option(ListValue, "hysteria2_obfs_type", translate("Obfs Type"))
 	o:value("", translate("Disable"))
@@ -706,7 +904,15 @@ if singbox_tags:find("with_quic") then
 
 	o = s:option(Value, "hysteria2_obfs_password", translate("Obfs Password"))
 	o.password = true
+	o.pw_validate_empty = true
 	o:depends({ hysteria2_obfs_type = "salamander" })
+	o.validate = function(self, value, section)
+		local v = api.trim(tostring(value or ""))
+		if cur_proto(section) == "hysteria2" and tostring(cur_opt_val("hysteria2_obfs_type", section) or "") == "salamander" and v == "" then
+			return nil, translate("Obfs Password cannot be empty when Salamander obfuscation is enabled.")
+		end
+		return v
+	end
 
 	o = s:option(Value, "hysteria2_up_mbps", translate("Max upload Mbps"), translate("Leave blank to use BBR anti-loss congestion control by default (recommended for evening ISP UDP QoS); fill a value only to force Brutal fixed-rate sending."))
 	o:depends({ protocol = "hysteria2" })
@@ -833,6 +1039,8 @@ end
 if has_upstream_masque then o:depends({ protocol = "masque" }) end
 
 o = s:option(Value, "tls_serverName", "SNI " .. translate("Domain"))
+o.pw_validate_empty = true
+o.placeholder = "example.com"
 o:depends({ tls = true })
 if singbox_tags:find("with_quic") then
 	o:depends({ protocol = "tuic" })
@@ -841,6 +1049,21 @@ end
 if has_naive_outbound then o:depends({ protocol = "naive" }) end
 if has_extended_masque or has_upstream_masque then o:depends({ protocol = "masque" }) end
 o.description = string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertDomain(this)'>%s</a>", "→ " .. translate("Sniff Server Certificate Domain (CN/SAN)"))
+o.validate = function(self, value, section)
+	local v = api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+	local tls_on = (tostring(cur_opt_val("tls", section) or "0") == "1")
+	local reality_on = tls_on and (tostring(cur_opt_val("reality", section) or "0") == "1")
+	if v == "" then
+		if reality_on then
+			return nil, translate("SNI Domain cannot be empty when REALITY is enabled.")
+		end
+		return ""
+	end
+	if not (api.datatypes.hostname(v) or api.datatypes.ipaddr(v) or api.datatypes.ip4addr(v) or api.datatypes.ip6addr(v)) then
+		return nil, translate("Enter a valid SNI domain name.")
+	end
+	return v
+end
 
 o = s:option(Flag, "tls_allowInsecure", translate("allowInsecure"), translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped."))
 o.default = "0"
@@ -886,12 +1109,16 @@ o = s:option(TextValue, "tls_certificate_pem", "　", translate("Full certificat
 o.default = ""
 o.rows = 5
 o.wrap = "off"
+o.pw_validate_empty = true
 o:depends({ tls_certificate = true })
 o.cfgvalue = function(self, section)
 	return (m:get(section, "tls_certificate_pem") or ""):gsub("\\n", "\n")
 end
-o.validate = function(self, value)
-	value = api.trim(value):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[ \t]*\n[ \t]*", "\n"):gsub("\n+", "\n")
+o.validate = function(self, value, section)
+	value = api.trim(value or ""):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[ \t]*\n[ \t]*", "\n"):gsub("\n+", "\n")
+	if value == "" and tostring(cur_opt_val("tls_certificate", section) or "0") == "1" then
+		return nil, translate("TLS Certificate (PEM) content cannot be empty when enabled.")
+	end
 	return value:gsub("\n", "\\n")
 end
 
@@ -913,12 +1140,22 @@ o = s:option(TextValue, "ech_config", translate("ECH Config"))
 o.default = ""
 o.rows = 5
 o.wrap = "off"
+o.pw_validate_empty = true
 o:depends({ ech = true })
 o.cfgvalue = function(self, section)
 	return (m:get(section, "ech_config") or ""):gsub("\\n", "\n")
 end
-o.validate = function(self, value)
-	value = api.trim(value):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[ \t]*\n[ \t]*", "\n"):gsub("\n+", "\n")
+o.validate = function(self, value, section)
+	value = api.trim(value or ""):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("[ \t]*\n[ \t]*", "\n"):gsub("\n+", "\n")
+	if value == "" and tostring(cur_opt_val("ech", section) or "0") == "1" then
+		local qdom = api.trim(tostring(cur_opt_val("ech_query_server_name", section) or ""))
+		local sni = api.trim(tostring(cur_opt_val("tls_serverName", section) or ""))
+		local addr = api.normalize_net_token(cur_opt_val("address", section) or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+		local addr_is_dom = (addr ~= "" and not api.is_ip(addr) and api.datatypes.hostname(addr))
+		if qdom == "" and sni == "" and not addr_is_dom then
+			return nil, translate("ECH requires either an ECH Config, an ECH Query Domain, or a domain name in SNI / Server Address.")
+		end
+	end
 	return value:gsub("\n", "\\n")
 end
 
@@ -962,10 +1199,30 @@ if singbox_tags:find("with_utls") then
 	o:depends({ protocol = "http", tls = true })
 
 	o = s:option(Value, "reality_publicKey", translate("Public Key"))
+	o.pw_validate_empty = true
 	o:depends({ reality = true })
+	o.validate = function(self, value, section)
+		local v = api.trim(tostring(value or ""))
+		if v == "" then
+			return nil, translate("REALITY Public Key cannot be empty.")
+		end
+		if not v:match("^[A-Za-z0-9%+/_%-=]+$") then
+			return nil, translate("Invalid REALITY Public Key format (must be Base64 / Base64URL).")
+		end
+		return v
+	end
 
 	o = s:option(Value, "reality_shortId", translate("Short Id"))
+	o.placeholder = "0-16 hex (e.g. a1b2c3d4)"
 	o:depends({ reality = true })
+	o.validate = function(self, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" then return "" end
+		if #v > 16 or not v:match("^[0-9a-fA-F]+$") then
+			return nil, translate("REALITY Short Id must be 1-16 hexadecimal characters (0-9, a-f).")
+		end
+		return v:lower()
+	end
 
 	if is_sb_extended then
 		o = s:option(Flag, "reality_pq", "REALITY X25519MLKEM768",
@@ -994,18 +1251,80 @@ o:depends({ protocol = "trojan" })
 
 if singbox_tags:find("with_wireguard") then
 	o = s:option(Value, "wireguard_public_key", translate("Public Key"))
+	o.pw_validate_empty = true
 	o:depends({ protocol = "wireguard" })
+	o.validate = function(self, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" then
+			return nil, translate("WireGuard Public Key cannot be empty.")
+		end
+		if not validate_b64_32byte_key(v) then
+			return nil, translate("Invalid WireGuard Public Key (must be a 32-byte Base64 key).")
+		end
+		return v
+	end
 
 	o = s:option(Value, "wireguard_secret_key", translate("Private Key"))
 	o.password = true
+	o.pw_validate_empty = true
 	o:depends({ protocol = "wireguard" })
+	o.validate = function(self, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" then
+			return nil, translate("WireGuard Private Key cannot be empty.")
+		end
+		if not validate_b64_32byte_key(v) then
+			return nil, translate("Invalid WireGuard Private Key (must be a 32-byte Base64 key).")
+		end
+		return v
+	end
 
 	o = s:option(Value, "wireguard_preSharedKey", translate("Pre shared key"))
 	o.password = true
 	o:depends({ protocol = "wireguard" })
+	o.validate = function(self, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" then return "" end
+		if not validate_b64_32byte_key(v) then
+			return nil, translate("Invalid WireGuard Pre-shared Key (must be a 32-byte Base64 key).")
+		end
+		return v
+	end
 
 	o = s:option(DynamicList, "wireguard_local_address", translate("Local Address"))
+	o.pw_validate_empty = true
+	o.placeholder = "172.16.0.2/32"
 	o:depends({ protocol = "wireguard" })
+	o.validate = function(self, value)
+		local items = type(value) == "table" and value or { value }
+		local out = {}
+		for _, entry in ipairs(items) do
+			for tok in tostring(entry or ""):gmatch("[^,%s]+") do
+				local t = api.normalize_net_token(tok, "nospace"):gsub("^%[", ""):gsub("%]$", "")
+				if t ~= "" then
+					local ip_part, pfx_part = t:match("^([^/]+)/(%d+)$")
+					local check_ip = ip_part or t
+					local is_v4 = api.datatypes.ip4addr(check_ip)
+					local is_v6 = (not is_v4) and api.datatypes.ip6addr(check_ip)
+					if not is_v4 and not is_v6 then
+						return nil, translate("Invalid WireGuard Local Address (enter IPv4/IPv6 or CIDR, e.g. 172.16.0.2/32).")
+					end
+					if pfx_part then
+						local pn = tonumber(pfx_part)
+						local max_p = is_v4 and 32 or 128
+						if not pn or pn < 0 or pn > max_p then
+							return nil, translate("Invalid WireGuard Local Address (enter IPv4/IPv6 or CIDR, e.g. 172.16.0.2/32).")
+						end
+					end
+					out[#out + 1] = t
+				end
+			end
+		end
+		if #out == 0 then
+			return nil, translate("WireGuard Local Address cannot be empty (e.g. 172.16.0.2/32).")
+		end
+		return out
+	end
 
 	o = s:option(Value, "wireguard_mtu", translate("MTU"))
 	o.default = "1420"
@@ -1137,12 +1456,17 @@ o:depends({ transport = "xhttp" })
 
 o = s:option(TextValue, "xhttp_extra", "　", translate("An XHttpObject in JSON format, used for sharing."))
 o:depends({ use_xhttp_extra = true })
+o.rmempty = false
+o.pw_validate_empty = true
 o.rows = 10
 o.wrap = "off"
 o.datatype = "json"
 local _xhttp_extra_validate = o.validate
 o.validate = function(self, value)
 	value = api.trim(value or ""):gsub("\r\n", "\n"):gsub("^[ \t]*\n", ""):gsub("\n[ \t]*$", ""):gsub("\n[ \t]*\n", "\n")
+	if value == "" then
+		return nil, "XHTTP Extra " .. translate("Must be JSON text!")
+	end
 	local v = _xhttp_extra_validate(self, value)
 	if v then return v end
 	return nil, "XHTTP Extra " .. translate("Must be JSON text!")
@@ -1251,10 +1575,30 @@ o:depends({ shadowtls = true })
 
 o = s:option(Value, "shadowtls_password", "ShadowTLS " .. translate("Password"))
 o.password = true
+o.pw_validate_empty = true
 o:depends({ shadowtls = true })
+o.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" then
+		return nil, translate("ShadowTLS Password cannot be empty.")
+	end
+	return v
+end
 
 o = s:option(Value, "shadowtls_serverName", "ShadowTLS " .. translate("Domain"))
+o.pw_validate_empty = true
+o.placeholder = "example.com"
 o:depends({ shadowtls = true })
+o.validate = function(self, value)
+	local v = api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+	if v == "" then
+		return nil, translate("ShadowTLS Domain cannot be empty.")
+	end
+	if not (api.datatypes.hostname(v) or api.datatypes.ipaddr(v) or api.datatypes.ip4addr(v) or api.datatypes.ip6addr(v)) then
+		return nil, translate("Enter a valid SNI domain name.")
+	end
+	return v
+end
 
 if singbox_tags:find("with_utls") then
 	o = s:option(Flag, "shadowtls_utls", "ShadowTLS " .. translate("uTLS"))
@@ -1292,18 +1636,47 @@ o:value("udp", "UDP")
 o:value("https", "DoH")
 
 o = s:option(Value, "domain_resolver_dns", "DNS")
+o.rmempty = false
+o.pw_validate_empty = true
 o.datatype = "or(ipaddr,ipaddrport)"
 o:value("114.114.114.114")
 o:value("223.5.5.5:53")
 o.default = o.keylist[1]
 o:depends({ domain_resolver = "tcp" })
 o:depends({ domain_resolver = "udp" })
+o.validate = function(self, value)
+	local v = api.normalize_net_token(value or "", "nospace")
+	if v == "" then
+		return nil, translate("DNS server address cannot be empty.")
+	end
+	if api.datatypes.ipaddr(v) or (api.datatypes.ipaddrport and api.datatypes.ipaddrport(v)) then
+		return v
+	end
+	local h4, p4 = v:match("^([%d%.]+):(%d+)$")
+	if h4 and p4 and api.datatypes.ip4addr(h4) and api.datatypes.port(p4) then
+		return v
+	end
+	local h6, p6 = v:match("^%[([^%]]+)%]:(%d+)$")
+	if h6 and p6 and api.datatypes.ip6addr(h6) and api.datatypes.port(p6) then
+		return v
+	end
+	return nil, translate("Enter a valid DNS server IP (or IP:port).")
+end
 
 o = s:option(Value, "domain_resolver_dns_https", "DNS")
+o.rmempty = false
+o.pw_validate_empty = true
 o:value("https://120.53.53.53/dns-query", "DNSPod")
 o:value("https://223.5.5.5/dns-query", "AliDNS")
 o.default = o.keylist[1]
 o:depends({ domain_resolver = "https" })
+o.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" or not v:lower():match("^https://%S+$") then
+		return nil, translate("Enter a valid DoH URL starting with https://.")
+	end
+	return v
+end
 
 o = s:option(Flag, "tcp_fast_open", "TCP " .. translate("Fast Open"))
 o.default = "0"
@@ -1351,6 +1724,8 @@ do
 
 	o1 = s:option(ListValue, "preproxy_node", translate("Preproxy Node"), translate("Only support a layer of proxy."))
 	o1:depends({ chain_proxy = "1" })
+	o1.rmempty = false
+	o1.pw_validate_empty = true
 	o1.template = m:template_path("/cbi/nodes_listvalue")
 	o1.group = {}
 	o1.validate = function(self, value, section)
@@ -1367,13 +1742,27 @@ do
 
 	o3 = s:option(Value, "outbound_iface", translate("Outbound Interface"))
 	o3:depends({ chain_proxy = "3" })
-	o3:value("", translate("All"))
+	o3.rmempty = false
+	o3.pw_validate_empty = true
+	o3.placeholder = "wan / eth1 / wg0"
 	for _, d in ipairs(netdev_list) do
 		o3:value(d.name, d.label)
+	end
+	o3.validate = function(self, value, section)
+		local cp_val = s.fields["chain_proxy"] and s.fields["chain_proxy"]:formvalue(section) or m:get(section, "chain_proxy") or ""
+		local v = api.trim(tostring(value or ""))
+		if cp_val == "3" then
+			if v == "" or not v:match("^[%w%.%_%-:]+$") then
+				return nil, translate("Select or enter a valid outbound interface name.")
+			end
+		end
+		return v
 	end
 
 	o2 = s:option(ListValue, "to_node", translate("Landing Node"), translate("Only support a layer of proxy."))
 	o2:depends({ chain_proxy = "2" })
+	o2.rmempty = false
+	o2.pw_validate_empty = true
 	o2.template = m:template_path("/cbi/nodes_listvalue")
 	o2.group = {}
 	o2.validate = function(self, value, section)

@@ -425,6 +425,7 @@ if not is_rh_rule then
 	local r_kw = s:option(Value, "auto_keyword", translate("Dynamic Match Keywords"),
 		translate("Match subscription nodes whose remarks contain any keyword (use '|' to separate multiple keywords, e.g. IEPL|专线|家宽). Automatically updates when subscriptions refresh."))
 	r_kw.placeholder = "IEPL|专线|新加坡"
+	r_kw.pw_validate_empty = true
 	r_kw:depends("node", "_auto_keyword")
 	api.preserve_when_hidden(r_kw, "node", "_auto_keyword")
 	r_kw.validate = function(self, value, section)
@@ -595,6 +596,47 @@ if is_new_shunt_draft then
 			return nil, translate("Please configure at least one matching condition (rule sets, domains, IP/CIDR, source devices, inbound, protocol, or port).")
 		end
 		return v
+	end
+end
+
+do
+	local ux = s:option(DummyValue, "_pw_shunt_rule_cfg_ux", "")
+	ux.template = m:template_path("/cbi/fullwidth_html")
+	ux.rawhtml = true
+	ux.cfgvalue = function()
+		local cfg_j = (api.jsonc.stringify({
+			sec = arg[1],
+			req_tip = translate("Required field"),
+		}) or "{}"):gsub("</", "<\\/")
+		return [[<script type="text/javascript">(function(){
+			var C = ]] .. cfg_j .. [[;
+			function row(opt) { return document.getElementById("cbi-kwall-" + C.sec + "-" + opt); }
+			function readNode() {
+				var r = row("node");
+				if (!r) return "";
+				var hid = r.querySelector('input[type="hidden"][name="cbid.kwall.' + C.sec + '.node"]');
+				if (hid) return String(hid.value || "");
+				var s = r.querySelector("select");
+				return s ? String(s.value || "") : "";
+			}
+			function star(opt, on) { var r = row(opt); var t = r && r.querySelector(".cbi-value-title"); if (t && window.pwSetReqStar) window.pwSetReqStar(t, on, C.req_tip); }
+			function syncStars() {
+				star("remarks", true);
+				star("node", true);
+				star("auto_keyword", readNode() === "_auto_keyword");
+			}
+			function init() {
+				syncStars();
+				var f = document.querySelector("form");
+				if (f && f.getAttribute("data-pw-spl-vld") !== "1") {
+					f.setAttribute("data-pw-spl-vld", "1");
+					f.addEventListener("change", function() { setTimeout(syncStars, 20); }, true);
+					f.addEventListener("click", function() { setTimeout(syncStars, 30); }, true);
+				}
+			}
+			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function() { setTimeout(init, 50); });
+			else setTimeout(init, 50);
+		})();</script>]]
 	end
 end
 

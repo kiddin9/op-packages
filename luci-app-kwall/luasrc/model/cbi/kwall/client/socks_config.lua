@@ -93,8 +93,9 @@ o_port.default = tostring(def_socks_port)
 o_port.datatype = "range(1,65535)"
 o_port.rmempty = false
 o_port.validate = function(self, value, section)
-	local p = tonumber(value)
-	if not p or p < 1 or p > 65535 then
+	local norm_v = api.normalize_net_token(value or "", "port")
+	local p = tonumber(norm_v)
+	if not norm_v:match("^%d+$") or not p or p < 1 or p > 65535 then
 		return nil, translate("Port must be between 1 and 65535.")
 	end
 	local conflict = false
@@ -147,6 +148,7 @@ if has_singbox then
 	local rec_http = (cur_sp + 1000 <= 65535) and (cur_sp + 1000) or 8080
 	o = s:option(Value, "http_port", "HTTP " .. translate("Listen Port"))
 	o.datatype = "range(1,65535)"
+	o.rmempty = false
 	o.default = tostring(saved_http > 0 and saved_http or rec_http)
 	o:depends("_enable_http", true)
 	o.cfgvalue = function(self, section)
@@ -158,8 +160,9 @@ if has_singbox then
 		return tostring((sp + 1000 <= 65535) and (sp + 1000) or 8080)
 	end
 	o.validate = function(self, value, section)
-		local hp = tonumber(value)
-		if not hp or hp < 1 or hp > 65535 then
+		local norm_v = api.normalize_net_token(value or "", "port")
+		local hp = tonumber(norm_v)
+		if not norm_v:match("^%d+$") or not hp or hp < 1 or hp > 65535 then
 			return nil, translate("Port must be between 1 and 65535.")
 		end
 		local sp = tonumber(o_port:formvalue(section) or m:get(section, "port"))
@@ -203,6 +206,7 @@ o_auth.rmempty = false
 local o_user = s:option(Value, "username", translate("Username"))
 o_user:depends("enable_auth", true)
 o_user.rmempty = true
+o_user.pw_validate_empty = true
 api.preserve_when_hidden(o_user, "enable_auth", true)
 o_user.validate = function(self, value, section)
 	local u = api.trim(tostring(value or ""))
@@ -222,6 +226,7 @@ local o_pass = s:option(Value, "password", translate("Password"))
 o_pass.password = true
 o_pass:depends("enable_auth", true)
 o_pass.rmempty = true
+o_pass.pw_validate_empty = true
 api.preserve_when_hidden(o_pass, "enable_auth", true)
 o_pass.validate = function(self, value, section)
 	local p = tostring(value or "")
@@ -265,6 +270,44 @@ o:depends("log", true)
 function m.on_before_save(self)
 	if enable_http and enable_http:formvalue(sec_id) ~= "1" and self:get(sec_id, "http_port") ~= nil then
 		self:del(sec_id, "http_port")
+	end
+end
+
+do
+	local ux = s:option(DummyValue, "_pw_socks_cfg_ux", "")
+	ux.template = m:template_path("/cbi/fullwidth_html")
+	ux.rawhtml = true
+	ux.cfgvalue = function()
+		local i18n_j = (api.jsonc.stringify({
+			sec = sec_id,
+			req_tip = translate("Required field"),
+		}) or "{}"):gsub("</", "<\\/")
+		return [[<script type="text/javascript">(function(){
+			var C = ]] .. i18n_j .. [[;
+			function row(opt) { return document.getElementById("cbi-kwall-" + C.sec + "-" + opt); }
+			function ctrl(opt) { var r = row(opt); return r ? r.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select') : null; }
+			function star(opt, on) { var r = row(opt); var t = r && r.querySelector(".cbi-value-title"); if (t && window.pwSetReqStar) window.pwSetReqStar(t, on, C.req_tip); }
+			function syncStars() {
+				star("port", true);
+				var sepC = ctrl("_enable_http");
+				star("http_port", !!(sepC && sepC.checked));
+				var authC = ctrl("enable_auth");
+				var authOn = !!(authC && authC.checked);
+				star("username", authOn);
+				star("password", authOn);
+			}
+			function init() {
+				syncStars();
+				var f = document.querySelector("form");
+				if (f && f.getAttribute("data-pw-sk-vld") !== "1") {
+					f.setAttribute("data-pw-sk-vld", "1");
+					f.addEventListener("change", function() { setTimeout(syncStars, 20); }, true);
+					document.addEventListener("dependency-update", function() { setTimeout(syncStars, 10); });
+				}
+			}
+			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function() { setTimeout(init, 50); });
+			else setTimeout(init, 50);
+		})();</script>]]
 	end
 end
 

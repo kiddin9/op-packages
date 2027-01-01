@@ -187,6 +187,22 @@ local function is_valid_b64_str(s)
 	return (#s % 4 == 0) and (s:match("^[A-Za-z0-9%+/]+=?=?$") ~= nil)
 end
 
+local function b64_decoded_bytes(raw)
+	return api.base64_decoded_byte_len(raw)
+end
+
+local function check_srv_ss2022_psk(method, pwd)
+	local ml = tostring(method or ""):lower()
+	if not ml:find("^2022%-blake3%-") then return true end
+	local need = ml:find("aes%-128", 1) and 16 or 32
+	local s = api.trim(tostring(pwd or ""))
+	if s == "" then return false, need end
+	for part in s:gmatch("[^:]+") do
+		if b64_decoded_bytes(part) ~= need then return false, need end
+	end
+	return true, need
+end
+
 local function save_server_user_quick()
 	local s_cfg = api.s_config
 	local raw_id = api.trim(http.formvalue("id") or "")
@@ -239,8 +255,8 @@ local function save_server_user_quick()
 	local wg_priv = api.trim(tostring(http.formvalue("wireguard_private_key") or ""))
 	local wg_psk = api.trim(tostring(http.formvalue("wireguard_pre_shared_key") or ""))
 	for _, kv in ipairs({ wg_pub, wg_priv, wg_psk }) do
-		if kv ~= "" and not is_valid_b64_str(kv) then
-			http_write_json({ ok = false, message = i18n.translate("Invalid Base64 key format.") })
+		if kv ~= "" and b64_decoded_bytes(kv) ~= 32 then
+			http_write_json({ ok = false, message = i18n.translate("WireGuard key must be a valid 32-byte Base64 string.") })
 			return
 		end
 	end
@@ -248,18 +264,63 @@ local function save_server_user_quick()
 	local raw_aips = tostring(http.formvalue("allowed_ips") or "")
 	local aip_list = {}
 	for tok in raw_aips:gmatch("[^,%s\r\n]+") do
-		local t = api.trim(tok)
+		local t = api.normalize_net_token(tok, "nospace")
 		if t ~= "" then
-			local ok_ip = (api.datatypes.ipaddr and api.datatypes.ipaddr(t))
-				or (api.datatypes.cidr4 and api.datatypes.cidr4(t))
-				or (api.datatypes.cidr6 and api.datatypes.cidr6(t))
-				or t:match("^%d+%.%d+%.%d+%.%d+/%d+$") ~= nil
-				or t:find(":", 1, true) ~= nil
+			local ok_ip = (api.datatypes.ipmask4 and api.datatypes.ipmask4(t))
+				or (api.datatypes.ipmask6 and api.datatypes.ipmask6(t))
+				or (api.datatypes.ip4addr and api.datatypes.ip4addr(t))
+				or (api.datatypes.ip6addr and api.datatypes.ip6addr(t))
 			if not ok_ip then
 				http_write_json({ ok = false, message = i18n.translatef("Invalid Allowed IPs entry: %s", t) })
 				return
 			end
 			aip_list[#aip_list + 1] = t
+		end
+	end
+
+	if not is_create then
+		local pass_ref_srv, ss2022_bytes, wg_ref_srv = nil, nil, nil
+		api.uci_foreach_s("server", function(sv)
+			if sv.custom == "1" then return end
+			local ulist = sv.users
+			local hit = false
+			if type(ulist) == "table" then
+				for _, x in ipairs(ulist) do if x == raw_id then hit = true; break end end
+			elseif type(ulist) == "string" then
+				for x in ulist:gmatch("[^,%s]+") do if x == raw_id then hit = true; break end end
+			end
+			if not hit then return end
+			local rmk = tostring(sv.remarks or sv[".name"])
+			local p = tostring(sv.protocol or ""):lower()
+			if p == "trojan" or p == "hysteria2" or p == "anytls" or p == "naive" then
+				pass_ref_srv = pass_ref_srv or rmk
+			elseif p == "shadowsocks" and tostring(sv.method or "none") ~= "none" then
+				pass_ref_srv = pass_ref_srv or rmk
+				local ml = tostring(sv.method or ""):lower()
+				if ml:find("^2022%-blake3%-") then
+					ss2022_bytes = ml:find("aes%-128", 1) and 16 or 32
+				end
+			elseif p == "wireguard" then
+				wg_ref_srv = wg_ref_srv or rmk
+			end
+		end)
+		if pass_ref_srv and api.trim(auth_token) == "" then
+			http_write_json({ ok = false, message = i18n.translatef("Password cannot be empty because this user is authorized by server '%s'.", pass_ref_srv) })
+			return
+		end
+		if ss2022_bytes and b64_decoded_bytes(auth_token) ~= ss2022_bytes then
+			http_write_json({ ok = false, message = i18n.translatef("SS-2022 key must be valid Base64 of %d bytes.", ss2022_bytes) })
+			return
+		end
+		if wg_ref_srv then
+			if wg_pub == "" then
+				http_write_json({ ok = false, message = i18n.translatef("WireGuard Public Key cannot be empty because this user is authorized by WireGuard server '%s'.", wg_ref_srv) })
+				return
+			end
+			if #aip_list == 0 then
+				http_write_json({ ok = false, message = i18n.translatef("WireGuard Allowed IPs cannot be empty because this user is authorized by WireGuard server '%s'.", wg_ref_srv) })
+				return
+			end
 		end
 	end
 
@@ -439,6 +500,9 @@ local function save_server_quick()
 		end
 	end
 
+	local ss_req_method = (proto == "shadowsocks") and api.trim(tostring(http.formvalue("method") or "2022-blake3-aes-128-gcm")) or ""
+	if ss_req_method == "" and proto == "shadowsocks" then ss_req_method = "2022-blake3-aes-128-gcm" end
+
 	local create_inline_user = (not is_custom) and (http.formvalue("create_user") == "1") and USER_CAPABLE_SRV_PROTOS[proto]
 	local new_uname = api.trim(tostring(http.formvalue("new_username") or ""))
 	local new_upass = tostring(http.formvalue("new_password") or "")
@@ -459,9 +523,16 @@ local function save_server_quick()
 			http_write_json({ ok = false, message = i18n.translate("Password cannot contain control characters.") })
 			return
 		end
-		if (proto == "trojan" or proto == "hysteria2" or proto == "anytls" or proto == "tuic" or proto == "naive") and api.trim(new_upass) == "" then
+		if (proto == "trojan" or proto == "hysteria2" or proto == "anytls" or proto == "tuic" or proto == "naive" or (proto == "shadowsocks" and ss_req_method ~= "none")) and api.trim(new_upass) == "" then
 			http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
 			return
+		end
+		if proto == "shadowsocks" and ss_req_method:lower():find("^2022%-blake3%-") then
+			local ok_up, need_b = check_srv_ss2022_psk(ss_req_method, new_upass)
+			if not ok_up then
+				http_write_json({ ok = false, message = i18n.translatef("SS-2022 key must be valid Base64 of %d bytes.", need_b) })
+				return
+			end
 		end
 	else
 		create_inline_user = false
@@ -472,16 +543,42 @@ local function save_server_quick()
 		return
 	end
 
+	if not is_custom and #final_users > 0 then
+		for _, uid in ipairs(final_users) do
+			local u = api.uci_get_s(uid) or {}
+			local unm = tostring(u.username or uid)
+			if proto == "trojan" or proto == "hysteria2" or proto == "anytls" or proto == "naive" then
+				if api.trim(tostring(u.password or "")) == "" then
+					http_write_json({ ok = false, message = i18n.translatef("Selected user '%s' has no password configured, which is required by %s.", unm, proto:upper()) })
+					return
+				end
+			elseif proto == "shadowsocks" and ss_req_method ~= "none" then
+				local upw = api.trim(tostring(u.password or ""))
+				if upw == "" then
+					http_write_json({ ok = false, message = i18n.translatef("Selected user '%s' has no password configured, which is required by %s.", unm, "Shadowsocks") })
+					return
+				end
+				if ss_req_method:lower():find("^2022%-blake3%-") then
+					local ok_u, need_b = check_srv_ss2022_psk(ss_req_method, upw)
+					if not ok_u then
+						http_write_json({ ok = false, message = i18n.translatef("Selected user '%s' password must be valid Base64 of %d bytes for SS-2022.", unm, need_b) })
+						return
+					end
+				end
+			end
+		end
+	end
+
 	-- Protocol-specific validations
 	local ss_method, ss_pwd = "", ""
 	local d_proto, d_addr, d_port = "tcp,udp", "", nil
 	local hy2_bbr, hy2_up, hy2_down, hy2_obfs_pw = "1", nil, nil, ""
 
 	if not is_custom and proto == "shadowsocks" then
-		ss_method = api.trim(tostring(http.formvalue("method") or "2022-blake3-aes-128-gcm"))
-		if ss_method == "" then ss_method = "2022-blake3-aes-128-gcm" end
+		ss_method = ss_req_method
 		ss_pwd = api.trim(tostring(http.formvalue("ss_password") or ""))
-		if ss_pwd == "" and #final_users == 0 and not create_inline_user then
+		local is_2022 = (ss_method:lower():find("^2022%-blake3%-") ~= nil)
+		if ss_method ~= "none" and ss_pwd == "" and (is_2022 or (#final_users == 0 and not create_inline_user)) then
 			http_write_json({ ok = false, message = i18n.translate("Shadowsocks password/key cannot be empty.") })
 			return
 		end
@@ -489,13 +586,24 @@ local function save_server_quick()
 			http_write_json({ ok = false, message = i18n.translate("Password cannot contain control characters.") })
 			return
 		end
+		if ss_pwd ~= "" and is_2022 then
+			local ok_k, need_b = check_srv_ss2022_psk(ss_method, ss_pwd)
+			if not ok_k then
+				http_write_json({ ok = false, message = i18n.translatef("SS-2022 key must be valid Base64 of %d bytes.", need_b) })
+				return
+			end
+		end
 	elseif not is_custom and proto == "direct" then
 		local rdp = api.trim(tostring(http.formvalue("d_protocol") or "tcp,udp")):lower()
 		if rdp == "tcp" or rdp == "udp" or rdp == "tcp,udp" then d_proto = rdp end
 		d_addr = api.normalize_net_token(http.formvalue("d_address") or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
-		local dp_n = tonumber(api.trim(tostring(http.formvalue("d_port") or "")))
+		local dp_n = tonumber(api.normalize_net_token(http.formvalue("d_port") or "", "port"))
 		if d_addr == "" or not dp_n or dp_n ~= math.floor(dp_n) or dp_n < 1 or dp_n > 65535 then
 			http_write_json({ ok = false, message = i18n.translate("Destination address and valid port (1-65535) are required for Direct forwarding.") })
+			return
+		end
+		if not (api.datatypes.hostname(d_addr) or api.is_ip(d_addr)) then
+			http_write_json({ ok = false, message = i18n.translate("Not valid domain name or IP, please re-enter!") })
 			return
 		end
 		d_port = dp_n

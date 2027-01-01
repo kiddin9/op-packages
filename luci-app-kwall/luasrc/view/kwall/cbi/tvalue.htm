@@ -6,7 +6,8 @@
 		ifattr(self.rows, "rows") ..
 		ifattr(self.wrap, "wrap") ..
 		ifattr(self.readonly, "readonly") ..
-		ifattr(self.datatype, "data-type", self.datatype)
+		ifattr(self.datatype, "data-type", self.datatype) ..
+		ifattr(self.datatype, "data-optional", (self.optional or self.rmempty) and "true" or "false")
 	%>>
 	<%-=pcdata(self:cfgvalue(section) or self.default)-%>
 	</textarea>

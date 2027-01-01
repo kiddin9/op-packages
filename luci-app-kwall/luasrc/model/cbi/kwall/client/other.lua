@@ -1590,6 +1590,7 @@ do
 				saved_ok = translate("Local Socks instance saved."),
 				applied_ok = translate("Local Socks instance saved and applied."),
 				net_err = translate("Network Error"),
+				req_tip = translate("Required field"),
 			},
 		}) or "{}"):gsub("</", "<\\/")
 
@@ -2020,6 +2021,12 @@ do
 				if (hpWrap) hpWrap.style.display = sepOn ? "" : "none";
 				var authOn = !!(authChk && authChk.checked);
 				if (authWrap) authWrap.style.display = authOn ? "" : "none";
+				if (window.pwSetReqStar) {
+					window.pwSetReqStar("pw_skd_port", true, SD.i18n.req_tip);
+					window.pwSetReqStar("pw_skd_http_port", sepOn, SD.i18n.req_tip);
+					window.pwSetReqStar("pw_skd_user", authOn, SD.i18n.req_tip);
+					window.pwSetReqStar("pw_skd_pass", authOn, SD.i18n.req_tip);
+				}
 
 				var inst = sid ? instMap[sid] : null;
 				if (logBtn) {
@@ -2142,6 +2149,7 @@ do
 				document.getElementById("pw_skd_pass").value = isEdit ? (inst.password || "") : "";
 				window.pwToggleSocksPassEye(true);
 				document.getElementById("pw_skd_log").checked = isEdit ? (inst.log === "1") : false;
+				if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "pw_skd_err");
 
 				window.pwSyncSocksDrawerUi();
 				mask.classList.add("is-open");
@@ -2158,24 +2166,33 @@ do
 			};
 
 			window.pwSaveSocksDrawer = function(applyNow) {
+				var mask = document.getElementById("pw_socks_drawer_mask");
+				if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "pw_skd_err");
+				else showDrawerError("");
+				var failSkd = function(id, msg) {
+					if (id && window.pwFocusFieldError) window.pwFocusFieldError(id, msg, { bannerId: "pw_skd_err" });
+					else showDrawerError(msg);
+				};
 				var sid = (document.getElementById("pw_skd_id") || {}).value || "";
 				var isEn = !!document.getElementById("pw_skd_enabled").checked;
 				var autoWrap = document.getElementById("pw_skd_auto_main_wrap");
 				var autoMain = !!(autoWrap && autoWrap.style.display !== "none" && document.getElementById("pw_skd_auto_main").checked);
 				var nodeVal = (document.getElementById("pw_skd_node") || {}).value || "default";
-				var rawPort = ((document.getElementById("pw_skd_port") || {}).value || "").trim();
+				var pInp = document.getElementById("pw_skd_port");
+				var rawPort = window.pwNormNetStr ? window.pwNormNetStr(pInp ? pInp.value : "", "port") : ((pInp && pInp.value) || "").trim();
+				if (pInp && pInp.value !== rawPort) pInp.value = rawPort;
 				var p = Number(rawPort);
 				if (!rawPort || !Number.isInteger(p) || p < 1 || p > 65535) {
-					showDrawerError(SD.i18n.port_range_err);
+					failSkd("pw_skd_port", SD.i18n.port_range_err);
 					return;
 				}
 				var used = collectOccupiedPorts(sid);
 				if (used[p]) {
-					showDrawerError(SD.i18n.port_dup_tpl.replace("%d", String(p)));
+					failSkd("pw_skd_port", SD.i18n.port_dup_tpl.replace("%d", String(p)));
 					return;
 				}
 				if (sid && nodeVal === "default" && SD.global_node === sid) {
-					showDrawerError(SD.i18n.cycle_err);
+					failSkd("pw_skd_node", SD.i18n.cycle_err);
 					return;
 				}
 
@@ -2183,18 +2200,20 @@ do
 				var sepOn = !!(SD.has_singbox && document.getElementById("pw_skd_enable_http").checked);
 				var hp = 0;
 				if (sepOn) {
-					var rawHp = ((document.getElementById("pw_skd_http_port") || {}).value || "").trim();
+					var hpInp = document.getElementById("pw_skd_http_port");
+					var rawHp = window.pwNormNetStr ? window.pwNormNetStr(hpInp ? hpInp.value : "", "port") : ((hpInp && hpInp.value) || "").trim();
+					if (hpInp && hpInp.value !== rawHp) hpInp.value = rawHp;
 					hp = Number(rawHp);
 					if (!rawHp || !Number.isInteger(hp) || hp < 1 || hp > 65535) {
-						showDrawerError(SD.i18n.port_range_err);
+						failSkd("pw_skd_http_port", SD.i18n.port_range_err);
 						return;
 					}
 					if (hp === p) {
-						showDrawerError(SD.i18n.http_same_err);
+						failSkd("pw_skd_http_port", SD.i18n.http_same_err);
 						return;
 					}
 					if (used[hp]) {
-						showDrawerError(SD.i18n.http_dup_tpl.replace("%d", String(hp)));
+						failSkd("pw_skd_http_port", SD.i18n.http_dup_tpl.replace("%d", String(hp)));
 						return;
 					}
 				}
@@ -2205,19 +2224,19 @@ do
 				var pwVal = String((document.getElementById("pw_skd_pass") || {}).value || "");
 				if (authOn) {
 					if (!uVal) {
-						showDrawerError(SD.i18n.user_empty_err);
+						failSkd("pw_skd_user", SD.i18n.user_empty_err);
 						return;
 					}
 					if (uVal.indexOf(":") !== -1 || /[\x00-\x1f\x7f\s]/.test(uVal)) {
-						showDrawerError(SD.i18n.user_char_err);
+						failSkd("pw_skd_user", SD.i18n.user_char_err);
 						return;
 					}
 					if (!pwVal.trim()) {
-						showDrawerError(SD.i18n.pass_empty_err);
+						failSkd("pw_skd_pass", SD.i18n.pass_empty_err);
 						return;
 					}
 					if (/[\x00-\x1f\x7f]/.test(pwVal)) {
-						showDrawerError(SD.i18n.pass_char_err);
+						failSkd("pw_skd_pass", SD.i18n.pass_char_err);
 						return;
 					}
 				}

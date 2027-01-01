@@ -347,6 +347,9 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 				window.pwNodeSort.refreshAll();
 			}
 			if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+			if (res && typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+				try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+			}
 			if (affectedGroupEmpty && typeof window.pwRefreshNodeListInPlace === "function") {
 				window.pwRefreshNodeListInPlace();
 			}

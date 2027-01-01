@@ -9281,3 +9281,219 @@ msgstr "局域网下挂设备当前保持 100% 物理直连，下方的设备分
 
 msgid "Enable in Forwarding Settings"
 msgstr "前往转发设置开启"
+
+msgid "Required field"
+msgstr "必填项"
+
+msgid "Auto-selected if blank"
+msgstr "留空将自动优选官方端点"
+
+msgid "Optional when Port Hopping is set"
+msgstr "已填写端口跳跃时可留空"
+
+msgid "Please complete required fields before saving:"
+msgstr "请先完善必填项后再保存："
+
+msgid "Please complete required fields before testing:"
+msgstr "请先完善必填项后再测试连通性："
+
+msgid "Username cannot be empty."
+msgstr "用户名不能为空。"
+
+msgid "Username cannot be empty when Password is set."
+msgstr "填写了密码时，用户名不能为空。"
+
+msgid "Password cannot be empty when Username is set."
+msgstr "填写了用户名时，密码不能为空。"
+
+msgid "SSH requires either a Password or a Private Key below."
+msgstr "SSH 节点需至少填写「密码」或下方的「私钥」。"
+
+msgid "Port cannot be empty (or configure Port hopping range below)."
+msgstr "端口不能为空（Hysteria2 亦可填写下方的端口跳跃范围）。"
+
+msgid "Invalid port hopping range (use 1000-2000 or 1000:2000, 1-65535)."
+msgstr "端口跳跃范围格式无效（请按 1000-2000 或 1000:2000 填写，范围 1-65535）。"
+
+msgid "Obfs Password cannot be empty when Salamander obfuscation is enabled."
+msgstr "启用 Salamander 混淆时，混淆密码不能为空。"
+
+msgid "UUID cannot contain spaces or control characters."
+msgstr "UUID (ID) 不能包含空格或控制字符。"
+
+msgid "TUIC requires a standard 36-character UUID (e.g. 00000000-0000-0000-0000-000000000000)."
+msgstr "TUIC 协议要求标准的 36 位 UUID 格式（如 00000000-0000-0000-0000-000000000000）。"
+
+msgid "Shadowsocks 2022 (%s) requires a valid %d-byte Base64 key."
+msgstr "Shadowsocks 2022 (%s) 要求填写有效的 %d 字节 Base64 密钥。"
+
+msgid "VLESS XTLS-Vision requires TCP transport with TLS / REALITY (or VLESS Encryption) enabled."
+msgstr "VLESS XTLS-Vision 流控仅支持 TCP 传输，且需开启 TLS / REALITY（或 VLESS 加密）。"
+
+msgid "SNI Domain cannot be empty when REALITY is enabled."
+msgstr "启用 REALITY 时，SNI 域名不能为空。"
+
+msgid "Enter a valid SNI domain name."
+msgstr "请输入有效的 SNI 域名。"
+
+msgid "TLS Certificate (PEM) content cannot be empty when enabled."
+msgstr "开启 TLS 证书 (PEM) 时，证书内容不能为空。"
+
+msgid "ECH requires either an ECH Config, an ECH Query Domain, or a domain name in SNI / Server Address."
+msgstr "开启 ECH 时，需填写 ECH 配置、ECH 查询域名，或在 SNI / 服务器地址中使用域名。"
+
+msgid "REALITY Public Key cannot be empty."
+msgstr "REALITY 公钥 (Public Key) 不能为空。"
+
+msgid "Invalid REALITY Public Key format (must be Base64 / Base64URL)."
+msgstr "REALITY 公钥格式无效（必须为 Base64 / Base64URL 字符串）。"
+
+msgid "REALITY Short Id must be 1-16 hexadecimal characters (0-9, a-f)."
+msgstr "REALITY Short Id 必须为 1~16 位十六进制字符（0-9、a-f）。"
+
+msgid "WireGuard Public Key cannot be empty."
+msgstr "WireGuard 对端公钥 (Public Key) 不能为空。"
+
+msgid "Invalid WireGuard Public Key (must be a 32-byte Base64 key)."
+msgstr "WireGuard 公钥格式无效（必须为 32 字节 Base64 密钥）。"
+
+msgid "WireGuard Private Key cannot be empty."
+msgstr "WireGuard 私钥 (Private Key) 不能为空。"
+
+msgid "Invalid WireGuard Private Key (must be a 32-byte Base64 key)."
+msgstr "WireGuard 私钥格式无效（必须为 32 字节 Base64 密钥）。"
+
+msgid "Invalid WireGuard Pre-shared Key (must be a 32-byte Base64 key)."
+msgstr "WireGuard 预共享密钥格式无效（必须为 32 字节 Base64 密钥）。"
+
+msgid "WireGuard Local Address cannot be empty (e.g. 172.16.0.2/32)."
+msgstr "WireGuard 本地地址不能为空（如 172.16.0.2/32）。"
+
+msgid "Invalid WireGuard Local Address (enter IPv4/IPv6 or CIDR, e.g. 172.16.0.2/32)."
+msgstr "WireGuard 本地地址格式无效（请输入 IPv4/IPv6 地址或 CIDR 网段，如 172.16.0.2/32）。"
+
+msgid "ShadowTLS Password cannot be empty."
+msgstr "ShadowTLS 密码不能为空。"
+
+msgid "ShadowTLS Domain cannot be empty."
+msgstr "ShadowTLS 握手域名不能为空。"
+
+msgid "DNS server address cannot be empty."
+msgstr "DNS 服务器地址不能为空。"
+
+msgid "Enter a valid DNS server IP (or IP:port)."
+msgstr "请输入有效的 DNS 服务器 IP（或 IP:端口）。"
+
+msgid "Enter a valid DoH URL starting with https://."
+msgstr "请输入以 https:// 开头的有效 DoH 地址。"
+
+msgid "Cloudflare MASQUE endpoint address must be an IPv4/IPv6 address (or leave blank for auto endpoint)."
+msgstr "Cloudflare MASQUE 端点地址需填写 IPv4/IPv6 地址（留空则自动优选官方端点）。"
+
+msgid "In Batch mode, enter a Node Matching Rule or select at least one Group above."
+msgstr "批量匹配模式下，请填写「节点匹配规则」或至少勾选一个「所属分组」。"
+
+msgid "Invalid duration format (use seconds or units like 10s, 3m, 1h)."
+msgstr "时间间隔格式无效（请填写秒数或如 10s、3m、1h 的时间单位）。"
+
+msgid "Leave blank to auto-name"
+msgstr "留空自动生成备注"
+
+msgid "Not valid domain name or IP, please re-enter!"
+msgstr "域名或 IP 地址格式无效，请重新输入！"
+
+msgid "MASQUE server address must be an IPv4 or IPv6 literal."
+msgstr "MASQUE 服务器地址必须为 IPv4 或 IPv6 地址。"
+
+msgid "Port is required (1-65535)."
+msgstr "请填写有效端口号（1-65535）。"
+
+msgid "Invalid UUID format (expected 36-char standard UUID)."
+msgstr "UUID 格式无效（需为 36 位标准 UUID）。"
+
+msgid "Username and Password must both be filled or both left empty."
+msgstr "用户名与密码需同时填写，或同时留空。"
+
+msgid "SS-2022 key must be valid Base64 of %d bytes."
+msgstr "SS-2022 密钥必须为解码后 %d 字节的有效 Base64 字符串。"
+
+msgid "SS-2022 key must be valid Base64 of 16 bytes."
+msgstr "SS-2022 密钥必须为解码后 16 字节的有效 Base64 字符串。"
+
+msgid "SS-2022 key must be valid Base64 of 32 bytes."
+msgstr "SS-2022 密钥必须为解码后 32 字节的有效 Base64 字符串。"
+
+msgid "TLS Server Name (SNI) is required when REALITY is enabled."
+msgstr "启用 REALITY 时必须填写 TLS 域名（SNI）。"
+
+msgid "Subscribe URL must start with http:// or https://."
+msgstr "订阅链接必须以 http:// 或 https:// 开头。"
+
+msgid "Invalid Update Time (expected HH:MM, e.g. 04:30)."
+msgstr "更新时间格式无效（请使用 HH:MM 格式，如 04:30）。"
+
+msgid "Please select at least one protocol type."
+msgstr "请至少选择一种协议类型。"
+
+msgid "Select a valid Preproxy Node."
+msgstr "请选择有效的前置代理节点。"
+
+msgid "Select a valid Landing Node."
+msgstr "请选择有效的落地节点。"
+
+msgid "Please select at least one authorized user."
+msgstr "请至少勾选一个授权用户。"
+
+msgid "Selected user '%s' has no password configured."
+msgstr "所选用户「%s」未设置密码。"
+
+msgid "Selected user '%s' has no password configured, which is required by %s."
+msgstr "所选用户「%s」未配置密码，而 %s 协议要求必须设置密码。"
+
+msgid "Selected user '%s' password must be valid Base64 of %d bytes for SS-2022."
+msgstr "所选用户「%s」的密码必须为解码后 %d 字节的有效 Base64 密钥（SS-2022 要求）。"
+
+msgid "Selected user '%s' must have a valid 32-byte Base64 WireGuard Public Key."
+msgstr "所选用户「%s」必须配置有效的 32 字节 Base64 WireGuard 公钥。"
+
+msgid "Selected user '%s' must have WireGuard Allowed IPs configured."
+msgstr "所选用户「%s」必须配置 WireGuard 允许的 IP（Allowed IPs）。"
+
+msgid "Obfs Password cannot be empty when Salamander is enabled."
+msgstr "启用 Salamander 混淆时，混淆密码不能为空。"
+
+msgid "MASQUE Address cannot be empty."
+msgstr "MASQUE 地址不能为空。"
+
+msgid "REALITY Private Key must be a valid 32-byte Base64 key."
+msgstr "REALITY 私钥必须为有效的 32 字节 Base64 密钥。"
+
+msgid "REALITY Short ID must be an even-length hex string (0-16 hex chars)."
+msgstr "REALITY Short ID 必须为偶数位十六进制字符串（0-16 位 0-9a-f）。"
+
+msgid "REALITY Handshake Server cannot be empty."
+msgstr "REALITY 握手服务器地址不能为空。"
+
+msgid "ECH Key cannot be empty when ECH is enabled."
+msgstr "启用 ECH 时，ECH 密钥不能为空。"
+
+msgid "WireGuard Local Address cannot be empty."
+msgstr "WireGuard 本地地址不能为空。"
+
+msgid "WireGuard Private Key must be a valid 32-byte Base64 key."
+msgstr "WireGuard 私钥必须为有效的 32 字节 Base64 密钥。"
+
+msgid "WireGuard key must be a valid 32-byte Base64 string."
+msgstr "WireGuard 密钥必须为有效的 32 字节 Base64 字符串。"
+
+msgid "Password cannot be empty because this user is authorized by server '%s'."
+msgstr "该用户已被服务端实例「%s」授权引用，密码不能为空。"
+
+msgid "WireGuard Public Key cannot be empty because this user is authorized by WireGuard server '%s'."
+msgstr "该用户已被 WireGuard 服务端实例「%s」授权引用，WireGuard 公钥不能为空。"
+
+msgid "WireGuard Allowed IPs cannot be empty because this user is authorized by WireGuard server '%s'."
+msgstr "该用户已被 WireGuard 服务端实例「%s」授权引用，允许的 IP（Allowed IPs）不能为空。"
+
+msgid "Please enter a valid MAC address, IPv4/IPv6 address, or CIDR subnet."
+msgstr "请输入有效的 MAC 地址、IPv4/IPv6 地址或 CIDR 网段。"

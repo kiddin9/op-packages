@@ -1,1 +1,109 @@
 <%+kwall/include/crypto_gen_helper%>
+<%
+local _sec = self.section or ""
+local _kj = require("luci.jsonc").stringify
+-%>
+<script type="text/javascript">
+(function() {
+	var SEC = <%= _kj(tostring(_sec)) %>;
+	var REQ_TIP = <%= _kj(translate("Required field")) %>;
+	var USER_REQ_P = { vmess:1, vless:1, trojan:1, naive:1, anytls:1, tuic:1, hysteria2:1, wireguard:1 };
+	var IMP_TLS_P = { hysteria2:1, tuic:1, naive:1, anytls:1, masque:1 };
+
+	function findRow(opt) {
+		return document.getElementById("cbi-kwall_server-" + SEC + "-singbox_" + opt)
+			|| document.getElementById("cbi-kwall_server-" + SEC + "-" + opt);
+	}
+	function isRowVis(row) {
+		return !!(row && document.body.contains(row) && row.style.display !== "none" && !row.classList.contains("cbi-value-hidden") && row.offsetParent !== null);
+	}
+	function readVal(opt) {
+		var row = findRow(opt);
+		var c = row && row.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea');
+		if (!c) return "";
+		return c.type === "checkbox" ? (c.checked ? "1" : "0") : String(c.value || "").trim();
+	}
+	function countMultiSelected(opt) {
+		var row = findRow(opt);
+		if (!row) return 0;
+		var chks = row.querySelectorAll('input[type="checkbox"]:checked');
+		if (chks.length > 0) return chks.length;
+		var hids = row.querySelectorAll('input[type="hidden"][name^="cbid."]');
+		var cnt = 0;
+		for (var i = 0; i < hids.length; i++) {
+			if (String(hids[i].value || "").trim() !== "") cnt++;
+		}
+		if (cnt > 0) return cnt;
+		var sel = row.querySelector("select");
+		return (sel && sel.multiple && sel.selectedOptions) ? sel.selectedOptions.length : 0;
+	}
+	function setRowStar(opt, isReq) {
+		var row = findRow(opt);
+		var ttl = row && row.querySelector(".cbi-value-title");
+		if (ttl && window.pwSetReqStar) window.pwSetReqStar(ttl, !!isReq, REQ_TIP);
+	}
+
+	function syncServerCbiStars() {
+		if (!SEC) return;
+		if (findRow("username") && !findRow("remarks")) {
+			setRowStar("username", true);
+			setRowStar("uuid", true);
+			return;
+		}
+		setRowStar("remarks", true);
+		var isCustom = (readVal("custom") === "1");
+		setRowStar("custom_config", isCustom);
+		setRowStar("port", !isCustom);
+		if (isCustom) return;
+
+		var p = readVal("protocol").toLowerCase();
+		setRowStar("users", !!USER_REQ_P[p]);
+		setRowStar("d_address", p === "direct");
+		setRowStar("d_port", p === "direct");
+
+		var ssM = readVal("ss_method").toLowerCase();
+		setRowStar("ss_password", p === "shadowsocks" && ssM !== "none" && (ssM.indexOf("2022-blake3-") === 0 || countMultiSelected("users") === 0));
+		setRowStar("hysteria2_obfs_password", p === "hysteria2" && readVal("hysteria2_obfs_type") === "salamander");
+		setRowStar("masque_address", p === "masque");
+		setRowStar("wireguard_local_address", p === "wireguard");
+		setRowStar("wireguard_private_key", p === "wireguard");
+
+		var isReality = isRowVis(findRow("reality")) && readVal("reality") === "1";
+		setRowStar("reality_private_key", isReality);
+		setRowStar("reality_handshake_server", isReality);
+		setRowStar("reality_handshake_server_port", isReality);
+
+		var tlsActive = !isReality && (!!IMP_TLS_P[p] || (isRowVis(findRow("tls")) && readVal("tls") === "1"));
+		var usePem = (readVal("tls_use_pem") === "1");
+		setRowStar("tls_certificate", tlsActive && usePem);
+		setRowStar("tls_key", tlsActive && usePem);
+		setRowStar("tls_certificateFile", tlsActive && !usePem);
+		setRowStar("tls_keyFile", tlsActive && !usePem);
+		setRowStar("ech_key", isRowVis(findRow("ech")) && readVal("ech") === "1");
+
+		var ob = readVal("outbound_node");
+		var isObProxy = (ob === "_socks" || ob === "_http");
+		setRowStar("outbound_node_address", isObProxy);
+		setRowStar("outbound_node_port", isObProxy);
+		setRowStar("outbound_node_username", isObProxy && readVal("outbound_node_password") !== "");
+		setRowStar("outbound_node_password", isObProxy && readVal("outbound_node_username") !== "");
+		setRowStar("outbound_node_iface", ob === "_iface");
+	}
+
+	function bootServerCfgUx() {
+		syncServerCbiStars();
+		var form = document.querySelector("form");
+		if (form && form.getAttribute("data-pw-srv-vld") !== "1") {
+			form.setAttribute("data-pw-srv-vld", "1");
+			form.addEventListener("change", function() { setTimeout(syncServerCbiStars, 20); }, true);
+			form.addEventListener("input", function() { setTimeout(syncServerCbiStars, 20); }, true);
+			document.addEventListener("dependency-update", function() { setTimeout(syncServerCbiStars, 10); });
+		}
+	}
+	if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", function() { setTimeout(bootServerCfgUx, 60); });
+	} else {
+		setTimeout(bootServerCfgUx, 60);
+	}
+})();
+</script>

@@ -580,6 +580,108 @@
 		});
 	};
 
+	// Patch LuCI's global cbi_submit() so "Save & Apply" (type="button" onclick="cbi_submit(this, 'cbi.apply')")
+	// dispatches a real cancelable 'submit' event instead of calling form.submit() directly and bypassing validation.
+	function pwInstallValidatedCbiSubmit() {
+		if (window.cbi_submit && window.cbi_submit.__pwValidatedCbiSubmit) return;
+		var _origCbiSubmit = (typeof window.cbi_submit === 'function') ? window.cbi_submit : null;
+		var wrapped = function (elem, name, value, action) {
+			var nm = (name != null) ? String(name) : '';
+			var elNm = (elem && elem.name != null) ? String(elem.name) : '';
+			var skipValidation = (
+				nm === 'cbi.skip' || nm === 'cbi.cancel' ||
+				/^cbi\.(rts|del|rns|cns|cts|sts)\./.test(nm) ||
+				/^cbi\.(rts|del|rns|cns|cts|sts)\./.test(elNm)
+			);
+			var form = (elem && elem.form) ||
+				(elem && elem.closest ? elem.closest('form') : (typeof window.findParent === 'function' ? window.findParent(elem, 'form') : null));
+			if (!form) {
+				return _origCbiSubmit ? _origCbiSubmit.apply(this, arguments) : false;
+			}
+			if (skipValidation) {
+				if (_origCbiSubmit) return _origCbiSubmit.apply(this, arguments);
+				if (action) form.action = action;
+				if (nm) {
+					var h0 = null;
+					var list0 = form.querySelectorAll('input[type="hidden"]');
+					for (var i0 = 0; i0 < list0.length; i0++) {
+						if (list0[i0].name === nm) { h0 = list0[i0]; break; }
+					}
+					if (!h0) {
+						h0 = document.createElement('input');
+						h0.type = 'hidden';
+						h0.name = nm;
+						form.appendChild(h0);
+					}
+					h0.value = (value != null && value !== '') ? String(value) : '1';
+				}
+				HTMLFormElement.prototype.submit.call(form);
+				return true;
+			}
+
+			var hadAction = form.hasAttribute('action');
+			var prevAction = form.getAttribute('action');
+			if (action) form.action = action;
+
+			var hidden = null;
+			var createdHidden = false;
+			var prevHiddenVal = null;
+			if (nm) {
+				var hiddenList = form.querySelectorAll('input[type="hidden"]');
+				for (var hi = 0; hi < hiddenList.length; hi++) {
+					if (hiddenList[hi].name === nm) {
+						hidden = hiddenList[hi];
+						break;
+					}
+				}
+				if (!hidden) {
+					hidden = document.createElement('input');
+					hidden.type = 'hidden';
+					hidden.name = nm;
+					createdHidden = true;
+					form.appendChild(hidden);
+				} else {
+					prevHiddenVal = hidden.value;
+				}
+				hidden.value = (value != null && value !== '') ? String(value) : '1';
+			}
+
+			var rollback = function () {
+				if (createdHidden && hidden && hidden.parentNode) {
+					hidden.parentNode.removeChild(hidden);
+				} else if (hidden && prevHiddenVal !== null) {
+					hidden.value = prevHiddenVal;
+				}
+				if (action) {
+					if (hadAction && prevAction !== null) form.setAttribute('action', prevAction);
+					else form.removeAttribute('action');
+				}
+			};
+
+			var ev;
+			try {
+				ev = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: elem || null });
+			} catch (e) {
+				ev = document.createEvent('Event');
+				ev.initEvent('submit', true, true);
+				try { ev.submitter = elem || null; } catch (e2) {}
+			}
+			var allowed = form.dispatchEvent(ev);
+			if (!allowed || ev.defaultPrevented) {
+				rollback();
+				return false;
+			}
+
+			HTMLFormElement.prototype.submit.call(form);
+			return true;
+		};
+		wrapped.__pwValidatedCbiSubmit = true;
+		window.cbi_submit = wrapped;
+	}
+	pwInstallValidatedCbiSubmit();
+	document.addEventListener('DOMContentLoaded', pwInstallValidatedCbiSubmit);
+	document.addEventListener('luci-loaded', pwInstallValidatedCbiSubmit);
+
 	// Unicode-codepoint-safe middle ellipsis: preserves flag/region prefix & trailing sequence numbers (01, 02, IEPL-03)
 	window.pwMidEllipsis = function (str, maxLen, headLen, tailLen) {
 		var s = String(str == null ? '' : str).trim();
@@ -975,6 +1077,14 @@
 			cb(false, 'UNSUPPORTED');
 		}
 	};
+
+	function isKwallPageContext() {
+		if (document.getElementById('cbi-kwall') || document.getElementById('cbi-kwall-log') || document.getElementById('cbi-kwall_server')) {
+			return true;
+		}
+		var p = (window.location && window.location.pathname) || '';
+		return p.indexOf('/services/kwall') !== -1;
+	}
 
 	document.addEventListener('keydown', function (ev) {
 		if (ev.isComposing || ev.keyCode === 229) return;
@@ -1375,6 +1485,369 @@
 		}
 		if (btn && btn.form && btn.name) {
 			btn.form.cbi_state = (btn.name.indexOf('cbi.rts.') === 0) ? 'del-section' : 'add-section';
+		}
+	}, true);
+
+	// ======================================================================
+	// Shared Form & Side-Drawer Validation + UX Helpers
+	// ======================================================================
+	window.pwNormNetStr = function (raw, mode) {
+		var v = String(raw == null ? '' : raw)
+			.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '')
+			.replace(/\u3000/g, ' ')
+			.replace(/[\uFF10-\uFF19]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+			.replace(/[，、]/g, ',')
+			.replace(/[。．]/g, '.')
+			.replace(/：/g, ':')
+			.replace(/；/g, ';')
+			.replace(/／/g, '/')
+			.replace(/！/g, '!');
+		if (mode === 'ports') {
+			return v.replace(/[—–－～~\-]/g, ':').replace(/;/g, ',').replace(/\s+/g, '').replace(/,+/g, ',').replace(/^,|,$/g, '');
+		}
+		if (mode === 'port') {
+			return v.replace(/[—–－～~]/g, '-').replace(/\s+/g, '');
+		}
+		return v.trim().replace(/\s+/g, '');
+	};
+
+	window.pwIsIpLiteral = function (raw) {
+		var s = String(raw == null ? '' : raw).trim().replace(/^\[|\]$/g, '');
+		if (!s) return false;
+		var m4 = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+		if (m4) {
+			for (var i = 1; i <= 4; i++) {
+				if (parseInt(m4[i], 10) > 255) return false;
+			}
+			return true;
+		}
+		if (s.indexOf(':') !== -1 && /^[0-9a-fA-F:.]+$/.test(s)) {
+			var dbl = s.split('::');
+			if (dbl.length > 2) return false;
+			return s.indexOf(':::') === -1;
+		}
+		return false;
+	};
+
+	window.pwIsValidHostOrIp = function (raw) {
+		var s = String(raw == null ? '' : raw).trim().replace(/^\[|\]$/g, '');
+		if (!s || s.length > 253) return false;
+		if (window.pwIsIpLiteral(s)) return true;
+		if (/[\s/:?#@\\]/.test(s) || s.indexOf('..') !== -1 || s.charAt(0) === '.' || s.charAt(0) === '-' || s.slice(-1) === '-') return false;
+		var labels = s.split('.');
+		for (var i = 0; i < labels.length; i++) {
+			var lb = labels[i];
+			if (!lb || lb.length > 63) return false;
+			if (!/^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?$/.test(lb)) return false;
+		}
+		return !/^\d+$/.test(labels[labels.length - 1]);
+	};
+
+	window.pwIsValidCidrOrIp = function (raw) {
+		var s = String(raw == null ? '' : raw).trim();
+		if (!s) return false;
+		var slash = s.indexOf('/');
+		if (slash === -1) return window.pwIsIpLiteral(s);
+		var ip = s.slice(0, slash);
+		var pfxStr = s.slice(slash + 1);
+		if (!/^\d+$/.test(pfxStr) || !window.pwIsIpLiteral(ip)) return false;
+		var pfx = parseInt(pfxStr, 10);
+		return ip.indexOf(':') !== -1 ? (pfx >= 0 && pfx <= 128) : (pfx >= 0 && pfx <= 32);
+	};
+
+	window.pwIsValidMac = function (raw) {
+		return /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/.test(String(raw == null ? '' : raw).trim());
+	};
+
+	window.pwIsValidPortSpec = function (raw) {
+		var v = window.pwNormNetStr(raw, 'ports');
+		if (!v) return false;
+		var parts = v.split(',');
+		for (var i = 0; i < parts.length; i++) {
+			var p = parts[i];
+			var rm = p.match(/^(\d+):(\d+)$/);
+			if (rm) {
+				var n1 = parseInt(rm[1], 10), n2 = parseInt(rm[2], 10);
+				if (!(n1 >= 1 && n2 <= 65535 && n1 <= n2)) return false;
+			} else if (/^\d+$/.test(p)) {
+				var n = parseInt(p, 10);
+				if (!(n >= 1 && n <= 65535)) return false;
+			} else {
+				return false;
+			}
+		}
+		return true;
+	};
+
+	window.pwB64ByteLen = function (raw) {
+		var s = String(raw == null ? '' : raw).trim().replace(/-/g, '+').replace(/_/g, '/');
+		if (!s || /[^A-Za-z0-9+/=]/.test(s)) return -1;
+		var rem = s.length % 4;
+		if (rem === 1) return -1;
+		if (rem > 0) s += new Array(5 - rem).join('=');
+		try {
+			return window.atob(s).length;
+		} catch (e) {
+			return -1;
+		}
+	};
+
+	window.pwCheckSs2022Key = function (method, keyStr) {
+		var m = String(method || '').toLowerCase();
+		if (m.indexOf('2022-blake3-') !== 0) return { ok: true };
+		var need = (m.indexOf('aes-128') !== -1) ? 16 : 32;
+		var parts = String(keyStr == null ? '' : keyStr).trim().split(':');
+		if (!parts.length || !parts[0]) return { ok: false, needBytes: need };
+		for (var i = 0; i < parts.length; i++) {
+			if (window.pwB64ByteLen(parts[i]) !== need) {
+				return { ok: false, needBytes: need };
+			}
+		}
+		return { ok: true, needBytes: need };
+	};
+
+	function pwResolveFieldLabel(target) {
+		var el = (typeof target === 'string') ? (document.querySelector('label[for="' + target + '"]') || document.getElementById(target)) : target;
+		if (!el) return null;
+		if (el.tagName === 'LABEL') return el;
+		if (el.id) {
+			var byFor = document.querySelector('label[for="' + el.id + '"]');
+			if (byFor) return byFor;
+		}
+		if (el.closest) {
+			var sd = el.closest('.pw-sd-field, .pw-dr-field, .cbi-value');
+			if (sd) {
+				return sd.querySelector('.cbi-value-title, .pw-dr-lbl, label');
+			}
+		}
+		return null;
+	}
+
+	window.pwSetReqStar = function (target, isReq, tipText) {
+		var lbl = pwResolveFieldLabel(target);
+		if (!lbl) return;
+		var host = lbl;
+		var firstSpan = (lbl.children && lbl.children.length > 0 && lbl.children[0].tagName === 'SPAN' && !lbl.children[0].classList.contains('pw-req-star')) ? lbl.children[0] : null;
+		if (firstSpan && (lbl.classList.contains('pw-dr-lbl') || (lbl.style && lbl.style.justifyContent === 'space-between'))) {
+			host = firstSpan;
+		}
+		var star = lbl.querySelector('.pw-req-star');
+		if (isReq) {
+			var rawTxt = (host.textContent || '').replace(/\s*\*$/, '');
+			if (host.childNodes.length === 1 && host.childNodes[0].nodeType === 3 && /\*\s*$/.test(host.childNodes[0].nodeValue || '')) {
+				host.childNodes[0].nodeValue = rawTxt;
+			}
+			if (!star) {
+				star = document.createElement('span');
+				star.className = 'pw-req-star';
+				star.textContent = '*';
+				host.appendChild(star);
+			}
+			star.title = tipText || '必填项';
+		} else if (star) {
+			star.remove();
+		}
+	};
+
+	function pwFindFieldErrSlot(el) {
+		if (!el || !el.parentElement) return null;
+		var p = el.parentElement;
+		if (p.classList && (p.classList.contains('pw-sd-field') || p.classList.contains('pw-dr-field') || p.classList.contains('cbi-value-field'))) {
+			return { parent: p, after: el };
+		}
+		var gp = p.parentElement;
+		if (gp && gp.classList && (gp.classList.contains('pw-sd-field') || gp.classList.contains('pw-dr-field') || gp.classList.contains('cbi-value-field'))) {
+			return { parent: gp, after: p };
+		}
+		return { parent: p, after: el };
+	}
+
+	window.pwClearFieldError = function (el) {
+		if (typeof el === 'string') el = document.getElementById(el);
+		if (!el) return;
+		el.classList.remove('pw-input-invalid');
+		el.classList.remove('cbi-input-invalid');
+		el.removeAttribute('aria-invalid');
+		var fid = el.id || el.name || '';
+		var scope = (el.closest && el.closest('.pw-sd-field, .pw-dr-field, .cbi-value-field')) || el.parentElement;
+		if (scope) {
+			scope.querySelectorAll('.pw-field-err-msg').forEach(function (m) {
+				if (!fid || !m.getAttribute('data-for') || m.getAttribute('data-for') === fid) {
+					m.remove();
+				}
+			});
+		}
+	};
+
+	window.pwClearScopeErrors = function (rootEl, bannerElId) {
+		if (typeof rootEl === 'string') rootEl = document.getElementById(rootEl);
+		if (rootEl && rootEl.querySelectorAll) {
+			rootEl.querySelectorAll('.pw-input-invalid, .cbi-input-invalid').forEach(function (el) {
+				el.classList.remove('pw-input-invalid');
+				el.classList.remove('cbi-input-invalid');
+				el.removeAttribute('aria-invalid');
+			});
+			rootEl.querySelectorAll('.pw-field-err-msg').forEach(function (m) { m.remove(); });
+		}
+		if (bannerElId) {
+			var b = (typeof bannerElId === 'string') ? document.getElementById(bannerElId) : bannerElId;
+			if (b) { b.style.display = 'none'; b.textContent = ''; }
+		}
+	};
+
+	window.pwMarkFieldError = function (el, msg, bannerElId) {
+		if (typeof el === 'string') el = document.getElementById(el);
+		if (!el) return;
+		if (el.closest) {
+			var det = el.closest('details');
+			if (det && !det.open) det.open = true;
+			var advRow = el.closest('.cbi-value.pw-adv-hidden');
+			if (advRow && advRow.parentElement) {
+				var colBtn = advRow.parentElement.querySelector('.pw-collapse-btn');
+				if (colBtn) { try { colBtn.click(); } catch (e) {} }
+				advRow.classList.remove('pw-adv-hidden');
+			}
+		}
+		el.classList.add('pw-input-invalid');
+		el.setAttribute('aria-invalid', 'true');
+		if (msg) {
+			var fid = el.id || el.name || '';
+			var slot = pwFindFieldErrSlot(el);
+			if (slot && slot.parent) {
+				var existing = null;
+				slot.parent.querySelectorAll('.pw-field-err-msg').forEach(function (m) {
+					if (!fid || m.getAttribute('data-for') === fid) existing = m;
+				});
+				if (!existing) {
+					existing = document.createElement('div');
+					existing.className = 'pw-field-err-msg';
+					if (fid) existing.setAttribute('data-for', fid);
+					if (slot.after && slot.after.nextSibling) {
+						slot.parent.insertBefore(existing, slot.after.nextSibling);
+					} else {
+						slot.parent.appendChild(existing);
+					}
+				}
+				existing.textContent = pwDecodePcdata(msg);
+			}
+			if (bannerElId) {
+				var b = (typeof bannerElId === 'string') ? document.getElementById(bannerElId) : bannerElId;
+				if (b && b.style.display === 'none') {
+					b.textContent = '⚠ ' + pwDecodePcdata(msg);
+					b.style.display = 'block';
+				}
+			}
+		}
+	};
+
+	window.pwFocusFieldError = function (el, msg, opts) {
+		if (typeof el === 'string') el = document.getElementById(el);
+		var o = opts || {};
+		if (el) {
+			window.pwMarkFieldError(el, msg, o.bannerId);
+			try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+			try { el.focus({ preventScroll: true }); } catch (e3) { try { el.focus(); } catch (e4) {} }
+		} else if (o.bannerId) {
+			var b = (typeof o.bannerId === 'string') ? document.getElementById(o.bannerId) : o.bannerId;
+			if (b && msg) { b.textContent = '⚠ ' + pwDecodePcdata(msg); b.style.display = 'block'; }
+		}
+		if (msg && (o.toast || (!o.noToast && !o.bannerId)) && typeof window.pwToast === 'function') {
+			window.pwToast(msg, 'warn');
+		}
+	};
+
+	function pwClearInvalidOnEdit(ev) {
+		var t = ev && ev.target;
+		if (!t) return;
+		if (t.classList && (t.classList.contains('pw-input-invalid') || t.classList.contains('cbi-input-invalid'))) {
+			window.pwClearFieldError(t);
+		}
+		var box = t.closest ? t.closest('.cbi-value-field, .pw-sd-field, .pw-dr-field') : null;
+		if (box && box.querySelector('.pw-field-err-msg, .pw-input-invalid')) {
+			box.querySelectorAll('.pw-input-invalid').forEach(function (el) {
+				el.classList.remove('pw-input-invalid');
+				el.removeAttribute('aria-invalid');
+			});
+			box.querySelectorAll('.pw-field-err-msg').forEach(function (m) { m.remove(); });
+		}
+	}
+	document.addEventListener('input', pwClearInvalidOnEdit, true);
+	document.addEventListener('change', pwClearInvalidOnEdit, true);
+
+	// Generic frontend required-star guard for CBI forms: eliminates per-page duplicate JS validators
+	// while preserving 0ms empty-required-field feedback on both "Save" and "Save & Apply".
+	function pwIsCbiRowVisible(row, stopAt) {
+		if (!row || !document.body.contains(row)) return false;
+		if (row.classList.contains('pw-hidden') || row.classList.contains('cbi-value-hidden')) return false;
+		var cur = row;
+		while (cur && cur !== document.body && cur !== stopAt) {
+			if (cur.getAttribute && cur.getAttribute('data-tab-active') === 'false') return false;
+			if (cur.style && cur.style.display === 'none') return false;
+			var cs = window.getComputedStyle ? window.getComputedStyle(cur) : null;
+			if (cs && cs.display === 'none') return false;
+			cur = cur.parentElement;
+		}
+		return true;
+	}
+
+	function pwHasCbiRowValue(row) {
+		var ctrls = row.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."]');
+		for (var i = 0; i < ctrls.length; i++) {
+			var c = ctrls[i];
+			if (c.type === 'checkbox' || c.type === 'radio') {
+				if (c.checked && String(c.value || '').trim() !== '') return true;
+			} else if (c.tagName === 'SELECT' && c.multiple) {
+				var opts = c.selectedOptions || c.options || [];
+				for (var j = 0; j < opts.length; j++) {
+					if (opts[j].selected && String(opts[j].value || '').trim() !== '') return true;
+				}
+			} else if (String(c.value || '').trim() !== '') {
+				return true;
+			}
+		}
+		var dynItems = row.querySelectorAll('li[data-value]');
+		for (var k = 0; k < dynItems.length; k++) {
+			if (String(dynItems[k].getAttribute('data-value') || '').trim() !== '') return true;
+		}
+		var visTxt = row.querySelector('input[type="text"]:not([readonly]), input[type="password"]:not([readonly]), textarea:not([readonly])');
+		return !!(visTxt && String(visTxt.value || '').trim() !== '');
+	}
+
+	document.addEventListener('submit', function (ev) {
+		var form = ev && ev.target;
+		if (!form || form.tagName !== 'FORM' || form.getAttribute('data-pw-custom-vld') === '1') return;
+		var sub = ev.submitter || document.activeElement;
+		if (sub) {
+			var sn = String(sub.name || '');
+			if (/^cbi\.(cts|rts|rns|cns|sts)\./.test(sn)) return;
+			if (sub.classList && (sub.classList.contains('cbi-button-reset') || sub.classList.contains('cbi-button-add'))) return;
+		}
+		var stars = form.querySelectorAll('.cbi-value > .cbi-value-title .pw-req-star');
+		if (!stars || stars.length === 0) return;
+
+		window.pwClearScopeErrors(form);
+		var errs = [];
+		for (var i = 0; i < stars.length; i++) {
+			var row = stars[i].closest ? stars[i].closest('.cbi-value') : null;
+			if (!row || !pwIsCbiRowVisible(row, form)) continue;
+			if (!pwHasCbiRowValue(row)) {
+				var ttlEl = row.querySelector('.cbi-value-title');
+				var lbl = String((ttlEl && ttlEl.textContent) || '').replace(/\s*\*\s*$/, '').trim();
+				var tip = stars[i].getAttribute('title') || '必填项';
+				var msg = lbl ? (lbl + '：' + tip) : tip;
+				var target = row.querySelector('.lv-dropdown-display, .mv_list_container, .cbi-dropdown, input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea')
+					|| row.querySelector('.cbi-value-field') || row;
+				errs.push({ el: target, msg: msg });
+			}
+		}
+		if (errs.length > 0) {
+			ev.preventDefault();
+			if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+			else ev.stopPropagation();
+			for (var ei = 1; ei < errs.length; ei++) {
+				window.pwMarkFieldError(errs[ei].el, errs[ei].msg);
+			}
+			window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
 		}
 	}, true);
 

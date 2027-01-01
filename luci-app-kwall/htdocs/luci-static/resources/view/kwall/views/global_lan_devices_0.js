@@ -480,14 +480,25 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 			}, true);
 		};
 
+		function isValidLanDevSource(src) {
+			if (!src) return false;
+			var s = src.replace(/-/g, ":");
+			if (window.pwIsValidMac && window.pwIsValidMac(s)) return true;
+			if (window.pwIsValidCidrOrIp && window.pwIsValidCidrOrIp(src)) return true;
+			return /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/.test(s) || /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(src) || (src.indexOf(":") !== -1 && /^[0-9a-fA-F:.\/]+$/.test(src));
+		}
+
 		window.kwAddCustomDevice = function(btn) {
 			var srcInp = document.getElementById("kw_add_source");
 			var rmkInp = document.getElementById("kw_add_remarks");
 			var polSel = document.getElementById("kw_add_policy");
 			var src = sanitizeNetStr(srcInp ? srcInp.value : "", false);
 			if (srcInp && src) srcInp.value = src;
-			if (!src) {
-				if (srcInp) srcInp.focus();
+			if (!src || !isValidLanDevSource(src)) {
+				var msg = _kwlT("Please enter a valid MAC address, IPv4/IPv6 address, or CIDR subnet.");
+				if (srcInp && window.pwFocusFieldError) window.pwFocusFieldError(srcInp, msg, { noToast: true });
+				else if (srcInp) srcInp.focus();
+				showToast("⚠ " + msg, true);
 				return;
 			}
 			var pol = polSel ? polSel.value : "kernel_bypass";
@@ -660,6 +671,10 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 			if (dnsSec) dnsSec.style.display = isBypassed ? "none" : "flex";
 			var pScope = scopeSel.value || "follow";
 			if (customPorts) customPorts.style.display = (!isBypassed && pScope === "port_exempt") ? "flex" : "none";
+			if (window.pwSetReqStar) {
+				var srcWrapEl = document.getElementById("kw_dtd_src_inp_wrap");
+				window.pwSetReqStar("kw_dtd_src_inp", !!(srcWrapEl && srcWrapEl.style.display !== "none"), _kwlT("Required field"));
+			}
 
 			if (preview) {
 				var d = kwActiveDrawerDev;
@@ -769,6 +784,7 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 			var hasExistingRule = !!(d && ((d.kernel_policy && d.kernel_policy !== "none") || d.no_fakeip || d.shunt_node || d.custom_remarks));
 			var rstBtn = document.getElementById("kw_dtd_reset_btn");
 			if (rstBtn) rstBtn.style.display = hasExistingRule ? "" : "none";
+			if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "kw_dtd_err");
 
 			window.kwSyncDeviceDrawerUi();
 			mask.classList.add("is-open");
@@ -794,26 +810,45 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 		};
 
 		window.kwSaveDeviceDrawer = function() {
+			var mask = document.getElementById("kw_dev_tune_drawer_mask");
+			if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "kw_dtd_err");
+			else showDeviceDrawerErr("");
 			var bindWrap = document.getElementById("kw_dtd_bind_sel_wrap");
-			var rawSrc = (bindWrap && bindWrap.style.display !== "none")
+			var useBindSel = !!(bindWrap && bindWrap.style.display !== "none");
+			var srcInpEl = document.getElementById("kw_dtd_src_inp");
+			var rawSrc = useBindSel
 				? ((document.getElementById("kw_dtd_bind_sel") || {}).value || "")
-				: ((document.getElementById("kw_dtd_src_inp") || {}).value || "");
+				: ((srcInpEl || {}).value || "");
 			var src = sanitizeNetStr(rawSrc, false);
-			if (!src) {
-				showDeviceDrawerErr(_kwlT("Not true format, please re-enter!"));
+			if (!useBindSel && srcInpEl && src) srcInpEl.value = src;
+			if (!src || !isValidLanDevSource(src)) {
+				var srcMsg = _kwlT("Please enter a valid MAC address, IPv4/IPv6 address, or CIDR subnet.");
+				if (!useBindSel && window.pwFocusFieldError) window.pwFocusFieldError("kw_dtd_src_inp", srcMsg, { bannerId: "kw_dtd_err" });
+				else showDeviceDrawerErr(srcMsg);
 				return;
 			}
 
 			var flowVal = (document.getElementById("kw_dtd_flow_pol") || {}).value || "default";
 			var pScope = (document.getElementById("kw_dtd_port_scope") || {}).value || "follow";
 			var isBypassed = (flowVal === "kernel_bypass") || (kwState.mode === "whitelist" && flowVal === "default");
-			var tp = sanitizeNetStr((document.getElementById("kw_dtd_tp") || {}).value || "", true) || "disable";
-			var up = sanitizeNetStr((document.getElementById("kw_dtd_up") || {}).value || "", true) || "disable";
+			var tpEl = document.getElementById("kw_dtd_tp");
+			var upEl = document.getElementById("kw_dtd_up");
+			var tpClean = sanitizeNetStr((tpEl || {}).value || "", true);
+			var upClean = sanitizeNetStr((upEl || {}).value || "", true);
+			if (tpEl && tpClean && tpClean !== "disable") tpEl.value = tpClean;
+			if (upEl && upClean && upClean !== "disable") upEl.value = upClean;
+			var tp = tpClean || "disable";
+			var up = upClean || "disable";
 
 			if (!isBypassed && pScope === "port_exempt") {
-				var validPortRe = /^(\d+(:\d+)?)(,\d+(:\d+)?)*$/;
-				if ((tp !== "disable" && !validPortRe.test(tp)) || (up !== "disable" && !validPortRe.test(up)) || (tp === "disable" && up === "disable")) {
-					showDeviceDrawerErr(_kwlT("Invalid port or port range (e.g. 80,443,1000:2000)"));
+				var checkP = function(v) { return window.pwIsValidPortSpec ? window.pwIsValidPortSpec(v) : /^(\d+(:\d+)?)(,\d+(:\d+)?)*$/.test(v); };
+				var badTp = (tp !== "disable" && !checkP(tp));
+				var badUp = (up !== "disable" && !checkP(up));
+				if (badTp || badUp || (tp === "disable" && up === "disable")) {
+					var pMsg = _kwlT("Invalid port or port range (e.g. 80,443,1000:2000)");
+					var badEl = badUp ? "kw_dtd_up" : "kw_dtd_tp";
+					if (window.pwFocusFieldError) window.pwFocusFieldError(badEl, pMsg, { bannerId: "kw_dtd_err" });
+					else showDeviceDrawerErr(pMsg);
 					return;
 				}
 			}

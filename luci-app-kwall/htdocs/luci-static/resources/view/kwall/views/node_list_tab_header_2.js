@@ -3,9 +3,107 @@ var __KWL_C_node_list_tab_header_2 = (window.kwlPopCtx ? window.kwlPopCtx('node_
 var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KWL_I18N[k] != null) ? window._KWL_I18N[k] : k; };
 window.pwSyncSubSchedFields = function() {
 		var wm = document.getElementById("pw_sd_sub_week").value;
-		document.getElementById("pw_sd_sub_time_wrap").style.display = (wm === "7" || wm === "1") ? "" : "none";
+		var isTimed = (wm === "7" || wm === "1");
+		document.getElementById("pw_sd_sub_time_wrap").style.display = isTimed ? "" : "none";
 		document.getElementById("pw_sd_sub_iv_wrap").style.display = (wm === "8") ? "" : "none";
+		var sid = (document.getElementById("pw_sd_sub_id") || {}).value || "__new__";
+		var isNew = (!sid || sid === "__new__");
+		var reqTip = _kwlT("Required field");
+		if (window.pwSetReqStar) {
+			window.pwSetReqStar("pw_sd_sub_remark", !isNew, reqTip);
+			window.pwSetReqStar("pw_sd_sub_url", true, reqTip);
+			window.pwSetReqStar("pw_sd_sub_time", isTimed, reqTip);
+		}
 	};
+
+	function pwValidateSubDrawer(onlyUrl) {
+		var mask = document.getElementById("pw_sub_drawer_mask");
+		if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask);
+		var sid = (document.getElementById("pw_sd_sub_id") || {}).value || "__new__";
+		var isNew = (!sid || sid === "__new__");
+		var errs = [];
+		var addErr = function(id, msg) {
+			var el = document.getElementById(id);
+			if (el) errs.push({ el: el, msg: msg });
+		};
+
+		var uEl = document.getElementById("pw_sd_sub_url");
+		var rawUrl = (uEl && uEl.value || "").trim().replace(/\s+/g, "");
+		if (uEl && uEl.value.trim() !== rawUrl && rawUrl) uEl.value = rawUrl;
+		if (!rawUrl) {
+			addErr("pw_sd_sub_url", _kwlT("Subscribe URL cannot be empty."));
+		} else if (!/^(https?|clash|sing-box):\/\/\S+$/i.test(rawUrl)) {
+			addErr("pw_sd_sub_url", _kwlT("Subscribe URL must start with http:// or https://."));
+		}
+
+		if (!onlyUrl) {
+			var rEl = document.getElementById("pw_sd_sub_remark");
+			var rmk = (rEl && rEl.value || "").trim();
+			if (!isNew && !rmk) {
+				addErr("pw_sd_sub_remark", _kwlT("Remark cannot be empty."));
+			} else if (rmk) {
+				var rLow = rmk.toLowerCase();
+				var dup = (rLow === "default");
+				if (!dup && Array.isArray(window._pwOvSubsCache)) {
+					for (var i = 0; i < window._pwOvSubsCache.length; i++) {
+						var it = window._pwOvSubsCache[i];
+						if (it && it.id !== sid && String(it.remark || "").toLowerCase() === rLow) {
+							dup = true;
+							break;
+						}
+					}
+				}
+				if (dup) addErr("pw_sd_sub_remark", _kwlT("This remark already exists, please change a new remark."));
+			}
+
+			var hpEl = document.getElementById("pw_sd_sub_homepage");
+			var hpVal = (hpEl && hpEl.value || "").trim();
+			if (hpVal && !/^https?:\/\/\S+$/i.test(hpVal)) {
+				addErr("pw_sd_sub_homepage", _kwlT("Must be a valid HTTP(S) URL."));
+			}
+
+			var wm = (document.getElementById("pw_sd_sub_week") || {}).value || "";
+			if (wm === "7" || wm === "1") {
+				var tmEl = document.getElementById("pw_sd_sub_time");
+				var tmRaw = window.pwNormNetStr ? window.pwNormNetStr(tmEl ? tmEl.value : "", "nospace") : (tmEl ? tmEl.value.trim() : "");
+				var tmM = tmRaw.match(/^(\d{1,2}):(\d{2})$/);
+				if (!tmM || parseInt(tmM[1], 10) > 23 || parseInt(tmM[2], 10) > 59) {
+					addErr("pw_sd_sub_time", _kwlT("Invalid Update Time (expected HH:MM, e.g. 04:30)."));
+				} else if (tmEl) {
+					tmEl.value = (tmM[1].length === 1 ? ("0" + tmM[1]) : tmM[1]) + ":" + tmM[2];
+				}
+			}
+
+			var cfEl = document.getElementById("pw_sd_sub_cfilter");
+			var cfRaw = window.pwNormNetStr ? window.pwNormNetStr(cfEl ? cfEl.value : "", "nospace").toUpperCase() : (cfEl ? cfEl.value.trim().toUpperCase() : "");
+			if (cfRaw) {
+				var cfParts = cfRaw.split(/[,;|]+/).filter(Boolean);
+				var badCf = false;
+				var normParts = [];
+				for (var ci = 0; ci < cfParts.length; ci++) {
+					var tok = cfParts[ci];
+					var pfx = (tok.charAt(0) === "!" || tok.charAt(0) === "-") ? "!" : "";
+					var cc = pfx ? tok.slice(1) : tok;
+					if (!/^[A-Z]{2}$/.test(cc)) { badCf = true; break; }
+					normParts.push(pfx + cc);
+				}
+				if (badCf) {
+					addErr("pw_sd_sub_cfilter", _kwlT("Region filter must use 2-letter ISO codes separated by commas (e.g. HK,JP,!RU)."));
+				} else if (cfEl) {
+					cfEl.value = normParts.join(",");
+				}
+			}
+		}
+
+		if (errs.length > 0) {
+			for (var ei = 1; ei < errs.length; ei++) {
+				if (window.pwMarkFieldError) window.pwMarkFieldError(errs[ei].el, errs[ei].msg);
+			}
+			if (window.pwFocusFieldError) window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
+			return false;
+		}
+		return true;
+	}
 
 	window.pwOpenSubDrawer = function(sid) {
 		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
@@ -53,6 +151,9 @@ window.pwSyncSubSchedFields = function() {
 			fullLink.style.display = isNew ? "none" : "";
 			fullLink.href = '' + __KWL_C_node_list_tab_header_2.V.url_node_subscribe_config + '/' + encodeURIComponent(sid || "");
 		}
+		if (window.pwClearScopeErrors) window.pwClearScopeErrors("pw_sub_drawer_mask");
+		var rEl = document.getElementById("pw_sd_sub_remark");
+		if (rEl) rEl.placeholder = isNew ? _kwlT("e.g. Main Airport (leave blank to auto-extract)") : "";
 		window.pwSyncSubSchedFields();
 		document.getElementById("pw_sub_drawer_mask").classList.add("is-open");
 		setTimeout(function() {
@@ -71,13 +172,8 @@ window.pwSyncSubSchedFields = function() {
 		var box = document.getElementById("pw_sd_sub_preview_box");
 		var tBtn = btn || document.getElementById("pw_sd_sub_test_btn");
 		if (!uEl || !box) return;
+		if (!pwValidateSubDrawer(true)) return;
 		var rawUrl = uEl.value.trim();
-		if (!rawUrl) {
-			box.style.display = "block";
-			box.innerHTML = '<span style="color:#d97706;font-weight:600;">⚠ ' + _kwlT("Subscribe URL cannot be empty.") + '</span>';
-			uEl.focus();
-			return;
-		}
 		if (forceMode === "proxy" && amEl) {
 			amEl.value = "proxy";
 		}
@@ -129,6 +225,7 @@ window.pwSyncSubSchedFields = function() {
 	};
 
 	window.pwSaveSubDrawer = function(fetchNow, btn) {
+		if (!pwValidateSubDrawer(false)) return;
 		var fd = new FormData();
 		fd.append("id", document.getElementById("pw_sd_sub_id").value);
 		fd.append("remark", document.getElementById("pw_sd_sub_remark").value.trim());

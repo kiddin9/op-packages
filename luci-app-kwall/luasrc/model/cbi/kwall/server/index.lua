@@ -301,7 +301,14 @@ do
 				user_opt_hint = translate("Optional (leave unchecked for no authentication)"),
 				user_req_hint = translate("Required (select at least one user or create one below)"),
 				ss_pwd_err = translate("Shadowsocks password/key cannot be empty."),
+				ss_16b_err = translate("SS-2022 key must be valid Base64 of 16 bytes."),
+				ss_32b_err = translate("SS-2022 key must be valid Base64 of 32 bytes."),
 				direct_err = translate("Destination address and valid port (1-65535) are required for Direct forwarding."),
+				host_err = translate("Not valid domain name or IP, please re-enter!"),
+				wg_key_err = translate("WireGuard key must be a valid 32-byte Base64 string."),
+				aip_err = translate("Not valid IP format, please re-enter!"),
+				user_no_pwd_tpl = translate("Selected user '%s' has no password configured."),
+				req_tip = translate("Required field"),
 				pem_err = translate("Certificate and Private key PEM can not be empty!"),
 				path_err = translate("Certificate and Private key path can not be empty!"),
 				pass_empty_err = translate("Password cannot be empty."),
@@ -422,7 +429,7 @@ do
 			-- Shadowsocks method & key
 			'<div id="pw_svd_ss_box" style="display:none;flex-direction:column;gap:9px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">',
 			'<div class="pw-sd-field"><label for="pw_svd_ss_method">' .. api.pcdata(translate("Encrypt Method")) .. '</label>',
-			'<select id="pw_svd_ss_method" class="cbi-input-select"><option value="2022-blake3-aes-128-gcm">2022-blake3-aes-128-gcm</option><option value="2022-blake3-aes-256-gcm">2022-blake3-aes-256-gcm</option><option value="2022-blake3-chacha20-poly1305">2022-blake3-chacha20-poly1305</option><option value="aes-128-gcm">aes-128-gcm</option><option value="aes-192-gcm">aes-192-gcm</option><option value="aes-256-gcm">aes-256-gcm</option><option value="chacha20-ietf-poly1305">chacha20-ietf-poly1305</option><option value="xchacha20-ietf-poly1305">xchacha20-ietf-poly1305</option><option value="none">none</option></select></div>',
+			'<select id="pw_svd_ss_method" class="cbi-input-select" onchange="window.pwSyncServerDrawerUi()"><option value="2022-blake3-aes-128-gcm">2022-blake3-aes-128-gcm</option><option value="2022-blake3-aes-256-gcm">2022-blake3-aes-256-gcm</option><option value="2022-blake3-chacha20-poly1305">2022-blake3-chacha20-poly1305</option><option value="aes-128-gcm">aes-128-gcm</option><option value="aes-192-gcm">aes-192-gcm</option><option value="aes-256-gcm">aes-256-gcm</option><option value="chacha20-ietf-poly1305">chacha20-ietf-poly1305</option><option value="xchacha20-ietf-poly1305">xchacha20-ietf-poly1305</option><option value="none">none</option></select></div>',
 			'<div class="pw-sd-field"><label for="pw_svd_ss_pwd">' .. api.pcdata(translate("Password")) .. ' / PSK</label>',
 			'<div style="display:flex;align-items:center;gap:6px;"><input id="pw_svd_ss_pwd" type="password" class="cbi-input-text" style="flex:1 1 auto;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;" autocomplete="new-password" spellcheck="false" />',
 			'<button type="button" id="pw_svd_ss_eye" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:0 9px;" onclick="window.pwToggleSrvEye(\'pw_svd_ss_pwd\',\'pw_svd_ss_eye\')">👁</button>',
@@ -686,7 +693,12 @@ do
 						refsBar.style.display = "none";
 					}
 				}
-				showBoxErr("pw_sud_err", "");
+				if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "pw_sud_err");
+				else showBoxErr("pw_sud_err", "");
+				if (window.pwSetReqStar) {
+					window.pwSetReqStar("pw_sud_username", true, SC.i18n.req_tip);
+					window.pwSetReqStar("pw_sud_uuid", true, SC.i18n.req_tip);
+				}
 				mask.classList.add("is-open");
 				setTimeout(function() {
 					var uInp = document.getElementById("pw_sud_username");
@@ -701,10 +713,14 @@ do
 			};
 
 			window.pwSaveServerUserDrawer = function(applyNow) {
+				var mask = document.getElementById("pw_srv_user_drawer_mask");
+				if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "pw_sud_err");
+				else showBoxErr("pw_sud_err", "");
 				var uid = (document.getElementById("pw_sud_id") || {}).value || "";
 				var uname = ((document.getElementById("pw_sud_username") || {}).value || "").trim();
 				if (!uname || uname.length > 64 || /[\x00-\x1f\x7f\s:]/.test(uname)) {
-					showBoxErr("pw_sud_err", SC.i18n.usr_empty_err);
+					if (window.pwFocusFieldError) window.pwFocusFieldError("pw_sud_username", SC.i18n.usr_empty_err, { bannerId: "pw_sud_err" });
+					else showBoxErr("pw_sud_err", SC.i18n.usr_empty_err);
 					return;
 				}
 				var dup = false;
@@ -712,13 +728,38 @@ do
 					if (k !== uid && userMap[k].username === uname) dup = true;
 				});
 				if (dup) {
-					showBoxErr("pw_sud_err", SC.i18n.usr_dup_err);
+					if (window.pwFocusFieldError) window.pwFocusFieldError("pw_sud_username", SC.i18n.usr_dup_err, { bannerId: "pw_sud_err" });
+					else showBoxErr("pw_sud_err", SC.i18n.usr_dup_err);
 					return;
 				}
-				var uuid = ((document.getElementById("pw_sud_uuid") || {}).value || "").trim() || genUuidLocal();
+				var uuidInp = document.getElementById("pw_sud_uuid");
+				var uuid = (uuidInp && uuidInp.value || "").trim() || genUuidLocal();
+				if (uuidInp && !uuidInp.value.trim()) uuidInp.value = uuid;
 				if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(uuid)) {
-					showBoxErr("pw_sud_err", SC.i18n.uuid_err);
+					if (window.pwFocusFieldError) window.pwFocusFieldError("pw_sud_uuid", SC.i18n.uuid_err, { bannerId: "pw_sud_err" });
+					else showBoxErr("pw_sud_err", SC.i18n.uuid_err);
 					return;
+				}
+				var wgFields = ["pw_sud_wg_pub", "pw_sud_wg_priv", "pw_sud_wg_psk"];
+				for (var wi = 0; wi < wgFields.length; wi++) {
+					var wv = ((document.getElementById(wgFields[wi]) || {}).value || "").trim();
+					if (wv && window.pwB64ByteLen && window.pwB64ByteLen(wv) !== 32) {
+						if (window.pwFocusFieldError) window.pwFocusFieldError(wgFields[wi], SC.i18n.wg_key_err, { bannerId: "pw_sud_err" });
+						else showBoxErr("pw_sud_err", SC.i18n.wg_key_err);
+						return;
+					}
+				}
+				var rawAips = ((document.getElementById("pw_sud_allowed_ips") || {}).value || "").trim();
+				if (rawAips && window.pwIsValidCidrOrIp) {
+					var aipToks = rawAips.split(/[,\s]+/).filter(Boolean);
+					for (var ai = 0; ai < aipToks.length; ai++) {
+						var normTok = window.pwNormNetStr ? window.pwNormNetStr(aipToks[ai], "nospace") : aipToks[ai];
+						if (!window.pwIsValidCidrOrIp(normTok)) {
+							if (window.pwFocusFieldError) window.pwFocusFieldError("pw_sud_allowed_ips", SC.i18n.aip_err, { bannerId: "pw_sud_err" });
+							else showBoxErr("pw_sud_err", SC.i18n.aip_err);
+							return;
+						}
+					}
 				}
 
 				showBoxErr("pw_sud_err", "");
@@ -948,6 +989,25 @@ do
 					document.getElementById("pw_svd_lan_row").style.display = isCustom ? "none" : "flex";
 					var logBtn = document.getElementById("pw_svd_view_log_btn");
 					if (logBtn) logBtn.style.display = (isEdit && sv.has_log_file) ? "" : "none";
+
+					if (window.pwSetReqStar) {
+						var ssMethod = ((document.getElementById("pw_svd_ss_method") || {}).value || "2022-blake3-aes-128-gcm").toLowerCase();
+						var is2022 = (ssMethod.indexOf("2022-blake3-") === 0);
+						var checkedUsersCnt = document.querySelectorAll("#pw_svd_users_list .pw-svd-user-chk:checked").length;
+						window.pwSetReqStar("pw_svd_ss_pwd", !isCustom && proto === "shadowsocks" && ssMethod !== "none" && (is2022 || checkedUsersCnt === 0), SC.i18n.req_tip);
+						window.pwSetReqStar("pw_svd_d_addr", !isCustom && proto === "direct", SC.i18n.req_tip);
+						window.pwSetReqStar("pw_svd_d_port", !isCustom && proto === "direct", SC.i18n.req_tip);
+						window.pwSetReqStar("pw_svd_tls_cert", showTlsBox && tlsActive && usePem, SC.i18n.req_tip);
+						window.pwSetReqStar("pw_svd_tls_key", showTlsBox && tlsActive && usePem, SC.i18n.req_tip);
+						window.pwSetReqStar("pw_svd_tls_cert_file", showTlsBox && tlsActive && !usePem, SC.i18n.req_tip);
+						window.pwSetReqStar("pw_svd_tls_key_file", showTlsBox && tlsActive && !usePem, SC.i18n.req_tip);
+						var needUpw = (proto === "trojan" || proto === "hysteria2" || proto === "anytls" || proto === "tuic" || proto === "naive" || (proto === "shadowsocks" && ssMethod !== "none"));
+						window.pwSetReqStar("pw_svd_new_upass", needUpw, SC.i18n.req_tip);
+					}
+				}
+				if (window.pwSetReqStar) {
+					window.pwSetReqStar("pw_svd_remarks", true, SC.i18n.req_tip);
+					window.pwSetReqStar("pw_svd_port", !isCustom && !(isTierBCreate && proto === "custom"), SC.i18n.req_tip);
 				}
 
 				var pillBar = document.getElementById("pw_svd_pill_bar");
@@ -1030,6 +1090,7 @@ do
 				}
 				document.getElementById("pw_svd_log").checked = logInit;
 
+				if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "pw_svd_err");
 				window.pwSyncServerDrawerUi();
 				mask.classList.add("is-open");
 			};
@@ -1041,6 +1102,13 @@ do
 			};
 
 			window.pwSaveServerDrawer = function(applyNow) {
+				var mask = document.getElementById("pw_srv_inst_drawer_mask");
+				if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask, "pw_svd_err");
+				else showBoxErr("pw_svd_err", "");
+				var failSrvField = function(elId, msg) {
+					if (elId && window.pwFocusFieldError) window.pwFocusFieldError(elId, msg, { bannerId: "pw_svd_err" });
+					else showBoxErr("pw_svd_err", msg);
+				};
 				var sid = (document.getElementById("pw_svd_id") || {}).value || "";
 				var isEdit = (sid !== "" && !!srvMap[sid]);
 				var sv = isEdit ? srvMap[sid] : null;
@@ -1052,17 +1120,19 @@ do
 				var isEn = !!document.getElementById("pw_svd_enable").checked;
 				var rmk = ((document.getElementById("pw_svd_remarks") || {}).value || "").trim();
 				if (!rmk) {
-					showBoxErr("pw_svd_err", SC.i18n.rmk_empty_err);
+					failSrvField("pw_svd_remarks", SC.i18n.rmk_empty_err);
 					return;
 				}
 
 				var selOpt = protoSel && protoSel.options && protoSel.selectedIndex >= 0 ? protoSel.options[protoSel.selectedIndex] : null;
 				var isTierBCreate = (!isEdit && selOpt && selOpt.getAttribute("data-tier") === "full");
-				var rawPort = ((document.getElementById("pw_svd_port") || {}).value || "").trim();
+				var portInp = document.getElementById("pw_svd_port");
+				var rawPort = window.pwNormNetStr ? window.pwNormNetStr(portInp ? portInp.value : "", "port") : ((portInp && portInp.value) || "").trim();
+				if (portInp && portInp.value !== rawPort) portInp.value = rawPort;
 				var pNum = Number(rawPort);
 				if (!isCustom && !(isTierBCreate && proto === "custom")) {
 					if (!rawPort || !Number.isInteger(pNum) || pNum < 1 || pNum > 65535) {
-						showBoxErr("pw_svd_err", SC.i18n.port_err);
+						failSrvField("pw_svd_port", SC.i18n.port_err);
 						return;
 					}
 					if (isEn) {
@@ -1074,7 +1144,7 @@ do
 						});
 						if (conflictName) {
 							var msg = SC.i18n.port_dup_tpl.replace("%s", String(pNum)).replace("%s", conflictName);
-							showBoxErr("pw_svd_err", msg);
+							failSrvField("pw_svd_port", msg);
 							return;
 						}
 					}
@@ -1096,6 +1166,9 @@ do
 					return;
 				}
 
+				var ssMethod = ((document.getElementById("pw_svd_ss_method") || {}).value || "2022-blake3-aes-128-gcm");
+				var isSs2022 = (ssMethod.toLowerCase().indexOf("2022-blake3-") === 0);
+
 				var selUsers = [];
 				document.querySelectorAll("#pw_svd_users_list .pw-svd-user-chk:checked").forEach(function(c) {
 					if (c.value) selUsers.push(c.value);
@@ -1107,30 +1180,81 @@ do
 
 				if (hasInlineUser) {
 					if (newUname.length > 64 || /[\x00-\x1f\x7f\s:]/.test(newUname)) {
-						showBoxErr("pw_svd_err", SC.i18n.usr_empty_err);
+						failSrvField("pw_svd_new_uname", SC.i18n.usr_empty_err);
 						return;
 					}
-					if ((proto === "trojan" || proto === "hysteria2" || proto === "anytls" || proto === "tuic" || proto === "naive") && !newUpass.trim()) {
-						showBoxErr("pw_svd_err", SC.i18n.pass_empty_err);
+					var inlineUdup = false;
+					Object.keys(userMap).forEach(function(uk) {
+						if (userMap[uk].username === newUname) inlineUdup = true;
+					});
+					if (inlineUdup) {
+						failSrvField("pw_svd_new_uname", SC.i18n.usr_dup_err);
 						return;
+					}
+					if ((proto === "trojan" || proto === "hysteria2" || proto === "anytls" || proto === "tuic" || proto === "naive" || (proto === "shadowsocks" && ssMethod !== "none")) && !newUpass.trim()) {
+						failSrvField("pw_svd_new_upass", SC.i18n.pass_empty_err);
+						return;
+					}
+					if (proto === "shadowsocks" && isSs2022 && window.pwCheckSs2022Key) {
+						var uKeyChk = window.pwCheckSs2022Key(ssMethod, newUpass.trim());
+						if (!uKeyChk.ok) {
+							failSrvField("pw_svd_new_upass", uKeyChk.needBytes === 16 ? SC.i18n.ss_16b_err : SC.i18n.ss_32b_err);
+							return;
+						}
 					}
 				}
 				if (!isCustom && USER_REQ_PROTOS[proto] && selUsers.length === 0 && !hasInlineUser) {
-					showBoxErr("pw_svd_err", SC.i18n.need_user_err);
+					failSrvField((inlineWrap && inlineWrap.style.display !== "none") ? "pw_svd_new_uname" : "", SC.i18n.need_user_err);
 					return;
 				}
-				if (!isCustom && proto === "shadowsocks") {
+				if (!isCustom && selUsers.length > 0 && (proto === "trojan" || proto === "hysteria2" || proto === "anytls" || proto === "naive" || (proto === "shadowsocks" && ssMethod !== "none"))) {
+					for (var sui = 0; sui < selUsers.length; sui++) {
+						var su = userMap[selUsers[sui]];
+						if (su && !String(su.password || "").trim()) {
+							failSrvField("", SC.i18n.user_no_pwd_tpl.replace("%s", su.username || su.id));
+							return;
+						}
+						if (su && proto === "shadowsocks" && isSs2022 && window.pwCheckSs2022Key) {
+							var suChk = window.pwCheckSs2022Key(ssMethod, String(su.password || "").trim());
+							if (!suChk.ok) {
+								failSrvField("", (su.username || su.id) + ": " + (suChk.needBytes === 16 ? SC.i18n.ss_16b_err : SC.i18n.ss_32b_err));
+								return;
+							}
+						}
+					}
+				}
+				if (!isCustom && proto === "shadowsocks" && ssMethod !== "none") {
 					var spw = ((document.getElementById("pw_svd_ss_pwd") || {}).value || "").trim();
-					if (!spw && selUsers.length === 0 && !hasInlineUser) {
-						showBoxErr("pw_svd_err", SC.i18n.ss_pwd_err);
+					if (!spw && (isSs2022 || (selUsers.length === 0 && !hasInlineUser))) {
+						failSrvField("pw_svd_ss_pwd", SC.i18n.ss_pwd_err);
 						return;
+					}
+					if (spw && isSs2022 && window.pwCheckSs2022Key) {
+						var ssChk = window.pwCheckSs2022Key(ssMethod, spw);
+						if (!ssChk.ok) {
+							failSrvField("pw_svd_ss_pwd", ssChk.needBytes === 16 ? SC.i18n.ss_16b_err : SC.i18n.ss_32b_err);
+							return;
+						}
 					}
 				}
 				if (!isCustom && proto === "direct") {
-					var da = ((document.getElementById("pw_svd_d_addr") || {}).value || "").trim();
-					var dp = Number(((document.getElementById("pw_svd_d_port") || {}).value || "").trim());
-					if (!da || !Number.isInteger(dp) || dp < 1 || dp > 65535) {
-						showBoxErr("pw_svd_err", SC.i18n.direct_err);
+					var daInp = document.getElementById("pw_svd_d_addr");
+					var dpInp = document.getElementById("pw_svd_d_port");
+					var da = window.pwNormNetStr ? window.pwNormNetStr(daInp ? daInp.value : "", "nospace").replace(/^\[|\]$/g, "") : ((daInp && daInp.value) || "").trim();
+					var dpRaw = window.pwNormNetStr ? window.pwNormNetStr(dpInp ? dpInp.value : "", "port") : ((dpInp && dpInp.value) || "").trim();
+					if (daInp && daInp.value !== da) daInp.value = da;
+					if (dpInp && dpInp.value !== dpRaw) dpInp.value = dpRaw;
+					if (!da) {
+						failSrvField("pw_svd_d_addr", SC.i18n.direct_err);
+						return;
+					}
+					if (window.pwIsValidHostOrIp && !window.pwIsValidHostOrIp(da)) {
+						failSrvField("pw_svd_d_addr", SC.i18n.host_err);
+						return;
+					}
+					var dp = Number(dpRaw);
+					if (!dpRaw || !Number.isInteger(dp) || dp < 1 || dp > 65535) {
+						failSrvField("pw_svd_d_port", SC.i18n.direct_err);
 						return;
 					}
 				}
@@ -1140,13 +1264,17 @@ do
 				var usePem = (document.getElementById("pw_svd_tls_mode").value !== "0");
 				if (!isCustom && tlsBoxVisible && wantTls) {
 					if (usePem) {
-						if (!((document.getElementById("pw_svd_tls_cert") || {}).value || "").trim() || !((document.getElementById("pw_svd_tls_key") || {}).value || "").trim()) {
-							showBoxErr("pw_svd_err", SC.i18n.pem_err);
+						var cPem = ((document.getElementById("pw_svd_tls_cert") || {}).value || "").trim();
+						var kPem = ((document.getElementById("pw_svd_tls_key") || {}).value || "").trim();
+						if (!cPem || !kPem) {
+							failSrvField(!cPem ? "pw_svd_tls_cert" : "pw_svd_tls_key", SC.i18n.pem_err);
 							return;
 						}
 					} else {
-						if (!((document.getElementById("pw_svd_tls_cert_file") || {}).value || "").trim() || !((document.getElementById("pw_svd_tls_key_file") || {}).value || "").trim()) {
-							showBoxErr("pw_svd_err", SC.i18n.path_err);
+						var cPath = ((document.getElementById("pw_svd_tls_cert_file") || {}).value || "").trim();
+						var kPath = ((document.getElementById("pw_svd_tls_key_file") || {}).value || "").trim();
+						if (!cPath || !kPath) {
+							failSrvField(!cPath ? "pw_svd_tls_cert_file" : "pw_svd_tls_key_file", SC.i18n.path_err);
 							return;
 						}
 					}

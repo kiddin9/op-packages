@@ -4,6 +4,132 @@ local _M = require "luci.kwall.api"
 local com = _M._com
 local is_placeholder_node_addr = _M._is_placeholder_node_addr
 setfenv(1, _M)
+
+local function is_cbi_fval_empty(v)
+	if v == nil or v == false then return true end
+	if type(v) == "string" then return trim(v) == "" end
+	if type(v) == "table" then
+		for _, item in ipairs(v) do
+			if trim(tostring(item or "")) ~= "" then
+				return false
+			end
+		end
+		return true
+	end
+	return false
+end
+
+function cbi_dep_satisfied(self, section, _visited)
+	if type(self) ~= "table" or type(self.deps) ~= "table" or #self.deps == 0 then
+		return true
+	end
+	_visited = _visited or {}
+	if _visited[self] then return true end
+	_visited[self] = true
+
+	local cbi = require "luci.cbi"
+	for _, d in ipairs(self.deps) do
+		local kv = (type(d) == "table" and type(d.deps) == "table") and d.deps or d
+		if type(kv) == "table" then
+			local clause_ok = true
+			for k, expected in pairs(kv) do
+				if type(k) == "string" and k:sub(1, 1) ~= "!" then
+					local lookup_k = (k:sub(1, 1) == "^") and k:sub(2) or k
+					local fld = self.section and self.section.fields and (
+						self.section.fields[lookup_k]
+						or (self.option_prefix and self.section.fields[self.option_prefix .. lookup_k])
+					) or nil
+					if not fld then
+						if lookup_k:find(".", 1, true) and self.map and type(self.map.formvalue) == "function" then
+							local rv = self.map:formvalue("cbid" .. lookup_k)
+							if tostring(rv or "") ~= tostring(expected) then
+								clause_ok = false
+								break
+							end
+						else
+							clause_ok = false
+							break
+						end
+					else
+						local parent_active = cbi_dep_satisfied(fld, section, _visited)
+						if util.instanceof(fld, cbi.Flag) then
+							local is_on = false
+							if parent_active then
+								local cbe_name = "cbi.cbe." .. tostring(fld.config) .. "." .. tostring(section) .. "." .. tostring(fld.option)
+								local has_cbe = (self.map and type(self.map.formvalue) == "function") and (self.map:formvalue(cbe_name) ~= nil) or false
+								local fv = fld:formvalue(section)
+								local dis_v = tostring(fld.disabled or "0")
+								if has_cbe or fv ~= nil then
+									is_on = (fv ~= nil and fv ~= false and tostring(fv) ~= "" and tostring(fv) ~= dis_v)
+								else
+									local cv = (not fld.rawhtml) and fld:cfgvalue(section) or nil
+									local eff = (cv ~= nil) and tostring(cv) or tostring(fld.default or dis_v)
+									is_on = (eff ~= "" and eff ~= dis_v)
+								end
+							end
+							local want_on
+							if type(expected) == "boolean" then
+								want_on = expected
+							else
+								local es = tostring(expected or "")
+								want_on = (es ~= "" and es ~= tostring(fld.disabled or "0") and es ~= "false")
+							end
+							if is_on ~= want_on then
+								clause_ok = false
+								break
+							end
+						else
+							local av = nil
+							if parent_active then
+								av = fld:formvalue(section)
+								if av == nil then
+									av = (not fld.rawhtml) and fld:cfgvalue(section) or nil
+								end
+								if av == nil then
+									av = fld.default
+								end
+							end
+							if type(expected) == "boolean" then
+								local non_empty = not is_cbi_fval_empty(av)
+								if non_empty ~= expected then
+									clause_ok = false
+									break
+								end
+							elseif type(av) == "table" then
+								local found = false
+								for _, item in ipairs(av) do
+									if tostring(item) == tostring(expected) then
+										found = true
+										break
+									end
+								end
+								if not found then
+									clause_ok = false
+									break
+								end
+							else
+								if tostring(av or "") ~= tostring(expected) then
+									clause_ok = false
+									break
+								end
+							end
+						end
+					end
+				end
+			end
+			if kv["!reverse"] then
+				clause_ok = not clause_ok
+			end
+			if clause_ok then
+				_visited[self] = nil
+				return true
+			end
+		end
+	end
+	_visited[self] = nil
+	return false
+end
+
 function set_default_cbi()
 	local cbi = require "luci.cbi"
 	if not cbi._kwl_default_cbi_patched then
@@ -63,7 +189,24 @@ function set_default_cbi()
 					end
 				end
 			end
-			return default_map_parse(self, readinput, ...)
+			local st = default_map_parse(self, readinput, ...)
+			if self.pw_ephemeral_draft and readinput ~= false and http.formvalue("cbi.submit") then
+				if self.save ~= false then
+					self.changed = true
+					self.uci:save(self.config)
+					if st == cbi.FORM_UNCHANGED and cbi.FORM_CHANGED then
+						self.state = cbi.FORM_CHANGED
+						st = self.state
+					end
+				else
+					self.changed = false
+					if cbi.FORM_INVALID then
+						self.state = cbi.FORM_INVALID
+						st = self.state
+					end
+				end
+			end
+			return st
 		end
 	end
 	function Map.foreach(self, stype, func)
@@ -116,32 +259,87 @@ function set_default_cbi()
 	end
 
 
-	-- Skip writing unmodified default values into UCI when option is currently nil in UCI (and not forcewrite)
+	-- Skip writing unmodified default values into UCI when option is currently nil in UCI (and not forcewrite),
+	-- while strictly enforcing conditional required-field & empty-value validation for active visible fields.
+	local function precheck_cbi_value_parse(self, section, novld)
+		if novld or not section or not self.map or util.instanceof(self, cbi.Flag) or util.instanceof(self, cbi.DummyValue) then
+			return false
+		end
+		if type(self.deps) == "table" and #self.deps > 0 and not cbi_dep_satisfied(self, section) then
+			if self.rmempty or self.optional then
+				self:remove(section)
+			end
+			return true
+		end
+		local fval_chk = self:formvalue(section)
+		if is_cbi_fval_empty(fval_chk) and (self.pw_validate_empty or (not self.rmempty and not self.optional)) then
+			if type(self.validate) == "function" then
+				local v_res, v_err = self:validate("", section)
+				if v_res == nil then
+					self:add_error(section, "invalid", v_err)
+					self.map.save = false
+					return true
+				elseif is_cbi_fval_empty(v_res) then
+					self:remove(section)
+					return true
+				else
+					self:write(section, v_res)
+					self.map.changed = true
+					return true
+				end
+			else
+				self:add_error(section, "missing")
+				self.map.save = false
+				return true
+			end
+		end
+		return false
+	end
+
 	local AbstractValue = cbi.AbstractValue
 	local default_absval_parse = AbstractValue and AbstractValue.parse
 	if AbstractValue and type(default_absval_parse) == "function" then
 		function AbstractValue.parse(self, section, novld)
-			if not self.forcewrite and section and self.map then
-				local fval = self:formvalue(section)
-				if type(fval) == "string" and fval ~= "" then
-					local opt_key = self.rewrite_option or self.config_option or self.option
-					if type(opt_key) == "string" and opt_key ~= "" then
-						local raw_stored = (opt_key:sub(1, 1) ~= "_") and self.map:get(section, opt_key) or nil
-						if raw_stored ~= nil then
-							if type(raw_stored) ~= "table" and tostring(raw_stored) == fval then
-								return
-							end
-						else
-							local cv = (not self.rawhtml) and self:cfgvalue(section) or nil
-							local eff_def = (cv ~= nil) and cv or self.default
-							if eff_def ~= nil and type(eff_def) ~= "table" and fval == tostring(eff_def) then
-								return
+			if section and self.map and not util.instanceof(self, cbi.Flag) and not util.instanceof(self, cbi.DummyValue) then
+				if precheck_cbi_value_parse(self, section, novld) then
+					return
+				end
+				if not self.forcewrite and not self.map.pw_ephemeral_draft then
+					local fval = self:formvalue(section)
+					if type(fval) == "string" and fval ~= "" then
+						local opt_key = self.rewrite_option or self.config_option or self.option
+						if type(opt_key) == "string" and opt_key ~= "" then
+							local raw_stored = (opt_key:sub(1, 1) ~= "_") and self.map:get(section, opt_key) or nil
+							if raw_stored ~= nil then
+								if type(raw_stored) ~= "table" and tostring(raw_stored) == fval then
+									return
+								end
+							else
+								local cv = (not self.rawhtml) and self:cfgvalue(section) or nil
+								local eff_def = (cv ~= nil) and cv or self.default
+								if eff_def ~= nil and type(eff_def) ~= "table" and fval == tostring(eff_def) then
+									return
+								end
 							end
 						end
 					end
 				end
 			end
 			return default_absval_parse(self, section, novld)
+		end
+	end
+
+	for _, sub_cls in ipairs({ cbi.DynamicList, cbi.FileUpload, cbi.MultiValue, cbi.ListValue, cbi.TextValue, cbi.Value }) do
+		if type(sub_cls) == "table" then
+			local own_parse = rawget(sub_cls, "parse")
+			if type(own_parse) == "function" and own_parse ~= AbstractValue.parse then
+				sub_cls.parse = function(self, section, novld, ...)
+					if precheck_cbi_value_parse(self, section, novld) then
+						return
+					end
+					return own_parse(self, section, novld, ...)
+				end
+			end
 		end
 	end
 
@@ -363,6 +561,9 @@ function type_cbi_section(s, s2)
 		o.section = s
 		s:append(o)
 		s.fields[o.option] = o
+		if o.config_option and not s.fields[o.config_option] then
+			s.fields[o.config_option] = o
+		end
 	end
 end
 
@@ -420,14 +621,14 @@ function prepare_ephemeral_cbi_draft(m, sec_id, stype, defaults, opts)
 
 	local function record_other_set(cfg, sec, opt, val, is_list)
 		other_ops[#other_ops + 1] = { op = is_list and "set_list" or "set", cfg = cfg, sec = sec, opt = opt, val = copy_val(val) }
-		local key = tostring(cfg) .. " " .. tostring(sec)
+		local key = tostring(cfg) .. "\0" .. tostring(sec)
 		other_overlay[key] = other_overlay[key] or {}
 		other_overlay[key][opt] = copy_val(val)
 	end
 
 	local function record_other_del(cfg, sec, opt)
 		other_ops[#other_ops + 1] = { op = "delete", cfg = cfg, sec = sec, opt = opt }
-		local key = tostring(cfg) .. " " .. tostring(sec)
+		local key = tostring(cfg) .. "\0" .. tostring(sec)
 		if opt then
 			other_overlay[key] = other_overlay[key] or {}
 			other_overlay[key][opt] = "__deleted__"
@@ -501,7 +702,7 @@ function prepare_ephemeral_cbi_draft(m, sec_id, stype, defaults, opts)
 				if opt == nil then return draft_tbl[".type"] end
 				return copy_val(draft_tbl[opt])
 			end
-			local ov = other_overlay[tostring(cfg) .. " " .. tostring(sec)]
+			local ov = other_overlay[tostring(cfg) .. "\0" .. tostring(sec)]
 			if ov == "__sec_deleted__" then return nil end
 			if type(ov) == "table" and opt ~= nil and ov[opt] ~= nil then
 				if ov[opt] == "__deleted__" then return nil end

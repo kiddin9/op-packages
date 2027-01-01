@@ -493,7 +493,7 @@ window.pwCloseNodeJsonModal = function() {
 			tlsRow.style.display = "flex";
 			if (sniInp) {
 				sniInp.value = (obj && obj.tls_serverName) || "";
-				sniInp.placeholder = origAddr || _kwlT("Follows server address when blank");
+				sniInp.placeholder = tlsSpec.isReality ? "www.microsoft.com" : (origAddr || _kwlT("Follows server address when blank"));
 			}
 			if (insecWrap) insecWrap.style.display = tlsSpec.isReality ? "none" : "inline-flex";
 			if (insecChk) insecChk.checked = (!tlsSpec.isReality && String((obj && obj.tls_allowInsecure) || "") === "1");
@@ -502,6 +502,182 @@ window.pwCloseNodeJsonModal = function() {
 			if (sniInp) sniInp.value = "";
 			if (insecChk) insecChk.checked = false;
 		}
+		if (typeof window.pwSyncNqdReqStars === "function") window.pwSyncNqdReqStars();
+	}
+
+	window.pwSyncNqdReqStars = function() {
+		var isCreate = !!window._pwNqdCreateMode;
+		var isFullTier = isCreate && window._pwNqdCreateTier === "full";
+		var p = String(window._pwNqdActiveProto || "").toLowerCase();
+		var isSbExt = !!(__KWL_C_node_list_node_list_3.R && __KWL_C_node_list_node_list_3.R.is_sb_ext);
+		var curObj = (!isCreate && window._pwCurrentNqdId && window._pwNodeByIdMap) ? window._pwNodeByIdMap[window._pwCurrentNqdId] : null;
+		var isZeroEp = (p === "warp") || (p === "masque" && !isSbExt);
+		var hasHy2Hop = !!(p === "hysteria2" && curObj && String(curObj.hysteria2_hop || "").trim() !== "");
+		var reqTip = _kwlT("Required field");
+
+		var rmkInp = document.getElementById("pw_nqd_remarks");
+		if (rmkInp) rmkInp.placeholder = isCreate ? _kwlT("Leave blank to auto-name") : "";
+		if (window.pwSetReqStar) {
+			window.pwSetReqStar("pw_nqd_remarks", !isCreate, reqTip);
+			window.pwSetReqStar("pw_nqd_address", !isFullTier && !isZeroEp, reqTip);
+			window.pwSetReqStar("pw_nqd_port", !isFullTier && !isZeroEp && !hasHy2Hop, reqTip);
+		}
+		var addrInp = document.getElementById("pw_nqd_address");
+		var portInp = document.getElementById("pw_nqd_port");
+		if (addrInp) {
+			addrInp.placeholder = (p === "masque" && isSbExt) ? "162.159.198.1" : (p === "warp" ? "engage.cloudflareclient.com" : "example.com / 1.2.3.4");
+		}
+		if (portInp) {
+			portInp.placeholder = (p === "socks") ? "1080" : (p === "http" ? "8080" : (p === "warp" ? "2408" : "443"));
+		}
+
+		var uVal = (document.getElementById("pw_nqd_user")?.value || "").trim();
+		var sVal = (document.getElementById("pw_nqd_secret")?.value || "").trim();
+		var ssMethod = (document.getElementById("pw_nqd_ss_method")?.value || "2022-blake3-aes-128-gcm").toLowerCase();
+		var userReq = !isFullTier && (p === "tuic" || p === "naive" || ((p === "socks" || p === "http") && sVal !== ""));
+		var secReq = !isFullTier && (
+			p === "vless" || p === "vmess" || p === "trojan" || p === "anytls" || p === "hysteria2" || p === "naive"
+			|| ((p === "shadowsocks" || p === "ss") && ssMethod !== "none")
+			|| ((p === "socks" || p === "http") && uVal !== "")
+		);
+		var uInp = document.getElementById("pw_nqd_user");
+		var sInp = document.getElementById("pw_nqd_secret");
+		if (uInp) {
+			uInp.placeholder = (p === "tuic") ? "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" : ((p === "socks" || p === "http") ? _kwlT("Optional") : "");
+		}
+		if (sInp) {
+			if (p === "vless" || p === "vmess") sInp.placeholder = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
+			else if ((p === "shadowsocks" || p === "ss") && ssMethod.indexOf("2022-blake3-") === 0) sInp.placeholder = (ssMethod.indexOf("aes-128") !== -1) ? "Base64 (16B)" : "Base64 (32B)";
+			else if (p === "socks" || p === "http" || p === "tuic") sInp.placeholder = _kwlT("Optional");
+			else sInp.placeholder = "";
+		}
+		var cm = (document.getElementById("pw_nqd_chain_mode")?.value || "");
+		if (window.pwSetReqStar) {
+			window.pwSetReqStar("pw_nqd_user", userReq, reqTip);
+			window.pwSetReqStar("pw_nqd_secret", secReq, reqTip);
+			window.pwSetReqStar("pw_nqd_sni", !isFullTier && !!window._pwNqdRealityActive, reqTip);
+			window.pwSetReqStar("pw_nqd_hop_node", !isFullTier && (cm === "1" || cm === "2"), reqTip);
+			window.pwSetReqStar("pw_nqd_outbound_iface", !isFullTier && (cm === "3"), reqTip);
+		}
+	};
+
+	function pwValidateNodeQuickDrawer(forTest) {
+		var mask = document.getElementById("pw_node_quick_drawer_mask");
+		if (window.pwClearScopeErrors) window.pwClearScopeErrors(mask);
+		var isCreate = !!window._pwNqdCreateMode;
+		if (isCreate && window._pwNqdCreateTier === "full") return true;
+
+		var p = String(window._pwNqdActiveProto || "").toLowerCase();
+		var isSbExt = !!(__KWL_C_node_list_node_list_3.R && __KWL_C_node_list_node_list_3.R.is_sb_ext);
+		var curObj = (!isCreate && window._pwCurrentNqdId && window._pwNodeByIdMap) ? window._pwNodeByIdMap[window._pwCurrentNqdId] : null;
+		var isZeroEp = (p === "warp") || (p === "masque" && !isSbExt);
+		var hasHy2Hop = !!(p === "hysteria2" && curObj && String(curObj.hysteria2_hop || "").trim() !== "");
+		var errs = [];
+		var addErr = function(id, msg) {
+			var el = document.getElementById(id);
+			if (el) errs.push({ el: el, msg: msg });
+		};
+
+		var rmkInp = document.getElementById("pw_nqd_remarks");
+		if (!forTest && !isCreate && rmkInp && !rmkInp.value.trim()) {
+			addErr("pw_nqd_remarks", _kwlT("Remark cannot be empty."));
+		}
+
+		var addrInp = document.getElementById("pw_nqd_address");
+		var portInp = document.getElementById("pw_nqd_port");
+		var addr = window.pwNormNetStr ? window.pwNormNetStr(addrInp ? addrInp.value : "", "nospace").replace(/^\[|\]$/g, "") : (addrInp ? addrInp.value.trim() : "");
+		var port = window.pwNormNetStr ? window.pwNormNetStr(portInp ? portInp.value : "", "port") : (portInp ? portInp.value.trim() : "");
+		if (addrInp && addrInp.value !== addr) addrInp.value = addr;
+		if (portInp && portInp.value !== port) portInp.value = port;
+
+		if (!addr && !isZeroEp) {
+			addErr("pw_nqd_address", _kwlT("Server address cannot be empty."));
+		} else if (addr) {
+			if (p === "masque" && isSbExt && window.pwIsIpLiteral && !window.pwIsIpLiteral(addr)) {
+				addErr("pw_nqd_address", _kwlT("MASQUE server address must be an IPv4 or IPv6 literal."));
+			} else if (window.pwIsValidHostOrIp && !window.pwIsValidHostOrIp(addr)) {
+				addErr("pw_nqd_address", _kwlT("Not valid domain name or IP, please re-enter!"));
+			}
+		}
+
+		if (!port && !isZeroEp && !hasHy2Hop) {
+			addErr("pw_nqd_port", _kwlT("Port is required (1-65535)."));
+		} else if (port) {
+			var pn = Number(port);
+			if (!/^\d+$/.test(port) || pn < 1 || pn > 65535) {
+				addErr("pw_nqd_port", _kwlT("Invalid port number."));
+			}
+		}
+
+		var uInp = document.getElementById("pw_nqd_user");
+		var sInp = document.getElementById("pw_nqd_secret");
+		var uVal = (uInp && uInp.value || "").trim();
+		var sVal = (sInp && sInp.value || "").trim();
+		if (p === "vless" || p === "vmess") {
+			if (!sVal) addErr("pw_nqd_secret", _kwlT("UUID cannot be empty."));
+		} else if (p === "tuic") {
+			if (!uVal) addErr("pw_nqd_user", _kwlT("UUID cannot be empty."));
+			else if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(uVal)) {
+				addErr("pw_nqd_user", _kwlT("Invalid UUID format (expected 36-char standard UUID)."));
+			}
+		} else if (p === "trojan" || p === "anytls" || p === "hysteria2") {
+			if (!sVal) addErr("pw_nqd_secret", _kwlT("Password cannot be empty."));
+		} else if (p === "shadowsocks" || p === "ss") {
+			var ssM = (document.getElementById("pw_nqd_ss_method")?.value || "2022-blake3-aes-128-gcm");
+			if (ssM !== "none") {
+				if (!sVal) {
+					addErr("pw_nqd_secret", _kwlT("Password cannot be empty."));
+				} else if (window.pwCheckSs2022Key) {
+					var chk = window.pwCheckSs2022Key(ssM, sVal);
+					if (!chk.ok) {
+						addErr("pw_nqd_secret", _kwlT(chk.needBytes === 16 ? "SS-2022 key must be valid Base64 of 16 bytes." : "SS-2022 key must be valid Base64 of 32 bytes."));
+					}
+				}
+			}
+		} else if (p === "naive") {
+			if (!uVal) addErr("pw_nqd_user", _kwlT("Username cannot be empty."));
+			if (!sVal) addErr("pw_nqd_secret", _kwlT("Password cannot be empty."));
+		} else if (p === "socks" || p === "http") {
+			if ((uVal !== "") !== (sVal !== "")) {
+				addErr(uVal === "" ? "pw_nqd_user" : "pw_nqd_secret", _kwlT("Username and Password must both be filled or both left empty."));
+			}
+		}
+
+		var sniInp = document.getElementById("pw_nqd_sni");
+		if (sniInp && window._pwNqdTlsActive) {
+			var sniNorm = window.pwNormNetStr ? window.pwNormNetStr(sniInp.value, "nospace").replace(/^\[|\]$/g, "") : sniInp.value.trim();
+			if (sniInp.value !== sniNorm) sniInp.value = sniNorm;
+			if (window._pwNqdRealityActive && !sniNorm) {
+				addErr("pw_nqd_sni", _kwlT("TLS Server Name (SNI) is required when REALITY is enabled."));
+			} else if (sniNorm && window.pwIsValidHostOrIp && !window.pwIsValidHostOrIp(sniNorm)) {
+				addErr("pw_nqd_sni", _kwlT("Not valid domain name or IP, please re-enter!"));
+			}
+		}
+
+		var chainWrap = document.getElementById("pw_nqd_chain_wrap");
+		if (chainWrap && chainWrap.style.display !== "none") {
+			var cm = document.getElementById("pw_nqd_chain_mode")?.value || "";
+			if (cm === "1" || cm === "2") {
+				var hopVal = (document.getElementById("pw_nqd_hop_node")?.value || "").trim();
+				if (!hopVal || (!isCreate && hopVal === window._pwCurrentNqdId)) {
+					addErr("pw_nqd_hop_node", _kwlT(cm === "1" ? "Select a valid Preproxy Node (cannot point to itself)." : "Select a valid Landing Node (cannot point to itself)."));
+				}
+			} else if (cm === "3") {
+				var ifVal = (document.getElementById("pw_nqd_outbound_iface")?.value || "").trim();
+				if (!ifVal || !/^[A-Za-z0-9._:-]+$/.test(ifVal)) {
+					addErr("pw_nqd_outbound_iface", _kwlT("Select or enter a valid outbound interface name."));
+				}
+			}
+		}
+
+		if (errs.length > 0) {
+			for (var i = 1; i < errs.length; i++) {
+				if (window.pwMarkFieldError) window.pwMarkFieldError(errs[i].el, errs[i].msg);
+			}
+			if (window.pwFocusFieldError) window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
+			return false;
+		}
+		return true;
 	}
 
 	window.pwOnNqdHttpTlsToggle = function() {
@@ -560,6 +736,7 @@ window.pwCloseNodeJsonModal = function() {
 			if (saveBtn) saveBtn.textContent = _kwlT("Next: Full Protocol Settings →");
 			window._pwNqdCredSpec = null;
 			window._pwNqdTlsActive = false;
+			if (typeof window.pwSyncNqdReqStars === "function") window.pwSyncNqdReqStars();
 		} else {
 			if (epRow) epRow.style.display = "grid";
 			if (fullTip) fullTip.style.display = "none";
@@ -617,6 +794,7 @@ window.pwCloseNodeJsonModal = function() {
 
 		var cSel = document.getElementById("pw_nqd_create_proto");
 		if (cSel && !cSel.value) cSel.value = "socks";
+		if (window.pwClearScopeErrors) window.pwClearScopeErrors("pw_node_quick_drawer_mask");
 		window.pwSyncNqdCreateProto();
 
 		document.getElementById("pw_node_quick_drawer_mask").classList.add("is-open");
@@ -782,6 +960,8 @@ window.pwCloseNodeJsonModal = function() {
 		} else {
 			chainWrap.style.display = "none";
 		}
+		if (window.pwClearScopeErrors) window.pwClearScopeErrors("pw_node_quick_drawer_mask");
+		if (typeof window.pwSyncNqdReqStars === "function") window.pwSyncNqdReqStars();
 
 		document.getElementById("pw_node_quick_drawer_mask").classList.add("is-open");
 		setTimeout(function() { document.getElementById("pw_nqd_remarks").focus(); }, 40);
@@ -892,6 +1072,7 @@ window.pwCloseNodeJsonModal = function() {
 		var nid = document.getElementById("pw_nqd_id").value;
 		var box = document.getElementById("pw_nqd_test_res");
 		if ((!nid && !window._pwNqdCreateMode) || !box) return;
+		if (!pwValidateNodeQuickDrawer(true)) return;
 		if (btn) btn.disabled = true;
 		box.style.display = "block";
 		box.innerHTML = '<span style="opacity:0.8;">⏳ ' + _kwlT("Spinning up isolated test instance to verify Alone vs. Chain dual-hop matrix & exit IP...") + '</span>';
@@ -952,6 +1133,7 @@ window.pwCloseNodeJsonModal = function() {
 		}
 		var nid = document.getElementById("pw_nqd_id").value;
 		if (!isCreate && !nid) return;
+		if (!pwValidateNodeQuickDrawer(false)) return;
 		var cm = document.getElementById("pw_nqd_chain_mode").value;
 		var hop = document.getElementById("pw_nqd_hop_node").value;
 		var fd = new FormData();

@@ -1010,7 +1010,7 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	position: sticky;
 	top: var(--pw-sticky-top, 0px);
 	z-index: 18;
-	background: var(--pw-card-bg, #ffffff);
+	background: var(--s2, var(--pw-card-bg, #f6f9fd));
 	backdrop-filter: blur(8px);
 }
 
@@ -1466,4 +1466,50 @@ html[data-pw-dark="1"] .pw-pop-menu-item.is-danger {
 	padding-right: 8px !important;
 	font-weight: 700 !important;
 	letter-spacing: 0.5px;
+}
+
+/* ======================================================================
+ * Shared Required-Field Indicator & Inline Validation Feedback (All Forms & Drawers)
+ * ====================================================================== */
+.pw-req-star {
+	color: #ef4444;
+	font-weight: 700;
+	margin-left: 3px;
+	font-style: normal;
+	user-select: none;
+}
+html[data-darkmode="true"] .pw-req-star,
+html[data-pw-dark="1"] .pw-req-star {
+	color: #f87171;
+}
+.pw-input-invalid,
+input.pw-input-invalid,
+select.pw-input-invalid,
+textarea.pw-input-invalid,
+.pw-side-drawer .cbi-input-invalid,
+.pw-drawer-panel .cbi-input-invalid {
+	border-color: #dc2626 !important;
+	box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18) !important;
+}
+html[data-darkmode="true"] .pw-input-invalid,
+html[data-pw-dark="1"] .pw-input-invalid,
+html[data-darkmode="true"] .pw-side-drawer .cbi-input-invalid,
+html[data-pw-dark="1"] .pw-side-drawer .cbi-input-invalid,
+html[data-darkmode="true"] .pw-drawer-panel .cbi-input-invalid,
+html[data-pw-dark="1"] .pw-drawer-panel .cbi-input-invalid {
+	border-color: #f87171 !important;
+	box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.24) !important;
+}
+.pw-field-err-msg {
+	display: block;
+	width: 100%;
+	margin-top: 3px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.38;
+	color: #dc2626;
+}
+html[data-darkmode="true"] .pw-field-err-msg,
+html[data-pw-dark="1"] .pw-field-err-msg {
+	color: #f87171;
 }
