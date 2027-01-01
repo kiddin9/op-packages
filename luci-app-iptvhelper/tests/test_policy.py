@@ -1,4 +1,4 @@
-import importlib.util,json,time,unittest
+import importlib.util,json,sys,tempfile,time,unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,7 +11,8 @@ class PolicyTests(unittest.TestCase):
         self.name='iptv'
         self.st={'up':True,'l3_device':'eth3','ipv4-address':[{'address':'192.0.2.22','mask':24}],
                  'inactive':{'route':[{'mask':0,'nexthop':'192.0.2.1'}]}}
-        self.rules=[{'priority':100,'oif':'eth3','table':'42420'},{'priority':101,'oif':'eth3','action':'unreachable'}]
+        self.rules=[{'priority':100,'oif':'eth3','table':'42420','protocol':'242'},
+                    {'priority':101,'src':'all','oif':'eth3','action':'unreachable','protocol':242}]
         self.routes=[{'dst':'192.0.2.0/24','dev':'eth3','protocol':'242','metric':10},
                      {'dst':'default','gateway':'192.0.2.1','dev':'eth3','protocol':'242','metric':10},
                      {'dst':'default','type':'unreachable','protocol':'242','metric':42760}]
@@ -38,6 +39,40 @@ class PolicyTests(unittest.TestCase):
     def test_existing_routes_are_not_rewritten_every_poll(self):
         result=self.reconcile()
         self.assertTrue(result['up']);self.assertEqual(result['interface'],'iptv');self.assertEqual(self.writes,[])
+    def test_runtime_state_never_authorizes_unmarked_rules(self):
+        for rule in self.rules:
+            original=rule['protocol']
+            for proto in (None,'boot',3):
+                with self.subTest(priority=rule['priority'],protocol=proto):
+                    if proto is None:rule.pop('protocol')
+                    else:rule['protocol']=proto
+                    with self.assertRaisesRegex(RuntimeError,'Conflicting IPTV policy priority'):
+                        self.reconcile()
+                    self.assertEqual(self.writes,[])
+            rule['protocol']=original
+    def test_extra_selectors_are_not_owned(self):
+        for extra in ({'fwmark':'0x5'},{'src':'192.0.2.0','srclen':24}):
+            with self.subTest(extra=extra),patch.dict(self.rules[1],extra):
+                with self.assertRaisesRegex(RuntimeError,'Conflicting IPTV policy priority'):
+                    self.reconcile()
+                self.assertEqual(self.writes,[])
+    @unittest.skipUnless(sys.platform=='linux','Linux policy lock')
+    def test_stop_preserves_other_selectors_and_handles_detached_device(self):
+        own=dict(self.rules[0],src='all',oif_detached=None)
+        other=dict(own,fwmark='0x5')
+        self.routes=[]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p,'LOCK',Path(tmp)/'lock'), \
+             patch.object(p,'run',side_effect=self.run_cmd),patch.object(p,'save'),patch.object(p,'read_state',return_value={}):
+            self.rules=[other]
+            p.remove_owned()
+            self.assertEqual(self.writes,[])
+            self.rules=[other,own]
+            with self.assertRaisesRegex(RuntimeError,'Conflicting IPTV policy priority'):
+                p.remove_owned()
+            self.assertEqual(self.writes,[])
+            self.rules=[own]
+            p.remove_owned()
+            self.assertEqual(self.writes,[('ip','-4','rule','del','pref','100','oif','eth3','lookup','42420','protocol','242')])
     def test_configured_interface_and_device_switch(self):
         self.name='television';self.st['l3_device']='eth7'
         self.st['ipv4-address']=[{'address':'192.0.2.20','mask':24}]
@@ -50,7 +85,7 @@ class PolicyTests(unittest.TestCase):
         lookup=next(i for i,c in enumerate(self.writes) if c[:4]==('ip','-4','rule','add') and 'lookup' in c)
         self.assertLess(guard,withdraw);self.assertLess(withdraw,lookup)
         self.assertFalse(any(c[:4]==('ip','-4','rule','del') and '101' in c for c in self.writes))
-        self.assertTrue(p.rule_owned(self.rules[1],result))
+        self.assertEqual(self.writes[withdraw][-2:],('protocol','242'))
     def test_down_removes_usable_routes_but_keeps_guards(self):
         self.st={'up':False,'device':'eth3'}
         result=self.reconcile();self.assertFalse(result['up'])

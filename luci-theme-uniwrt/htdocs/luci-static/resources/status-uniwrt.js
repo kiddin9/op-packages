@@ -152,11 +152,13 @@ return baseclass.extend({
 		try { last = JSON.parse(sessionStorage.getItem('uniwrt-inet') || 'null'); } catch (e) {}
 		this.showInternet(last ? last.ok : null);
 		var wait = last ? Math.max(0, 30000 - (Date.now() - last.t)) : 0;
+		/* one timer only, also when the tab is shown again while a ping still runs */
+		var plan = function(ms) { clearTimeout(self.inetTimer); self.inetTimer = setTimeout(run, ms); };
 		var run = function() {
-			if (document.hidden) { self.inetTimer = setTimeout(run, 5000); return; }
-			self.checkInternet().then(function() { self.inetTimer = setTimeout(run, 30000); });
+			if (document.hidden) return plan(5000);
+			self.checkInternet().then(function() { plan(30000); });
 		};
-		this.inetTimer = setTimeout(run, wait);
+		plan(wait);
 		document.addEventListener('visibilitychange', function() {
 			if (document.hidden) return;
 			var l = null;
@@ -192,14 +194,25 @@ return baseclass.extend({
 			: ok ? _('The router can reach the internet') : _('The router cannot reach the internet');
 	},
 
+	/* One round at a time. A busy router (a Wi-Fi scan, an upgrade) can take
+	   seconds to answer: asking again meanwhile makes it slower still, and the
+	   waiting requests take up every connection the browser has, so that even
+	   the next page has to queue. */
 	tick: function() {
 		var self = this;
 		/* LuCI's poll loop keeps running in background tabs; don't make the
 		   router answer system.info for a page nobody is looking at */
 		if (document.hidden) return;
+		if (this.asking) return this.asking;
+		var done = function() { self.asking = null; };
+		return (this.asking = Promise.all([ this.askSystem(), this.askNet() ]).then(done, done));
+	},
+
+	askSystem: function() {
+		var self = this;
 		/* system.info and the kernel's CPU counters go out in the same batch;
 		   CPU usage is the busy share of CPU time since the previous tick */
-		Promise.all([
+		return Promise.all([
 			L.resolveDefault(callSystemInfo(), {}),
 			L.resolveDefault(fs.read('/proc/stat'), '')
 		]).then(function(r) {
@@ -211,7 +224,10 @@ return baseclass.extend({
 			   same CPU figure */
 			try { window.__uniwrtInfo = { t: Date.now(), info: info, cpu: self.cpuPct }; } catch (e) {}
 		});
+	},
 
+	askNet: function() {
+		var self = this;
 		if (!this.netChecked) {
 			this.netChecked = true;
 			/* which port leads to the internet: found once, then remembered for ten
@@ -223,23 +239,22 @@ return baseclass.extend({
 				this.showNet();
 				return this.pollNet();
 			}
-			L.resolveDefault(callInterfaceDump(), []).then(function(ifaces) {
+			return L.resolveDefault(callInterfaceDump(), []).then(function(ifaces) {
 				var find = function(test) { for (var i = 0; i < ifaces.length; i++) if (test(ifaces[i])) return ifaces[i]; };
 				/* 'wan' / 'wan6' by name; otherwise whatever holds the default
 				   route (e.g. 'lan' on an access point behind a main router) */
 				var w = find(function(i) { return i.interface === 'wan'; })
 				     || find(function(i) { return i.interface === 'wan6'; })
 				     || find(function(i) { return i.up && (i.route || []).some(function(r) { return r.target === '0.0.0.0' && r.mask === 0; }); });
-				self.resolveDevice(w ? (w.l3_device || w.device) : 'wan');
+				return self.resolveDevice(w ? (w.l3_device || w.device) : 'wan');
 			});
-		} else if (this.netDevice) {
-			this.pollNet();
 		}
+		return this.netDevice ? this.pollNet() : null;
 	},
 
 	resolveDevice: function(devName) {
 		var self = this;
-		L.resolveDefault(callDeviceStatus(devName), {}).then(function(dev) {
+		return L.resolveDefault(callDeviceStatus(devName), {}).then(function(dev) {
 			if (!dev) return;
 			var members = dev['bridge-members'];
 			if (dev.type === 'bridge' && members && members.length > 0)
@@ -259,14 +274,14 @@ return baseclass.extend({
 		}).then(function() {
 			if (!self.netDevice) return;
 
-			L.resolveDefault(callDeviceStatus(self.netDevice), {}).then(function(phys) {
+			return L.resolveDefault(callDeviceStatus(self.netDevice), {}).then(function(phys) {
 				if (phys && phys.devtype === 'dsa' && phys['hw-tc-offload'] && phys.conduit) {
 					self.netLabel = self.netDevice;
 					self.netDevice = phys.conduit;
 				}
 				try { sessionStorage.setItem('uniwrt-uplink', JSON.stringify({ t: Date.now(), dev: self.netDevice, label: self.netLabel })); } catch (e) {}
 				self.showNet();
-				self.pollNet();
+				return self.pollNet();
 			});
 		});
 	},
@@ -281,7 +296,7 @@ return baseclass.extend({
 		var self = this, answer = L.resolveDefault(callDeviceStatus(this.netDevice), {});
 		/* the Overview draws the same counters */
 		window.__uniwrtNet = { dev: this.netDevice, t: Date.now(), answer: answer };
-		answer.then(function(dev) {
+		return answer.then(function(dev) {
 			/* the remembered port is gone: look for it again */
 			if (self.netKept && !(dev && dev.statistics)) {
 				try { sessionStorage.removeItem('uniwrt-uplink'); } catch (e) {}

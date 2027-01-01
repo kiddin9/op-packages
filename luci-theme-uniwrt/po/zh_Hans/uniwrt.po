@@ -1408,3 +1408,9 @@ msgstr "路由器没有响应。请重新加载页面并再次创建报告。"
 
 msgid "Look at this first"
 msgstr "请先查看这些"
+
+msgid "This takes longer than the web server waits for an answer. The upgrade goes on in the router, and the result will appear here."
+msgstr "所需时间超过了网页服务器等待响应的时间。升级仍在路由器中继续进行，结果将显示在这里。"
+
+msgid "The upgrade goes on in the router, but this page cannot follow it. Wait a few minutes before you reload the page, and do not switch the router off. When nothing is left under Updates, everything was upgraded."
+msgstr "升级仍在路由器中继续进行，但此页面无法跟踪进度。请等待几分钟后再重新加载页面，并且不要关闭路由器电源。当“更新”下没有任何内容时，表示全部升级完成。"

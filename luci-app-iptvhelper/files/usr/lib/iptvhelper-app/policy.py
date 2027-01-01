@@ -38,14 +38,12 @@ def desired(st):
     if gateway not in network:raise ValueError('IPTV gateway outside connected subnet')
     return dev,[(str(network),None),('default',str(gateway))]
 
-def rule_owned(r,previous):
-    priority=r.get('priority');dev=r.get('oif')
-    shape=bool(dev) and ((priority==100 and str(r.get('table')) in (TABLE,str(previous.get('table')))) or
-                        (priority==101 and r.get('action')=='unreachable'))
-    if not shape:return False
-    # Adopt only the exact legacy service shape, backed by its runtime state.
-    return str(r.get('protocol'))==PROTO or (str(previous.get('table'))==TABLE and
-            dev in set(previous.get('guarded_devices',[])+[previous.get('device')]) and r.get('protocol') in (None,'boot',3))
+def rule_owned(r,old_table=None):
+    if str(r.get('protocol'))!=PROTO or not r.get('oif') or r.get('src','all')!='all':return False
+    # A detached interface is still ours. Extra selectors change which traffic matches.
+    fields=r.keys()-{'priority','protocol','src','oif','oif_detached'}
+    if r.get('priority')==100:return fields=={'table'} and str(r['table']) in (TABLE,old_table)
+    return r.get('priority')==101 and fields=={'action'} and r['action']=='unreachable'
 
 def route_delete(r):
     args=['ip','-4','route','del','table',TABLE]
@@ -57,7 +55,7 @@ def route_delete(r):
 
 def reconcile():
     global TABLE
-    previous=read_state()
+    old_table=str(read_state().get('table',''))
     try:value=run('uci','-q','get','iptvhelper.main.route_table')
     except subprocess.CalledProcessError:value='42420'
     value=value or '42420'
@@ -67,7 +65,7 @@ def reconcile():
     owned=[]
     for r in rules:
         if r.get('priority') not in (100,101):continue
-        if not rule_owned(r,previous):raise RuntimeError('Conflicting IPTV policy priority')
+        if not rule_owned(r,old_table):raise RuntimeError('Conflicting IPTV policy priority')
         owned.append(r)
     try:routes=json.loads(run('ip','-j','-4','route','show','table',TABLE))
     except subprocess.CalledProcessError as exc:
@@ -126,7 +124,7 @@ def reconcile():
         run('ip','-4','rule','add','pref','101','oif',dev,'unreachable','protocol',PROTO)
     for r in owned:
         if r.get('priority')==100 and (r['oif']!=device or not wanted or str(r.get('table'))!=TABLE):
-            run('ip','-4','rule','del','pref','100','oif',r['oif'],'lookup',str(r['table']))
+            run('ip','-4','rule','del','pref','100','oif',r['oif'],'lookup',str(r['table']),'protocol',PROTO)
     for r in routes:
         if r.get('type')=='unreachable':continue
         if r.get('dev')!=device or r.get('metric')!=10 or (r.get('dst'),r.get('gateway')) not in wanted:
@@ -142,7 +140,6 @@ def reconcile():
             'network':st,'identity':identity,'routes':wanted,'guarded_devices':sorted(guards|needed),'error':error}
     result['route_entries']=run('ip','-4','route','show','table',TABLE).splitlines()
     save(result)
-    old_table=str(previous.get('table',''))
     if old_table.isdigit() and old_table!=TABLE and int(old_table) not in (0,253,254,255):
         # Only our marked routes; never flush another owner's table.
         run('ip','-4','route','flush','table',old_table,'proto',PROTO)
@@ -172,7 +169,12 @@ def remove_owned():
         except subprocess.CalledProcessError as error:
             if error.returncode!=2:raise
             routes=[]
-        owned=[r for r in rules if str(r.get('protocol'))==PROTO and rule_owned(r,{})]
+        owned=[r for r in rules if rule_owned(r)]
+        # ip rule del can match a more specific rule when its selectors are omitted.
+        other={(r.get('priority'),r.get('oif')) for r in rules
+               if str(r.get('protocol'))==PROTO and not rule_owned(r)}
+        if any((r['priority'],r['oif']) in other for r in owned):
+            raise RuntimeError('Conflicting IPTV policy priority')
         # Keep unreachable guards until owned lookup rules and routes are gone.
         for priority in (100,101):
             if priority==101:

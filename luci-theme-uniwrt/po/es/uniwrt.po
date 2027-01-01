@@ -1413,3 +1413,9 @@ msgstr "El router no respondió. Recarga la página y vuelve a crear el informe.
 
 msgid "Look at this first"
 msgstr "Mira esto primero"
+
+msgid "This takes longer than the web server waits for an answer. The upgrade goes on in the router, and the result will appear here."
+msgstr "Esto tarda más de lo que el servidor web espera una respuesta. La actualización continúa en el router y el resultado aparecerá aquí."
+
+msgid "The upgrade goes on in the router, but this page cannot follow it. Wait a few minutes before you reload the page, and do not switch the router off. When nothing is left under Updates, everything was upgraded."
+msgstr "La actualización continúa en el router, pero esta página no puede seguirla. Espere unos minutos antes de recargar la página y no apague el router. Cuando no quede nada en Actualizaciones, todo se habrá actualizado."

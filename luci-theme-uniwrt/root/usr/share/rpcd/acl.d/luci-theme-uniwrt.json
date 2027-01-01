@@ -55,6 +55,7 @@
 				"/sys/devices/*/brforward": [ "read" ],
 				"/sys/devices/*/brport/port_no": [ "read" ],
 				"/proc/stat": [ "read" ],
+				"/tmp/ipkg.out": [ "read" ],
 				"/sys/class/thermal/thermal_zone*/type": [ "read" ],
 				"/sys/class/thermal/thermal_zone*/temp": [ "read" ],
 				"/sys/devices/virtual/thermal/thermal_zone*/type": [ "read" ],

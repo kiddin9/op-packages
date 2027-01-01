@@ -15,6 +15,8 @@
  */
 
 var HELPER = '/usr/libexec/package-manager-call';
+/* the helper keeps the output of apk here while it runs, and removes it at the end */
+var OUTPUT = '/tmp/ipkg.out';
 
 function q(sel) { return document.querySelector(sel); }
 
@@ -101,6 +103,48 @@ return baseclass.extend({
 		]);
 	},
 
+	/*
+	 * The web server waits one minute for a program (script_timeout in
+	 * /etc/config/uhttpd) and then hangs up. The upgrade does not notice and
+	 * goes on, also while it replaces the web server itself. So when the answer
+	 * is lost: wait until the helper has finished, and run it once more. With
+	 * nothing left to upgrade that takes a moment and tells how it ended.
+	 */
+	upgrade: function(tell, again) {
+		var self = this, name = function(e) { return (e && e.name) || ''; };
+		return fs.exec_direct(HELPER, [ 'upgrade' ], 'json').then(function(res) {
+			if (!res || res.code == null) throw new Error('no answer');
+			return res;
+		}).catch(function(err) {
+			if (again < 1 || name(err) === 'PermissionError' || name(err) === 'NotFoundError') throw err;
+			tell('');
+			return self.finished(tell).then(function() { return self.upgrade(tell, again - 1); });
+		});
+	},
+
+	finished: function(tell) {
+		var last = null, since = Date.now(), lost = function() { var e = new Error('out of sight'); e.name = 'StillRunning'; return e; };
+		var look = function() {
+			return new Promise(function(r) { window.setTimeout(r, 3000); }).then(function() {
+				return fs.read(OUTPUT);
+			}).then(function(text) {
+				if (text !== last) { last = text; since = Date.now(); tell(String(text || '').trim().split('\n').pop()); }
+				return true;
+			}, function(e) {
+				if (e && e.name === 'NotFoundError') return false;
+				/* signed in before this version of the theme: reading is not allowed yet */
+				if (e && e.name === 'PermissionError') throw lost();
+				return true;   /* the web server is being restarted */
+			}).then(function(running) {
+				if (!running) return;
+				/* one large package can take minutes, ten without a word are too many */
+				if (Date.now() - since > 600000) throw lost();
+				return look();
+			});
+		};
+		return look();
+	},
+
 	run: function() {
 		var dlg = ui.showModal(_('Upgrading all packages'), [
 			E('p', { 'class': 'spinning' }, _('Waiting for <em>apk upgrade</em> to complete…'))
@@ -115,8 +159,13 @@ return baseclass.extend({
 			} }, [ _('Dismiss') ])));
 		};
 
-		return fs.exec_direct(HELPER, [ 'upgrade' ], 'json').then(function(res) {
-			res = res || {};
+		var tell = function(line) {
+			while (dlg.lastChild) dlg.removeChild(dlg.lastChild);
+			dlg.appendChild(E('p', { 'class': 'spinning' }, _('This takes longer than the web server waits for an answer. The upgrade goes on in the router, and the result will appear here.')));
+			if (line) dlg.appendChild(E('pre', {}, [ line ]));
+		};
+
+		return this.upgrade(tell, 5).then(function(res) {
 			done([
 				res.pkmcmd ? E('pre', {}, [ res.pkmcmd ]) : null,
 				res.stdout ? E('pre', {}, [ res.stdout ]) : null,
@@ -126,7 +175,9 @@ return baseclass.extend({
 					: _('<em>apk upgrade</em> failed with code <code>%d</code>.').format((res.code & 0xff) || -1))
 			]);
 		}).catch(function(err) {
-			done([ E('p', {}, _('Unable to run <em>apk upgrade</em>: %s').format(err)) ]);
+			done([ E('p', {}, err && err.name === 'StillRunning'
+				? _('The upgrade goes on in the router, but this page cannot follow it. Wait a few minutes before you reload the page, and do not switch the router off. When nothing is left under Updates, everything was upgraded.')
+				: _('Unable to run <em>apk upgrade</em>: %s').format(err)) ]);
 		});
 	}
 });
