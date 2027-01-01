@@ -48,14 +48,7 @@ if has_singbox then
 	end)
 end
 
-local function resolve_effective_dns_mode(map_obj, sec, node_id)
-	if node_id and node_id ~= "" and map_obj:get(node_id, "protocol") == "_shunt" then
-		return "sing-box"
-	end
-	local cur_dm = map_obj:get(sec, "dns_mode") or ""
-	if cur_dm == "tcp" or cur_dm == "udp" then
-		return cur_dm
-	end
+local function resolve_effective_dns_mode()
 	return has_singbox and "sing-box" or "tcp"
 end
 
@@ -265,7 +258,6 @@ function m.on_before_save(self)
 	local gsec = "@global[0]"
 	local nm = self:get(gsec, "network_mode") or "outbound"
 	local cur_dm = self:get(gsec, "dns_mode") or ""
-	local auto_on = (self:get(gsec, "dns_mode_auto") ~= "0") and cur_dm ~= "tcp" and cur_dm ~= "udp"
 	local nid = self:get(gsec, "node") or ""
 	if self:get(gsec, "enabled") == "1" then
 		local valid_nid = (nid ~= "" and nid ~= "nil") and (nid == "socks_failover" or self:get(nid) ~= nil)
@@ -414,16 +406,14 @@ function m.on_before_save(self)
 		end
 	end
 
-	if auto_on or is_shunt then
-		local target_dm = resolve_effective_dns_mode(self, gsec, nid)
-		if cur_dm ~= target_dm then
-			self:set(gsec, "dns_mode", target_dm)
-		end
-		if target_dm == "sing-box" then
-			local v2m = self:get(gsec, "v2ray_dns_mode") or ""
-			if v2m == "" then
-				self:set(gsec, "v2ray_dns_mode", "doh")
-			end
+	local target_dm = resolve_effective_dns_mode()
+	if cur_dm ~= target_dm then
+		self:set(gsec, "dns_mode", target_dm)
+	end
+	if target_dm == "sing-box" then
+		local v2m = self:get(gsec, "v2ray_dns_mode") or ""
+		if v2m == "" then
+			self:set(gsec, "v2ray_dns_mode", "doh")
 		end
 	end
 end
@@ -446,17 +436,15 @@ local function add_divider(key, title, desc, is_first, is_raw_html)
 	return d
 end
 
-local simple_takeover_map = {}
 local simple_node_map = {}
 for _, v in ipairs(shunt_list) do
 	simple_node_map[v.id] = true
-	simple_takeover_map[v.id] = true
 end
 
-local function is_form_simple_takeover(sec)
+local function is_form_shunt_node(sec)
 	local nf = s.fields["node"]
 	local nid = (nf and nf:formvalue(sec)) or m:get(sec, "node") or ""
-	return simple_takeover_map[nid] == true
+	return simple_node_map[nid] == true
 end
 
 ---- Group 1: Main Switch, Outbound Node & Routing Mode
@@ -527,16 +515,8 @@ if has_singbox and #nodes_table > 0 and #normal_list == 0 and #iface_list == 0 t
 	end
 end
 
--- Hidden dependency trackers (must precede dependent options)
-local saved_dns_mode = m:get(s.section, "dns_mode") or ""
-local is_manual_l4_dns = (saved_dns_mode == "tcp" or saved_dns_mode == "udp")
-
-if has_singbox then
-	o = s:option(HideValue, "_node_sel_shunt", "")
-	o:depends({ node = "__always__" })
-end
-
-o = s:option(HideValue, "_node_sel_simple_takeover", "")
+-- Hidden dependency tracker (must precede dependent options)
+o = s:option(HideValue, "_node_sel_shunt", "")
 o:depends({ node = "__always__" })
 
 o = s:option(DummyValue, "_simple_mode_tip", translate("Proxy Routing Preset"))
@@ -716,7 +696,7 @@ o.cfgvalue = function()
 		'})();</script>'
 	})
 end
-o:depends("_node_sel_simple_takeover", "1")
+o:depends("_node_sel_shunt", "1")
 
 local function detect_proxy_preset(sec)
 	local chn = (has_chnlist or has_chnroute) and (m:get(sec, "chn_list") or "direct") or "0"
@@ -746,12 +726,12 @@ if has_chnlist or has_chnroute then
 	o:value("returnhome_chn", translate("Mainland China Only (Recommended)"))
 end
 o:value("returnhome_global", translate("Global Return-to-China"))
-o:depends({ _node_sel_simple_takeover = "", network_mode = "returnhome" })
+o:depends({ _node_sel_shunt = "", network_mode = "returnhome" })
 o.cfgvalue = function(self, section)
 	return detect_returnhome_preset(section)
 end
 o.write = function(self, section, value)
-	if is_form_simple_takeover(section) then return end
+	if is_form_shunt_node(section) then return end
 	local nm_f = s.fields["network_mode"]
 	if nm_f and nm_f:formvalue(section) ~= "returnhome" then return end
 	local prev_p = self:cfgvalue(section)
@@ -786,12 +766,12 @@ if has_gfwlist then
 	o:value("gfwlist", translate("GFW List Only"))
 end
 o:value("global", translate("Global Proxy"))
-o:depends({ _node_sel_simple_takeover = "", network_mode = "outbound" })
+o:depends({ _node_sel_shunt = "", network_mode = "outbound" })
 o.cfgvalue = function(self, section)
 	return detect_proxy_preset(section)
 end
 o.write = function(self, section, value)
-	if is_form_simple_takeover(section) then return end
+	if is_form_shunt_node(section) then return end
 	local nm_f = s.fields["network_mode"]
 	if nm_f and nm_f:formvalue(section) == "returnhome" then return end
 	local prev_p = self:cfgvalue(section)
@@ -845,9 +825,6 @@ local function get_active_remote_proto_class(sec)
 	if not has_singbox then
 		return "l4"
 	end
-	if is_manual_l4_dns and not is_active_form_shunt(sec) then
-		return "l4"
-	end
 	local vf = s.fields["v2ray_dns_mode"]
 	local vp = (vf and vf:formvalue(sec)) or m:get(sec, "v2ray_dns_mode") or "doh"
 	if vp == "tcp" or vp == "udp" then
@@ -886,27 +863,13 @@ if has_singbox then
 		o:value("tls", "TLS(DoT)")
 		o:value("quic", "QUIC(DoQ)")
 	end
-	if is_manual_l4_dns then
-		o:depends("_node_sel_shunt", "1")
-	end
 end
-
-local l4_locked_desc = is_manual_l4_dns and string.format('%s (<a href="%s" style="text-decoration:underline;">%s</a>)',
-	translatef("Requery DNS By %s", saved_dns_mode:upper()),
-	api.url("other") .. "?tab=adv",
-	translate("Other Settings")) or nil
 
 -- 1A. Outbound Remote DNS: Plain TCP / UDP (Port 53)
 local function bind_remote_l4_depends(opt, nm_val)
 	if has_singbox then
-		if is_manual_l4_dns then
-			opt:depends({ network_mode = nm_val, _node_sel_shunt = "" })
-			opt:depends({ network_mode = nm_val, _node_sel_shunt = "1", v2ray_dns_mode = "tcp" })
-			opt:depends({ network_mode = nm_val, _node_sel_shunt = "1", v2ray_dns_mode = "udp" })
-		else
-			opt:depends({ network_mode = nm_val, v2ray_dns_mode = "tcp" })
-			opt:depends({ network_mode = nm_val, v2ray_dns_mode = "udp" })
-		end
+		opt:depends({ network_mode = nm_val, v2ray_dns_mode = "tcp" })
+		opt:depends({ network_mode = nm_val, v2ray_dns_mode = "udp" })
 	else
 		opt:depends({ network_mode = nm_val })
 	end
@@ -916,7 +879,6 @@ o = s:option(Value, "_remote_dns_ob_l4", translate("Remote DNS"))
 o.forcewrite = true
 o.validate = l4_dns_validate
 o.default = "1.1.1.1"
-if l4_locked_desc then o.description = l4_locked_desc end
 o:value("1.1.1.1", "1.1.1.1 (Cloudflare)")
 o:value("1.1.1.2", translate("1.1.1.2 (Cloudflare-Security)"))
 o:value("8.8.8.8", "8.8.8.8 (Google)")
@@ -947,7 +909,6 @@ o = s:option(Value, "_remote_dns_rh_l4", translate("Remote DNS"))
 o.forcewrite = true
 o.validate = l4_dns_validate
 o.default = "223.5.5.5"
-if l4_locked_desc then o.description = l4_locked_desc end
 o:value("223.5.5.5", translate("223.5.5.5 (AliDNS)"))
 o:value("223.6.6.6", translate("223.6.6.6 (AliDNS-Backup)"))
 o:value("119.29.29.29", translate("119.29.29.29 (DNSPod)"))
@@ -986,11 +947,7 @@ o.forcewrite = true
 	o:value("dns.opendns.com,208.67.222.222", "dns.opendns.com (OpenDNS)")
 	o.default = o.keylist[1]
 	o.validate = dot_doq_validate
-	if is_manual_l4_dns then
-		o:depends({ network_mode = "outbound", _node_sel_shunt = "1", v2ray_dns_mode = "tls" })
-	else
-		o:depends({ network_mode = "outbound", v2ray_dns_mode = "tls" })
-	end
+	o:depends({ network_mode = "outbound", v2ray_dns_mode = "tls" })
 	o.cfgvalue = function(self, section)
 		local v = api.trim(m:get(section, "remote_dns_dot") or m:get(section, "remote_dns") or "")
 		if is_dot_unsupported(v, false) then
@@ -1017,11 +974,7 @@ o.forcewrite = true
 	o:value("dot.360.cn,101.226.4.6", "dot.360.cn (360DNS · 101.226.4.6)")
 	o.default = o.keylist[1]
 	o.validate = dot_doq_validate
-	if is_manual_l4_dns then
-		o:depends({ network_mode = "returnhome", _node_sel_shunt = "1", v2ray_dns_mode = "tls" })
-	else
-		o:depends({ network_mode = "returnhome", v2ray_dns_mode = "tls" })
-	end
+	o:depends({ network_mode = "returnhome", v2ray_dns_mode = "tls" })
 	o.cfgvalue = function(self, section)
 		local v = api.trim(m:get(section, "remote_dns_dot") or m:get(section, "remote_dns") or "")
 		if v == "223.5.5.5" then return "dns.alidns.com,223.5.5.5" end
@@ -1049,11 +1002,7 @@ o.forcewrite = true
 	o:value("p2.freedns.controld.com,76.76.2.11", translate("p2.freedns.controld.com (Control D-NoAds)"))
 	o.default = o.keylist[1]
 	o.validate = dot_doq_validate
-	if is_manual_l4_dns then
-		o:depends({ network_mode = "outbound", _node_sel_shunt = "1", v2ray_dns_mode = "quic" })
-	else
-		o:depends({ network_mode = "outbound", v2ray_dns_mode = "quic" })
-	end
+	o:depends({ network_mode = "outbound", v2ray_dns_mode = "quic" })
 	local LEGACY_DOT_ONLY_DEFAULTS = {
 		["1.1.1.1"] = true, ["1.0.0.1"] = true, ["one.one.one.one"] = true, ["cloudflare-dns.com"] = true,
 		["8.8.8.8"] = true, ["8.8.4.4"] = true, ["dns.google"] = true,
@@ -1099,11 +1048,7 @@ o.forcewrite = true
 	o:value("dns.alidns.com,223.6.6.6", translate("dns.alidns.com (AliDNS-Backup · 223.6.6.6)"))
 	o.default = o.keylist[1]
 	o.validate = dot_doq_validate
-	if is_manual_l4_dns then
-		o:depends({ network_mode = "returnhome", _node_sel_shunt = "1", v2ray_dns_mode = "quic" })
-	else
-		o:depends({ network_mode = "returnhome", v2ray_dns_mode = "quic" })
-	end
+	o:depends({ network_mode = "returnhome", v2ray_dns_mode = "quic" })
 	o.cfgvalue = function(self, section)
 		local v = read_saved_doq_with_legacy_inherit(section)
 		if v == "223.5.5.5" then return "dns.alidns.com,223.5.5.5" end
@@ -1140,11 +1085,7 @@ o.forcewrite = true
 	o:value("https://doh.opendns.com/dns-query,146.112.41.2", "doh.opendns.com (OpenDNS)")
 	o.default = o.keylist[1]
 	o.validate = doh_validate
-	if is_manual_l4_dns then
-		o:depends({ network_mode = "outbound", _node_sel_shunt = "1", v2ray_dns_mode = "doh" })
-	else
-		o:depends({ network_mode = "outbound", v2ray_dns_mode = "doh" })
-	end
+	o:depends({ network_mode = "outbound", v2ray_dns_mode = "doh" })
 	o.cfgvalue = function(self, section)
 		local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 		if v == "" or is_domestic_doh(v) then
@@ -1171,11 +1112,7 @@ o.forcewrite = true
 	o:value("https://doh.360.cn/dns-query,101.226.4.6", "doh.360.cn (360DNS)")
 	o.default = o.keylist[1]
 	o.validate = doh_validate
-	if is_manual_l4_dns then
-		o:depends({ network_mode = "returnhome", _node_sel_shunt = "1", v2ray_dns_mode = "doh" })
-	else
-		o:depends({ network_mode = "returnhome", v2ray_dns_mode = "doh" })
-	end
+	o:depends({ network_mode = "returnhome", v2ray_dns_mode = "doh" })
 	o.cfgvalue = function(self, section)
 		local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 		if v == "" or is_overseas_doh(v) then
@@ -1206,11 +1143,7 @@ o.forcewrite = true
 		o:value("https://unfiltered.adguard-dns.com/dns-query,94.140.14.140", translate("unfiltered.adguard-dns.com (AdGuard-Unfiltered · HTTP/3)"))
 		o.default = o.keylist[1]
 		o.validate = doh_validate
-		if is_manual_l4_dns then
-			o:depends({ network_mode = "outbound", _node_sel_shunt = "1", v2ray_dns_mode = "http3" })
-		else
-			o:depends({ network_mode = "outbound", v2ray_dns_mode = "http3" })
-		end
+		o:depends({ network_mode = "outbound", v2ray_dns_mode = "http3" })
 		o.cfgvalue = function(self, section)
 			local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 			if v == "" or (get_active_form_scenario(section) ~= "outbound" and is_domestic_doh(v)) then
@@ -1235,11 +1168,7 @@ o.forcewrite = true
 		o:value("https://dns.alidns.com/dns-query,223.5.5.5", translate("dns.alidns.com (AliDNS · HTTP/3)"))
 		o.default = o.keylist[1]
 		o.validate = doh_validate
-		if is_manual_l4_dns then
-			o:depends({ network_mode = "returnhome", _node_sel_shunt = "1", v2ray_dns_mode = "http3" })
-		else
-			o:depends({ network_mode = "returnhome", v2ray_dns_mode = "http3" })
-		end
+		o:depends({ network_mode = "returnhome", v2ray_dns_mode = "http3" })
 		o.cfgvalue = function(self, section)
 			local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 			if v == "" or (get_active_form_scenario(section) ~= "returnhome" and is_overseas_doh(v)) then
@@ -1450,9 +1379,6 @@ for _, v in pairs(nodes_table) do
 
 				if s.fields["_node_sel_shunt"] then
 					s.fields["_node_sel_shunt"]:depends({ node = v.id })
-				end
-				if simple_takeover_map[v.id] then
-					s.fields["_node_sel_simple_takeover"]:depends({ node = v.id })
 				end
 			end
 		else

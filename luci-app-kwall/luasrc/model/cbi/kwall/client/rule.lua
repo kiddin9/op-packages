@@ -32,10 +32,10 @@ s = m:section(NamedSection, "@global_rules[0]", "global_rules")
 
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
-local is_simple_takeover_active = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt")
+local is_simple_shunt_active = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt")
 
 -- [[ Rule Library Status, Auto Update & Scheduled Sync ]] --
-if is_simple_takeover_active then
+if is_simple_shunt_active then
 	local spl_rs_url = api.url("simple_shunt") .. "?tab=params"
 	local o_ru_tip = s:option(DummyValue, "_rule_update_simple_tip", "")
 	o_ru_tip.template = m:template_path("/cbi/fullwidth_html")

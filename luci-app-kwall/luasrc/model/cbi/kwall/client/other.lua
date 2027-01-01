@@ -38,12 +38,6 @@ api.ensure_singleton_sections()
 local m = Map()
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
-local gother_sec_id = "@global_other[0]"
-m:foreach("global_other", function(go)
-	gother_sec_id = go[".name"]
-	return false
-end)
-
 local nodes_table = {}
 local normal_list = {}
 local iface_list = {}
@@ -639,14 +633,12 @@ if has_tproxy_glob then
 	end
 	o_lbs_val.remove = function() end
 
+	local fwd_socks_jump_html = string.format(
+		'<a href="#Socks" onclick="return window.pwSwitchOtherTab ? window.pwSwitchOtherTab(\'Socks\') : true;" style="font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>',
+		api.pcdata(translate("Socks Config")))
 	o = s_global:taboption("forwarding", Flag, "client_proxy", translate("Client Proxy"),
-		translate("Control whether LAN client devices enter transparent proxy. To allow only specific devices while keeping all others 100% direct in kernel, keep this enabled and switch to Whitelist Proxy Mode in Device Access Control.")
-		.. "<br />" .. fwd_acl_tip_html)
-	o.default = "1"
-	o.rmempty = false
-
-	o = s_global:taboption("forwarding", Flag, "intranet_allowed", translate("Restrict Local Proxy Ports to LAN Only"),
-		translate("Enforce kernel input guard (KWL_INPUT_GUARD) so client transparent-proxy, local SOCKS/HTTP, internal DNS, and Clash API ports accept packets strictly from loopback and LAN private subnets, preventing public IPv6 or DMZ open-proxy exposure (server-side inbound ports are unaffected)."))
+		translate("Control whether LAN client devices enter transparent proxy. Uncheck to keep all LAN devices 100% native direct without DNS hijacking (ideal when serving only explicit Local Socks/HTTP ports or router localhost proxy); to proxy only selected LAN devices, keep enabled and use Whitelist Proxy Mode.")
+		.. "<br />" .. fwd_acl_tip_html .. " · " .. fwd_socks_jump_html)
 	o.default = "1"
 	o.rmempty = false
 else
@@ -777,7 +769,7 @@ o:value("1:65535", translate("All"))
 o.validate = port_validate
 
 o = s:option(Flag, "udp_proxy_drop_ports", translate("Disable Proxy QUIC (UDP 443)"),
-	translate("Block UDP 443 on proxied destinations so browsers fall back to TCP/TLS, avoiding ISP UDP QoS throttling and improving domain shunt accuracy."))
+	translate("Block UDP 443 only on proxied destinations (domestic direct sites keep full-speed QUIC/HTTP3) so browsers fall back to TCP/TLS, avoiding ISP UDP QoS throttling. Turn off only when using Hysteria2/TUIC or services requiring native HTTP/3 / WebTransport."))
 o.enabled = "443"
 o.disabled = "disable"
 o.default = "443"
@@ -788,52 +780,122 @@ o.cfgvalue = function(self, section)
 	return (val ~= "disable" and val ~= "" and val ~= "0") and "443" or "disable"
 end
 
-if has_singbox then
-	o = s:option(ListValue, "udp_not_supported_behaviour", translate("When Active Node Lacks UDP Relay"),
-		translate("Surfboard-style fallback when the active proxy outbound is HTTP-only or explicitly marked udp-relay=false (automatically exempts port 53 DNS and LAN multicast)."))
-	o.default = "default"
-	o:value("default", translate("Keep Core Default"))
-	o:value("direct", translate("Fallback UDP to Direct (DIRECT · Prevents Game/Voice Blackhole)"))
-	o:value("reject", translate("Fast Reject UDP (REJECT · Instant QUIC->TCP Fallback)"))
+local is_rh_fwd = api.is_returnhome_mode()
+local can_v6_tproxy = (has_tproxy_glob and has_ipv6_tproxy_glob) and true or false
+local cur_v6_tp = tostring(m:get("@global_forwarding[0]", "ipv6_tproxy") or "")
+local cur_v6_lg = tostring(m:get("@global_forwarding[0]", "ipv6_leak_guard") or "")
+local cur_v6_mode
+if cur_v6_tp == "1" then
+	cur_v6_mode = "tproxy"
+elseif is_rh_fwd or cur_v6_lg == "0" then
+	cur_v6_mode = "passthrough"
+else
+	cur_v6_mode = "leak_guard"
 end
 
-o = s:option(Flag, "bypass_node", translate("Bypass node IPs"),
-	translate("Disable to apply routing rules to other sites sharing a node's IP address."))
-o.default = "1"
+o = s:option(ListValue, "_ipv6_policy", translate("IPv6 Traffic Policy"))
+o.default = is_rh_fwd and "passthrough" or "leak_guard"
 o.rmempty = false
-o.cfgvalue = function(self)
-	return m:get(gother_sec_id, "bypass_node") or "1"
+if not is_rh_fwd then
+	o:value("leak_guard", translate("Domestic IPv6 Direct · Block Overseas IPv6 Leaks (Recommended)"))
+	if can_v6_tproxy or cur_v6_tp == "1" then
+		o:value("tproxy", translate("Enable IPv6 Transparent Proxy (Dual-Stack TProxy / TUN)"))
+	end
+	o:value("passthrough", translate("Allow All IPv6 Direct (Disable Overseas Leak Guard · Pure IPv6 / PT)"))
+else
+	o:value("passthrough", translate("Disable IPv6 Proxy (Keep Local IPv6 Direct)"))
+	if can_v6_tproxy or cur_v6_tp == "1" then
+		o:value("tproxy", translate("Enable IPv6 Transparent Proxy (Dual-Stack TProxy / TUN)"))
+	end
+end
+do
+	local desc_parts = {}
+	if not is_rh_fwd then
+		desc_parts[#desc_parts + 1] = string.format(
+			'<span id="pw_v6pol_desc_guard" style="display:%s;">%s</span>',
+			(cur_v6_mode == "leak_guard") and "inline" or "none",
+			api.pcdata(translate("Keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so browsers fall back to proxied IPv4 in <1ms without leaking your real ISP location."))
+		)
+	end
+	desc_parts[#desc_parts + 1] = string.format(
+		'<span id="pw_v6pol_desc_tproxy" style="display:%s;">%s <a href="#adv" onclick="return window.pwJumpToFilterV6 ? window.pwJumpToFilterV6() : true;" style="font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></span>',
+		(cur_v6_mode == "tproxy") and "inline" or "none",
+		api.pcdata(translate("Intercept LAN and router IPv6 traffic via TProxy/TUN. Ensure your active node supports IPv6 egress, or keep AAAA filtering enabled in Advanced DNS to prevent dual-stack timeouts:")),
+		api.pcdata(translate("Filter Proxy Host IPv6"))
+	)
+	desc_parts[#desc_parts + 1] = string.format(
+		'<span id="pw_v6pol_desc_passthrough" style="display:%s;">%s</span>',
+		(cur_v6_mode == "passthrough") and "inline" or "none",
+		api.pcdata(is_rh_fwd
+			and translate("Keep local overseas IPv6 traffic direct without entering Return-Home proxy.")
+			or translate("Do not proxy or block overseas IPv6 traffic. Use only on pure IPv6 dedicated lines, education networks, or overseas PT peers."))
+	)
+	if not can_v6_tproxy and cur_v6_tp ~= "1" then
+		desc_parts[#desc_parts + 1] = string.format(
+			'<div style="margin-top:3px;opacity:0.78;">ℹ %s</div>',
+			api.pcdata(translate("IPv6 TProxy option is hidden because kernel module kmod-nft-tproxy (IPv6) is not installed."))
+		)
+	end
+	o.description = table.concat(desc_parts, "")
+end
+o.cfgvalue = function(self, section)
+	local tp = self.map:get(section, "ipv6_tproxy")
+	if tp == "1" then
+		return "tproxy"
+	end
+	if is_rh_fwd then
+		return "passthrough"
+	end
+	if self.map:get(section, "ipv6_leak_guard") == "0" then
+		return "passthrough"
+	end
+	return "leak_guard"
+end
+local function apply_ipv6_policy(map, section, mode)
+	if mode == "tproxy" then
+		if map:get(section, "ipv6_tproxy") ~= "1" then
+			map:set(section, "ipv6_tproxy", "1")
+		end
+		if map:get(section, "ipv6_leak_guard") ~= nil then
+			map:del(section, "ipv6_leak_guard")
+		end
+	elseif mode == "passthrough" then
+		if map:get(section, "ipv6_tproxy") ~= nil then
+			map:del(section, "ipv6_tproxy")
+		end
+		if is_rh_fwd then
+			if map:get(section, "ipv6_leak_guard") ~= nil then
+				map:del(section, "ipv6_leak_guard")
+			end
+		else
+			if map:get(section, "ipv6_leak_guard") ~= "0" then
+				map:set(section, "ipv6_leak_guard", "0")
+			end
+		end
+	else
+		if map:get(section, "ipv6_tproxy") ~= nil then
+			map:del(section, "ipv6_tproxy")
+		end
+		if map:get(section, "ipv6_leak_guard") ~= nil then
+			map:del(section, "ipv6_leak_guard")
+		end
+	end
 end
 o.write = function(self, section, value)
-	m:set(gother_sec_id, "bypass_node", (tostring(value or "0") == "1") and "1" or "0")
+	apply_ipv6_policy(self.map, section, tostring(value or self.default))
 end
-o.remove = function(self)
-	m:set(gother_sec_id, "bypass_node", "0")
-end
-
-if has_tproxy_glob and has_ipv6_tproxy_glob then
-	o = s:option(Flag, "ipv6_tproxy", translate("IPv6 TProxy"),
-		translate("Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."))
-	o.default = "0"
-	o.rmempty = false
+o.remove = function(self, section)
+	apply_ipv6_policy(self.map, section, self.default)
 end
 
-if not api.is_returnhome_mode() then
-	o = s:option(Flag, "ipv6_leak_guard", translate("Dual-Stack Overseas IPv6 Leak Guard"),
-		translate("When IPv6 TProxy is off, keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so clients fall back to proxied IPv4 in <1ms without leaking your real ISP location."))
-	o.default = "1"
-	o.rmempty = false
-
+if not is_rh_fwd then
 	o = s:option(Flag, "webrtc_leak_guard", translate("WebRTC Real-IP Leak Protection"),
-		translate("Prevent overseas web pages from discovering your real domestic WAN IP via public STUN servers, without interrupting voice or video calls."))
+		translate("Route public STUN probes (UDP 3478/5349) through proxy ahead of domestic IP bypass so overseas pages cannot harvest your real domestic WAN IP. Uncheck (or exempt specific gaming devices) if domestic multiplayer NAT checks, domestic P2P calls, or Moonlight/Parsec traversal become strict.")
+		.. " · " .. string.format('<a style="font-weight:600;text-decoration:underline;white-space:nowrap;" href="%s">%s →</a>',
+			api.url("devices"), api.pcdata(translate("Device Access Control"))))
 	o.default = "1"
 	o.rmempty = false
 end
-
-o = s:option(Flag, "reload_leak_guard", translate("Reload Zero-Leak Shield"),
-	translate("Atomically shield proxied traffic in an isolated kernel guard table during full firewall/core reloads (keeping domestic & LAN direct traffic uninterrupted, rejecting QUIC UDP 443/853 for instant TCP fallback, and cushioning TUN table 106 against WAN fallthrough)."))
-o.default = "1"
-o.rmempty = false
 
 if has_singbox and fs.access("/dev/net/tun") then
 	o = s:option(ListValue, "proxy_engine", translate("Transparent Proxy Engine"),
@@ -855,16 +917,25 @@ local DSCP_NAME_MAP = {
 }
 
 local fwd_mark_fields_js = '["bypass_dscp","bypass_fwmark"]'
-local has_custom_mark_bypass = ((m:get("@global_forwarding[0]", "bypass_dscp") or "") ~= "")
-	or ((m:get("@global_forwarding[0]", "bypass_fwmark") or "") ~= "")
+local cur_bdscp = api.trim(tostring(m:get("@global_forwarding[0]", "bypass_dscp") or ""))
+local cur_bfwmark = api.trim(tostring(m:get("@global_forwarding[0]", "bypass_fwmark") or ""))
+local has_custom_mark_bypass = (cur_bdscp ~= "" and cur_bdscp ~= "disable")
+	or (cur_bfwmark ~= "" and cur_bfwmark ~= "disable")
 
 o = s:option(DummyValue, "_fwd_mark_collapse", translate("Packet Mark & DSCP Exemptions"))
 o.rawhtml = true
 o.cfgvalue = function()
+	local summary_pill = ""
+	if has_custom_mark_bypass then
+		local parts = {}
+		if cur_bdscp ~= "" and cur_bdscp ~= "disable" then parts[#parts + 1] = "DSCP " .. api.pcdata(cur_bdscp) end
+		if cur_bfwmark ~= "" and cur_bfwmark ~= "disable" then parts[#parts + 1] = "FWMark " .. api.pcdata(cur_bfwmark) end
+		summary_pill = string.format(' <span class="pw-pill pw-pill-amber" style="margin-left:6px;font-size:11.5px;">%s</span>', table.concat(parts, " · "))
+	end
 	return string.format([[
 		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_fwd_mark"
 			onclick='window.pwToggleCollapsible("pw_btn_fwd_mark", %s)'
-			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>%s
 		<div class="cbi-value-description">%s</div>
 		<script type="text/javascript">
 			document.addEventListener("DOMContentLoaded", function() {
@@ -877,7 +948,8 @@ o.cfgvalue = function()
 	fwd_mark_fields_js,
 	api.pcdata(translate("Configure DSCP / External FWMark Direct Bypass")),
 	api.pcdata(translate("Hide DSCP / FWMark Direct Bypass")),
-	api.pcdata(translate("Configure DSCP / External FWMark Direct Bypass")),
+	api.pcdata(has_custom_mark_bypass and translate("Hide DSCP / FWMark Direct Bypass") or translate("Configure DSCP / External FWMark Direct Bypass")),
+	summary_pill,
 	api.pcdata(translate("KWall uses bitmask 0xff0000ff (preserving 0x00ffff00 for mwan3 multi-WAN and Tailscale). Optionally exempt BT/NAS DSCP or custom fwmark traffic directly in kernel.")),
 	fwd_mark_fields_js,
 	has_custom_mark_bypass and "false" or "true")

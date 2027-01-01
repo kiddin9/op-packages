@@ -9209,3 +9209,75 @@ msgstr "简洁分流下 DNS 由 Sing-Box 核心原生接管，已定位至核心
 
 msgid "Smart Optimal is currently disabled; no probe or failover logs have been generated yet."
 msgstr "当前未启用智能优选，暂无优选探针与故障切换日志。"
+
+msgid "Block UDP 443 only on proxied destinations (domestic direct sites keep full-speed QUIC/HTTP3) so browsers fall back to TCP/TLS, avoiding ISP UDP QoS throttling. Turn off only when using Hysteria2/TUIC or services requiring native HTTP/3 / WebTransport."
+msgstr "仅阻断命中代理流量的 UDP 443（国内直连网站保留满速 QUIC/HTTP3），促使浏览器回退 TCP/TLS 以避开运营商跨境 UDP QoS 限速；仅在主力使用 Hysteria2/TUIC 或业务强依赖原生 HTTP/3 / WebTransport 时关闭。"
+
+msgid "IPv6 Traffic Policy"
+msgstr "IPv6 流量策略"
+
+msgid "Domestic IPv6 Direct · Block Overseas IPv6 Leaks (Recommended)"
+msgstr "仅国内 IPv6 直连 · 阻断海外 IPv6 防漏（推荐）"
+
+msgid "Enable IPv6 Transparent Proxy (Dual-Stack TProxy / TUN)"
+msgstr "开启 IPv6 透明代理（TProxy / TUN 双栈代理）"
+
+msgid "Allow All IPv6 Direct (Disable Overseas Leak Guard · Pure IPv6 / PT)"
+msgstr "完全放行 IPv6 直连（关闭海外防漏 · 纯 IPv6 专线 / 海外 PT）"
+
+msgid "Disable IPv6 Proxy (Keep Local IPv6 Direct)"
+msgstr "关闭 IPv6 代理（保留本地 IPv6 直连）"
+
+msgid "Keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so browsers fall back to proxied IPv4 in <1ms without leaking your real ISP location."
+msgstr "保留国内 IPv6 满速直连，同时毫秒级拒绝未代理的海外公网 IPv6，使浏览器在 <1ms 内无感回落至受代理保护的 IPv4，防止双栈网络暴露真实宽带位置。"
+
+msgid "Intercept LAN and router IPv6 traffic via TProxy/TUN. Ensure your active node supports IPv6 egress, or keep AAAA filtering enabled in Advanced DNS to prevent dual-stack timeouts:"
+msgstr "通过 TProxy / TUN 接管局域网与本机 IPv6 流量。请确认当前节点支持 IPv6 出站，否则建议保持高级 DNS 中的 AAAA 过滤开启以防连接超时："
+
+msgid "Keep local overseas IPv6 traffic direct without entering Return-Home proxy."
+msgstr "保留本地 IPv6 流量直连，不进入回国透明代理。"
+
+msgid "Do not proxy or block overseas IPv6 traffic. Use only on pure IPv6 dedicated lines, education networks, or overseas PT peers."
+msgstr "不代理也不拦截海外公网 IPv6 直连流量；仅建议在纯 IPv6 海外专线、教育网或海外 PT 做种场景下使用。"
+
+msgid "IPv6 TProxy option is hidden because kernel module kmod-nft-tproxy (IPv6) is not installed."
+msgstr "当前固件未安装 kmod-nft-tproxy (IPv6) 内核模块，已自动隐藏 IPv6 透明代理选项。"
+
+msgid "Route public STUN probes (UDP 3478/5349) through proxy ahead of domestic IP bypass so overseas pages cannot harvest your real domestic WAN IP. Uncheck (or exempt specific gaming devices) if domestic multiplayer NAT checks, domestic P2P calls, or Moonlight/Parsec traversal become strict."
+msgstr "在大陆网段直连前优先将公共 STUN 探测（UDP 3478/5349）送入代理，防止海外网页借国内 STUN 套取真实宽带 IP。若导致国服联机游戏 NAT 变严格、国内音视频会议或 Moonlight/Parsec 打洞受阻，可取消勾选或单独豁免游戏设备"
+
+msgid "Overseas IPv6 Leak Guard Disabled"
+msgstr "海外 IPv6 防漏护盾已关闭"
+
+msgid "Dual-stack LAN devices can connect directly to overseas IPv6 hosts via physical WAN. Use only for pure IPv6 dedicated lines or overseas PT, otherwise your real ISP location may be exposed."
+msgstr "双栈网络下局域网设备将通过物理 WAN 直接连接海外 IPv6 目标；仅建议用于纯 IPv6 专线或海外 PT 场景，否则可能暴露真实宽带位置。"
+
+msgid "WAN has global IPv6; switch IPv6 Traffic Policy to 'Block Overseas IPv6 Leaks' to prevent direct fallback"
+msgstr "WAN 存在公网 IPv6；建议将“IPv6 流量策略”设为“仅国内 IPv6 直连 · 阻断海外 IPv6 防漏”以防直连泄漏"
+
+msgid "Control whether LAN client devices enter transparent proxy. Uncheck to keep all LAN devices 100% native direct without DNS hijacking (ideal when serving only explicit Local Socks/HTTP ports or router localhost proxy); to proxy only selected LAN devices, keep enabled and use Whitelist Proxy Mode."
+msgstr "控制局域网下挂客户端设备是否进入透明代理。取消勾选后全屋局域网设备保持 100% 原生直连且不劫持 DNS（适合仅提供“本地 Socks”显式代理或仅路由器本机代理）；若只需代理指定设备，请保持勾选并在设备访问控制中开启白名单代理模式。"
+
+msgid "All Proxy Ingresses Disabled"
+msgstr "所有代理流量入口均已关闭"
+
+msgid "Localhost Proxy, Client Proxy, and Local Socks are all off; the proxy core will sit idle with zero traffic. Enable at least one ingress."
+msgstr "“本机代理”、“客户端代理”与“本地 Socks”均未开启，代理核心启动后将处于零流量待机状态；请至少开启一项流量入口。"
+
+msgid "Explicit Local Socks/HTTP Gateway Mode"
+msgstr "纯显式 Socks/HTTP 代理网关模式"
+
+msgid "Transparent proxy (Localhost & Client) is off. All LAN devices and router traffic stay 100% native direct; only apps explicitly configured to use Local Socks ports enter the proxy."
+msgstr "透明代理（本机与客户端）均已关闭，局域网设备与路由器自身保持 100% 原生直连；仅显式填写“本地 Socks”端口的应用走代理。"
+
+msgid "LAN Client Transparent Proxy Disabled"
+msgstr "客户端透明代理已关闭"
+
+msgid "All LAN client devices stay 100% native direct without DNS hijacking; only router localhost traffic (and any enabled Local Socks ports) uses the proxy."
+msgstr "局域网下挂设备保持 100% 原生直连且不劫持 DNS；当前仅路由器本机流量（及已启用的本地 Socks 端口）走代理。"
+
+msgid "LAN client devices currently stay 100% native direct and device rules below are paused."
+msgstr "局域网下挂设备当前保持 100% 物理直连，下方的设备分流与白名单规则暂不生效。"
+
+msgid "Enable in Forwarding Settings"
+msgstr "前往转发设置开启"

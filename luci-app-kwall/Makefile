@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-kwall
 PKG_VERSION:=1.0
-PKG_RELEASE:=34
+PKG_RELEASE:=35
 PKG_PO_VERSION:=$(PKG_VERSION)
 
 LUCI_TITLE:=LuCI support for KWall (Kill Wall)

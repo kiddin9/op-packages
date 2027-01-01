@@ -152,12 +152,10 @@ end
 SINGLETON_STYPES = {
 	global = true,
 	global_other = true,
-	global_delay = true,
 	global_forwarding = true,
 	global_singbox = true,
 	global_rules = true,
 	global_subscribe = true,
-	global_app = true,
 }
 
 function resolve_uci_section(cursor, config, section, create_if_missing)
@@ -1148,7 +1146,7 @@ function get_github_direct_mirrors(url)
 			list[#list + 1] = cand
 		end
 	end
-	local custom_m = trim(uci_get_c("@global_other[0]", "gh_mirror") or uci_get_c("@global_app[0]", "gh_mirror") or "")
+	local custom_m = trim(uci_get_c("@global_other[0]", "gh_mirror") or "")
 	if custom_m ~= "" and custom_m:match("^https?://[%w%.%-_:%[%]]+") then
 		add(custom_m:gsub("/+$", "") .. "/" .. u)
 	end

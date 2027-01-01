@@ -1,8 +1,15 @@
 <%
 local api = require "luci.kwall.api"
 local has_shunt_core = api.finded_com("sing-box") and true or false
+local client_proxy_off = (api.uci_get_c("@global[0]", "client_proxy") == "0")
 -%>
 <link rel="stylesheet" href="<%=resource%>/view/kwall/views/global_lan_devices_0.css?v=<%=pcdata((api or require('luci.kwall.api')).get_version())%>" />
+<% if client_proxy_off then %>
+<div class="alert-message warning pw-inline-alert" style="margin-bottom:10px;">
+	<div class="pw-alert-body"><b><%:LAN Client Transparent Proxy Disabled%></b>：<%:LAN client devices currently stay 100% native direct and device rules below are paused.%>
+	<a href="<%=api.url('other')%>?tab=forwarding" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;"><%:Enable in Forwarding Settings%> →</a></div>
+</div>
+<% end %>
 
 <div class="cbi-section">
 	<h3><%:Kernel LAN Access Mode & Shunt Linkage%></h3>

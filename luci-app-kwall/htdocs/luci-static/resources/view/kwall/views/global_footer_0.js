@@ -83,11 +83,38 @@ let global_id = "" + __KWL_C_global_footer_0.V.sid + "";
 			toggleFieldRow(null, "dns_redirect", !coopChk.checked);
 			toggleFieldRow(null, "dns_coop_port", coopChk.checked);
 		}
-		const ipv6TpChk = document.querySelector('input[type="checkbox"][name$=".ipv6_tproxy"]');
-		if (ipv6TpChk) {
-			toggleFieldRow(null, "ipv6_leak_guard", !ipv6TpChk.checked);
+		const ipv6PolSel = document.querySelector('select[name$="._ipv6_policy"]');
+		if (ipv6PolSel) {
+			const mode = ipv6PolSel.value || "leak_guard";
+			const elG = document.getElementById("pw_v6pol_desc_guard");
+			const elT = document.getElementById("pw_v6pol_desc_tproxy");
+			const elP = document.getElementById("pw_v6pol_desc_passthrough");
+			if (elG) elG.style.display = (mode === "leak_guard") ? "inline" : "none";
+			if (elT) elT.style.display = (mode === "tproxy") ? "inline" : "none";
+			if (elP) elP.style.display = (mode === "passthrough") ? "inline" : "none";
 		}
 	}
+
+	window.pwSwitchOtherTab = function(tabName) {
+		switchGlobalSubTab(tabName || "Socks");
+		return false;
+	};
+
+	window.pwJumpToFilterV6 = function() {
+		switchGlobalSubTab("adv");
+		const inp = document.querySelector('[name$=".filter_proxy_ipv6"], [id$=".filter_proxy_ipv6"]');
+		const row = (inp && inp.closest && inp.closest(".cbi-value"))
+			|| document.querySelector('[id$="-filter_proxy_ipv6"].cbi-value');
+		if (row) {
+			if (row.scrollIntoView) row.scrollIntoView({ behavior: "smooth", block: "center" });
+			if (row.classList) {
+				row.classList.remove("pw-focus-pulse");
+				void row.offsetWidth;
+				row.classList.add("pw-focus-pulse");
+			}
+		}
+		return false;
+	};
 
 	function evaluateLiveGuardrails() {
 		syncOtherPageDepends();
@@ -95,10 +122,12 @@ let global_id = "" + __KWL_C_global_footer_0.V.sid + "";
 		if (!box) return;
 
 		const engineSel = document.querySelector('select[name$=".proxy_engine"]');
+		const localChk = document.querySelector('input[type="checkbox"][name$=".localhost_proxy"]');
+		const clientChk = document.querySelector('input[type="checkbox"][name$=".client_proxy"]');
 		const socksChk = document.querySelector('input[type="checkbox"][name$=".socks_enabled"]');
 		const coopChk = document.querySelector('input[type="checkbox"][name$=".dns_coop_enable"]');
 		const coopPortInp = document.querySelector('input[name$=".dns_coop_port"]');
-		const ipv6TpChk = document.querySelector('input[type="checkbox"][name$=".ipv6_tproxy"]');
+		const ipv6PolSel = document.querySelector('select[name$="._ipv6_policy"]');
 		const filterV6Chk = document.querySelector('input[type="checkbox"][name$=".filter_proxy_ipv6"]');
 		const tcpNoRedir = document.querySelector('input[name$=".tcp_no_redir_ports"], select[name$=".tcp_no_redir_ports"]');
 		const udpNoRedir = document.querySelector('input[name$=".udp_no_redir_ports"], select[name$=".udp_no_redir_ports"]');
@@ -106,12 +135,37 @@ let global_id = "" + __KWL_C_global_footer_0.V.sid + "";
 		const engine = engineSel ? engineSel.value : "standard";
 		const socksOn = socksChk ? socksChk.checked : false;
 		const coopOn = coopChk ? coopChk.checked : false;
-		const ipv6TpOn = ipv6TpChk ? ipv6TpChk.checked : false;
+		const ipv6Pol = ipv6PolSel ? ipv6PolSel.value : "leak_guard";
+		const ipv6TpOn = (ipv6Pol === "tproxy");
 		const filterV6On = filterV6Chk ? filterV6Chk.checked : true;
 		const hasPortEx = (tcpNoRedir && tcpNoRedir.value && tcpNoRedir.value !== "disable")
 			|| (udpNoRedir && udpNoRedir.value && udpNoRedir.value !== "disable");
 
 		const alerts = [];
+
+		if (localChk && clientChk) {
+			if (!localChk.checked && !clientChk.checked) {
+				if (!socksOn) {
+					alerts.push({
+						level: "warning",
+						title: "" + _kwlT("All Proxy Ingresses Disabled") + "",
+						text: "" + _kwlT("Localhost Proxy, Client Proxy, and Local Socks are all off; the proxy core will sit idle with zero traffic. Enable at least one ingress.") + ""
+					});
+				} else {
+					alerts.push({
+						level: "notice",
+						title: "" + _kwlT("Explicit Local Socks/HTTP Gateway Mode") + "",
+						text: "" + _kwlT("Transparent proxy (Localhost & Client) is off. All LAN devices and router traffic stay 100% native direct; only apps explicitly configured to use Local Socks ports enter the proxy.") + ""
+					});
+				}
+			} else if (localChk.checked && !clientChk.checked) {
+				alerts.push({
+					level: "notice",
+					title: "" + _kwlT("LAN Client Transparent Proxy Disabled") + "",
+					text: "" + _kwlT("All LAN client devices stay 100% native direct without DNS hijacking; only router localhost traffic (and any enabled Local Socks ports) uses the proxy.") + ""
+				});
+			}
+		}
 
 		if (PW_TOTAL_RAM_MB > 0 && PW_TOTAL_RAM_MB <= 256) {
 			const extraProcs = (socksOn ? Math.max(1, PW_INIT_SOCKS_CNT) : 0);
@@ -150,6 +204,12 @@ let global_id = "" + __KWL_C_global_footer_0.V.sid + "";
 				level: "warning",
 				title: "" + _kwlT("IPv6 Dual-Stack Blackhole Risk") + "",
 				text: "" + _kwlT("IPv6 TProxy is enabled while 'Filter Proxy Host IPv6' is off. If your active proxy node lacks IPv6 egress, AAAA connections may stall.") + ""
+			});
+		} else if (ipv6PolSel && ipv6Pol === "passthrough" && document.getElementById("pw_v6pol_desc_guard")) {
+			alerts.push({
+				level: "notice",
+				title: "" + _kwlT("Overseas IPv6 Leak Guard Disabled") + "",
+				text: "" + _kwlT("Dual-stack LAN devices can connect directly to overseas IPv6 hosts via physical WAN. Use only for pure IPv6 dedicated lines or overseas PT, otherwise your real ISP location may be exposed.") + ""
 			});
 		}
 

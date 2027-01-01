@@ -97,11 +97,8 @@ local init_is_rh = api.is_returnhome_mode()
 local init_mode_badge = ""
 if init_node_id ~= "" then
 	if init_is_shunt then
-		local nsec = map:get(init_node_id)
 		if init_is_rh then
 			init_mode_badge = translate("Return-to-China Scenario")
-		elseif nsec and nsec.simple_takeover == "0" then
-			init_mode_badge = translate("Hybrid Shunt")
 		end
 	else
 		local chn_m = map:get("@global[0]", "chn_list") or (init_is_rh and "proxy" or "direct")

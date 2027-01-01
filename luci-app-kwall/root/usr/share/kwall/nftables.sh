@@ -557,9 +557,6 @@ setup_input_guard_chain() {
 	nft "add chain $NFTABLE_NAME KWL_INPUT_GUARD" 2>/dev/null
 	nft "flush chain $NFTABLE_NAME KWL_INPUT_GUARD" 2>/dev/null
 
-	local intranet_only=$(config_n_get @global[0] intranet_allowed 1)
-	[ "$intranet_only" = "1" ] || return 0
-
 	local p_list=""
 	local cand p
 	local _ig_redir="${REDIR_PORT:-$(get_cache_var "REDIR_PORT")}"
@@ -1503,11 +1500,6 @@ set_tproxy_sysctl() {
 }
 
 add_firewall_rule() {
-	local bypass_node=$(config_n_get @global_other[0] bypass_node 1)
-	# Keep ISP DNS exceptions separate from any cached node addresses.
-	if [ "$bypass_node" = "0" ]; then
-		local NFTSET_VPS=kwl_isp_dns NFTSET_VPS6=kwl_isp_dns6
-	fi
 	echolog "开始加载 nftables 防火墙规则..."
 	gen_nft_tables
 	add_script_mwan3
@@ -1679,7 +1671,7 @@ add_firewall_rule() {
 	}
 
 	# 同步写入所有字面量节点IP（纯内存正则无DNS阻塞），防止首包与快照竞争
-	[ "$bypass_node" != "0" ] && filter_vpsip >/dev/null 2>&1
+	filter_vpsip >/dev/null 2>&1
 
 	if [ "${TCP_PROXY_WAY}" = "redirect" ]; then
 		unset is_tproxy
@@ -1711,7 +1703,7 @@ add_firewall_rule() {
 	nft "flush chain $NFTABLE_NAME KWL_DNS"
 	nft "add chain $NFTABLE_NAME KWL_DNS_BLOCK6"
 	nft "flush chain $NFTABLE_NAME KWL_DNS_BLOCK6"
-	if [ "${DNS_COOP_ENABLE:-0}" != "1" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
+	if [ "$CLIENT_PROXY" = "1" ] && [ "${DNS_COOP_ENABLE:-0}" != "1" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
 		nft "add rule $NFTABLE_NAME mangle_prerouting ip6 saddr @${NFTSET_LAN6} meta l4proto { tcp, udp } th dport 853 jump KWL_DNS_BLOCK6 comment \"KWL_DNS\""
 	fi
 	local _eff_tcp_mode="$TCP_PROXY_MODE"
@@ -1737,7 +1729,7 @@ add_firewall_rule() {
 	set_cache_var "CAPTURE_HAS_WHITE6" "0"
 	set_cache_var "CAPTURE_HAS_CHN6" "0"
 	set_cache_var "CAPTURE_HAS_V6_GUARD" "0"
-	if [ "$v6_guard_active" = "1" ]; then
+	if [ "$v6_guard_active" = "1" ] && [ "$CLIENT_PROXY" = "1" ]; then
 		nft "add chain $NFTABLE_NAME KWL_V6_GUARD"
 		nft "flush chain $NFTABLE_NAME KWL_V6_GUARD"
 		nft "add rule $NFTABLE_NAME KWL_V6_GUARD meta l4proto ipv6-icmp counter return"
@@ -1763,7 +1755,7 @@ add_firewall_rule() {
 		echolog "  - 双栈防漏护盾：已启用（国内 IPv6 满速直连保留，海外 IPv6 快速回落代理 IPv4）"
 	fi
 	[ "$webrtc_guard_active" = "1" ] && echolog "  - WebRTC 防漏保护：已启用（阻断公共 STUN 旁路探测真实宽带 IP）"
-	if [ "${DNS_COOP_ENABLE:-0}" = "1" ]; then
+	if [ "$CLIENT_PROXY" != "1" ] || [ "${DNS_COOP_ENABLE:-0}" = "1" ]; then
 		:
 	elif [ "$(config_n_get @global[0] dns_redirect "1")" = "0" ]; then
 		#Only hijack when dest address is local IP
@@ -2110,29 +2102,6 @@ add_firewall_rule() {
 
 		# 加载路由器自身代理 UDP
 		if [ -n "$NODE" ]; then
-			_proxy_udp_access() {
-				[ -n "${2}" ] || return 0
-				if echo "${2}" | grep -q -v ':'; then
-					nft "get element $NFTABLE_NAME $NFTSET_LAN {${2}}" >/dev/null 2>&1
-					[ $? = 0 ] && {
-						echolog "  - 上游 DNS 服务器 ${2} 已在直接访问的列表中，不强制向 UDP 代理转发对该服务器 UDP/${3} 端口的访问"
-						return 0
-					}
-					nft "insert rule $NFTABLE_NAME KWL_OUTPUT_MANGLE ip protocol udp ip daddr ${2} udp dport ${3} counter jump KWL_RULE"
-					nft "insert rule $NFTABLE_NAME KWL_MANGLE ip protocol udp iif lo ip daddr ${2} $(REDIRECT $REDIR_PORT TPROXY4 UDP) comment \"本机\""
-					echolog "  - [$?]将上游 DNS 服务器 ${2}:${3} 加入到路由器自身代理的 UDP 转发链"
-				else
-					nft "get element $NFTABLE_NAME $NFTSET_LAN6 {${2}}" >/dev/null 2>&1
-					[ $? = 0 ] && {
-						echolog "  - 上游 DNS 服务器 ${2} 已在直接访问的列表中，不强制向 UDP 代理转发对该服务器 UDP/${3} 端口的访问"
-						return 0
-					}
-					nft "insert rule $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6 meta l4proto udp ip6 daddr ${2} udp dport ${3} counter jump KWL_RULE"
-					nft "insert rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp iif lo ip6 daddr ${2} $(REDIRECT $REDIR_PORT TPROXY6 UDP) comment \"本机\""
-					echolog "  - [$?]将上游 DNS 服务器 [${2}]:${3} 加入到路由器自身代理的 UDP 转发链，请确保您的节点支持IPv6，并开启IPv6透明代理！"
-				fi
-			}
-			[ -n "${UDP_PROXY_DNS}" ] && hosts_foreach REMOTE_DNS _proxy_udp_access 53
 			[ -n "${LOCALHOST_UDP_PROXY_MODE}" ] && {
 				if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 					nft_rule_dual "KWL_OUTPUT_MANGLE" "ip protocol udp ip daddr" "$NFTSET_BLOCK" "counter reject"
@@ -2212,19 +2181,17 @@ add_firewall_rule() {
 		done
 	}
 
-	if [ "$bypass_node" != "0" ]; then
-		(
-			filter_vps_addr $(config_n_get $NODE address) $(config_n_get $NODE download_address)
-			filter_direct_node_list
-			[ -d "$TMP_PATH" ] && gen_include 2>/dev/null || true
-		) </dev/null >/dev/null 2>&1 &
-	fi
+	(
+		filter_vps_addr $(config_n_get $NODE address) $(config_n_get $NODE download_address)
+		filter_direct_node_list
+		[ -d "$TMP_PATH" ] && gen_include 2>/dev/null || true
+	) </dev/null >/dev/null 2>&1 &
 
 	local _active_tun=$(get_cache_var "ACTIVE_TUN_MODE")
 	if [ -n "$_active_tun" ]; then
 		nft "insert rule $NFTABLE_NAME mangle_prerouting iifname \"kwl-tun\" counter return comment \"KWL_TUN\""
 		nft "insert rule $NFTABLE_NAME dstnat iifname \"kwl-tun\" counter return comment \"KWL_TUN\""
-		if [ "$_nft_rh" != "1" ]; then
+		if [ "$_nft_rh" != "1" ] && [ "$CLIENT_PROXY" = "1" ]; then
 			nft "add chain $NFTABLE_NAME KWL_ICMP"
 			nft "flush chain $NFTABLE_NAME KWL_ICMP"
 			nft "add rule $NFTABLE_NAME KWL_ICMP ip daddr @$NFTSET_LOCAL counter return"
@@ -2298,7 +2265,7 @@ delete_nftables_batch() {
 	local sets="$NFTSET_LOCAL $NFTSET_LOCAL6"
 	sets="$sets $NFTSET_WAN $NFTSET_WAN6"
 	sets="$sets $NFTSET_LAN $NFTSET_LAN6 $NFTSET_LAN_PROXY $NFTSET_LAN_PROXY6"
-	sets="$sets $NFTSET_VPS $NFTSET_VPS6 kwl_isp_dns kwl_isp_dns6"
+	sets="$sets $NFTSET_VPS $NFTSET_VPS6"
 	sets="$sets $NFTSET_SHUNT $NFTSET_SHUNT6"
 	sets="$sets $NFTSET_SHUNT_STATIC $NFTSET_SHUNT6_STATIC"
 	sets="$sets $NFTSET_GFW $NFTSET_GFW6"
@@ -2486,10 +2453,6 @@ nft_clear_reload_guard() {
 nft_enter_reload_guard() {
 	[ -z "$(command -v config_n_get)" ] && [ -f "$UTILS_PATH" ] && . "$UTILS_PATH"
 	command -v nft >/dev/null 2>&1 || return 0
-	[ "$(config_n_get @global_forwarding[0] reload_leak_guard 1)" = "1" ] || {
-		nft_clear_reload_guard
-		return 0
-	}
 	[ "$(config_n_get @global[0] enabled 0)" = "1" ] || {
 		nft_clear_reload_guard
 		return 0
@@ -2854,11 +2817,11 @@ arg1=$1
 case $arg1 in
 filter_vps_addr)
 	[ -z "$(command -v config_n_get)" ] && . "$UTILS_PATH"
-	[ "$(config_n_get @global_other[0] bypass_node 1)" = "0" ] || filter_vps_addr "$@"
+	filter_vps_addr "$@"
 	;;
 filter_direct_node_list)
 	[ -z "$(command -v config_n_get)" ] && . "$UTILS_PATH"
-	[ "$(config_n_get @global_other[0] bypass_node 1)" = "0" ] || filter_direct_node_list
+	filter_direct_node_list
 	;;
 mwan3_start)
 	mwan3_start

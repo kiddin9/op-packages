@@ -74,11 +74,6 @@ procd_hot_sync() {
 boot_func() {
 	rm -f "${LOCK_PATH}/${CONFIG}_ready.lock"
 	if ! all_disabled; then
-		local delay=$(uci -q get ${CONFIG}.@global_delay[0].start_delay || echo 0)
-		if [ "$delay" -gt 0 ] 2>/dev/null; then
-			echolog "执行启动延时 $delay 秒后再启动!"
-			sleep "$delay"
-		fi
 		local _w=0
 		while [ "$_w" -lt 10 ]; do
 			if [ -n "$(ip route show default 2>/dev/null)" ] || [ -n "$(ip -6 route show default 2>/dev/null)" ]; then

@@ -143,17 +143,14 @@ local function set_node()
 					uci_set(type, "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://cloudflare-dns.com/dns-query,1.1.1.1")
 				end
 			end
-		elseif uci_get(type, "dns_mode_auto") ~= "0" then
-			local cur_dns_mode = uci_get(type, "dns_mode") or ""
-			if cur_dns_mode ~= "tcp" and cur_dns_mode ~= "udp" then
-				local has_sb = api.finded_com("sing-box")
-				local new_dns_mode = has_sb and "sing-box" or "tcp"
-				if cur_dns_mode ~= new_dns_mode then
-					uci_set(type, "dns_mode", new_dns_mode)
-					local cur_dm = uci_get(type, "v2ray_dns_mode")
-					if new_dns_mode == "sing-box" and (not cur_dm or cur_dm == "") then
-						uci_set(type, "v2ray_dns_mode", "doh")
-					end
+		else
+			local has_sb = api.finded_com("sing-box")
+			local new_dns_mode = has_sb and "sing-box" or "tcp"
+			if (uci_get(type, "dns_mode") or "") ~= new_dns_mode then
+				uci_set(type, "dns_mode", new_dns_mode)
+				local cur_dm = uci_get(type, "v2ray_dns_mode")
+				if new_dns_mode == "sing-box" and (not cur_dm or cur_dm == "") then
+					uci_set(type, "v2ray_dns_mode", "doh")
 				end
 			end
 		end

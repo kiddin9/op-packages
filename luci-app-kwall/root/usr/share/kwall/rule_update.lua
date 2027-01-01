@@ -52,7 +52,6 @@ local gfwlist_update = "0"
 local chnroute_update = "0"
 local chnroute6_update = "0"
 local chnlist_update = "0"
-local geosite_update = "0"
 
 local excluded_domain = {"apple.com","sina.cn","sina.com.cn","baidu.com","byr.cn","jlike.com","weibo.com","zhongsou.com","youdao.com","sogou.com","so.com","soso.com","aliyun.com","taobao.com","jd.com","qq.com","bing.com"}
 
@@ -1138,13 +1137,12 @@ else
 	pcall(api.record_logbook_recovery, "rule.update", "rules", "分流规则集拉取已恢复正常（当前均为最新版本）。")
 end
 
-local has_any_scheduled = (sched_gfwlist == "1" or sched_chnroute == "1" or sched_chnroute6 == "1" or sched_chnlist == "1" or sched_geosite == "1")
+local has_any_scheduled = (sched_gfwlist == "1" or sched_chnroute == "1" or sched_chnroute6 == "1" or sched_chnlist == "1")
 local covers_all_scheduled = has_any_scheduled
 	and (gfwlist_update == "1" or sched_gfwlist ~= "1")
 	and (chnroute_update == "1" or sched_chnroute ~= "1")
 	and (chnroute6_update == "1" or sched_chnroute6 ~= "1")
 	and (chnlist_update == "1" or sched_chnlist ~= "1")
-	and (geosite_update == "1" or sched_geosite ~= "1")
 if not is_auto_sync and covers_all_scheduled then
 	local sync_st = rule_had_error and "fail"
 		or (rule_had_warn and "warn" or (reboot == 1 and "ok" or "unchanged"))

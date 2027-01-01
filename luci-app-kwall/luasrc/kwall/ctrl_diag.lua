@@ -579,7 +579,6 @@ local function diag_domain()
 	if is_ip_target then
 		resolved_ips[1] = clean_target
 	elseif g_enabled then
-		local is_takeover_dns = is_shunt and ((uci_get(g_node, "simple_takeover") or "1") ~= "0")
 		local _has_timeout_bin = (fs.access("/usr/bin/timeout") or fs.access("/bin/timeout")) and true or false
 		local function wrap_ns_timeout(sec, inner_cmd)
 			if _has_timeout_bin then
@@ -622,7 +621,7 @@ local function diag_domain()
 				end
 			end
 		end
-		if is_takeover_dns then
+		if is_shunt then
 			query_clash_dns()
 			if #resolved_ips == 0 then query_local_nslookup() end
 		else
@@ -675,12 +674,11 @@ local function diag_domain()
 		local snode = uci_get(g_node) or {}
 		local eff_def = simple_util.get_effective_default_node(snode)
 		local global_fake = api.is_fakedns_enabled(snode)
-		local takeover = ((snode.simple_takeover or "1") ~= "0")
 		local def_lbl_shunt, def_v_shunt, def_id_shunt = resolve_target_display(eff_def, nil, "_direct")
 		local def_fake = global_fake and (def_v_shunt == "proxy")
 		local function apply_cl_hit(cl_hit)
 			if not cl_hit then return false end
-			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" and takeover then
+			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" then
 				return false
 			end
 			matched_rule = cl_hit.rule
@@ -701,15 +699,7 @@ local function diag_domain()
 			end
 			return true
 		end
-		local pre_phase = takeover and "pre_shunt" or "all"
-		local pre_opts = takeover and { is_returnhome = is_rh, phase = pre_phase } or {
-			is_returnhome = is_rh,
-			phase = pre_phase,
-			use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
-			use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
-			use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
-		}
-		apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, pre_opts))
+		apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, { is_returnhome = is_rh, phase = "pre_shunt" }))
 		uci_foreach("simple_shunt_rule", function(r)
 			if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
 			if #(simple_util.to_array(r.sources)) > 0 then return end
@@ -729,7 +719,7 @@ local function diag_domain()
 				end
 			end
 		end)
-		if matched_rule == "" and takeover then
+		if matched_rule == "" then
 			apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, { is_returnhome = is_rh, phase = "post_shunt" }))
 		end
 		if matched_rule == "" then
@@ -2055,11 +2045,10 @@ local function predict_static_route_for_host(clean_target, is_shunt, is_rh, g_no
 		local simple_util = require "luci.kwall.util_simple_shunt"
 		local snode = uci_get(g_node) or {}
 		local eff_def = simple_util.get_effective_default_node(snode)
-		local takeover = ((snode.simple_takeover or "1") ~= "0")
 		local def_lbl_shunt, def_v_shunt = resolve_target_display(eff_def, nil, "_direct")
 		local function apply_cl(cl_hit)
 			if not cl_hit then return false end
-			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" and takeover then return false end
+			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" then return false end
 			matched_rule = cl_hit.rule
 			if cl_hit.verdict == "block" then
 				verdict, out_lbl = "block", i18n.translate("Blackhole (Block)")
@@ -2070,14 +2059,7 @@ local function predict_static_route_for_host(clean_target, is_shunt, is_rh, g_no
 			end
 			return true
 		end
-		local pre_opts = takeover and { is_returnhome = is_rh, phase = "pre_shunt" } or {
-			is_returnhome = is_rh,
-			phase = "all",
-			use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
-			use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
-			use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
-		}
-		apply_cl(match_custom_rule_lists(clean_target, false, {}, pre_opts))
+		apply_cl(match_custom_rule_lists(clean_target, false, {}, { is_returnhome = is_rh, phase = "pre_shunt" }))
 		uci_foreach("simple_shunt_rule", function(r)
 			if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
 			if #(simple_util.to_array(r.sources)) > 0 then return end
@@ -2087,7 +2069,7 @@ local function predict_static_route_for_host(clean_target, is_shunt, is_rh, g_no
 				out_lbl, verdict = resolve_target_display(r.node, r.auto_keyword, eff_def)
 			end
 		end)
-		if matched_rule == "" and takeover then
+		if matched_rule == "" then
 			apply_cl(match_custom_rule_lists(clean_target, false, {}, { is_returnhome = is_rh, phase = "post_shunt" }))
 		end
 		if matched_rule == "" then
@@ -2213,7 +2195,6 @@ local function route_matrix_check(test_opts)
 	local is_rh = (test_opts and test_opts.is_rh ~= nil) and test_opts.is_rh or api.is_returnhome_mode()
 	local g_node = (test_opts and test_opts.g_node) or uci_get("@global[0]", "node") or ""
 	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
-	local is_takeover = is_shunt and ((uci_get(g_node, "simple_takeover") or "1") ~= "0")
 	local kb_active = (test_opts and test_opts.kb_active ~= nil) and test_opts.kb_active or (api.get_cache_var("SIMPLE_KERNEL_BYPASS") == "1")
 
 	local g_socks = (test_opts and test_opts.g_socks) or api.get_cache_var("GLOBAL_SOCKS_server") or ""
@@ -2270,7 +2251,7 @@ local function route_matrix_check(test_opts)
 		local is_fakeip = (ip4 ~= "" and (ip4:find("^198%.18%.") ~= nil or ip4:find("^198%.19%.") ~= nil))
 			or (ip6 ~= "" and ip6:lower():find("^2001:2:") ~= nil)
 
-		if is_takeover then
+		if is_shunt then
 			if not kb_active then
 				return "enter_core", nil, eff_ip
 			end
@@ -2289,7 +2270,6 @@ local function route_matrix_check(test_opts)
 			if is_fakeip then return "enter_core", nil, eff_ip end
 			if use_proxy and dns_rec.black then return "enter_core", "proxy_list", eff_ip end
 			if use_gfw and dns_rec.gfw then return "enter_core", "gfwlist", eff_ip end
-			if is_shunt and dns_rec.shunt then return "enter_core", nil, eff_ip end
 			if chn_m ~= "0" and dns_rec.chn then
 				local r_lbl = (site_host:match("%.cn$") or domain_in_list_file(site_host, "/usr/share/kwall/rules/chnlist")) and "chnlist" or "chnroute"
 				if chn_m == "direct" then
@@ -3969,12 +3949,12 @@ local function leak_shield_test()
 				v6_detail = i18n.translate("IPv6 routed cleanly via proxy exit") .. " (" .. prx_v6_ip .. ")"
 			end
 		else
-			if ipv6_guard_on or not ipv6_tproxy_on then
+			if ipv6_guard_on and not ipv6_tproxy_on then
 				v6_verdict = "safe"
 				v6_detail = i18n.translate("Dual-stack IPv6 Leak Guard active (overseas IPv6 blocked, domestic IPv6 direct)")
 			else
 				v6_verdict = "unsure"
-				v6_detail = i18n.translate("WAN has global IPv6; enable IPv6 Leak Guard to prevent direct fallback")
+				v6_detail = i18n.translate("WAN has global IPv6; switch IPv6 Traffic Policy to 'Block Overseas IPv6 Leaks' to prevent direct fallback")
 			end
 		end
 

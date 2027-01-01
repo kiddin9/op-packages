@@ -308,14 +308,9 @@ end
 
 local function ensure_normal_dns_mode()
 	local has_sb = api.finded_com("sing-box")
-	local cur_mode = uci_get("@global[0]", "dns_mode") or ""
-	if uci_get("@global[0]", "dns_mode_auto") ~= "0" and cur_mode ~= "tcp" and cur_mode ~= "udp" then
-		local target = has_sb and "sing-box" or "tcp"
-		if cur_mode ~= target then
-			uci_set("@global[0]", "dns_mode", target)
-		end
-	elseif cur_mode == "sing-box" and not has_sb then
-		uci_set("@global[0]", "dns_mode", "tcp")
+	local target = has_sb and "sing-box" or "tcp"
+	if (uci_get("@global[0]", "dns_mode") or "") ~= target then
+		uci_set("@global[0]", "dns_mode", target)
 	end
 end
 

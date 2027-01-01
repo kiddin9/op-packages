@@ -1533,7 +1533,7 @@ function check_kernel_bypass_safety(shunt_node)
 	if type(shunt_node) == "string" then
 		shunt_node = api.uci_get_c(shunt_node)
 	end
-	if not shunt_node or shunt_node.protocol ~= "_shunt" or (shunt_node.simple_takeover or "1") ~= "1" then
+	if not shunt_node or shunt_node.protocol ~= "_shunt" then
 		return false, "not_takeover"
 	end
 	if api.is_returnhome_mode() then
@@ -1578,9 +1578,6 @@ function is_cn_dns_fallback_enabled(shunt_node)
 	end
 	if not shunt_node or api.is_returnhome_mode() then
 		return false
-	end
-	if (shunt_node.simple_takeover or "1") == "0" then
-		return (api.uci_get_c("@global[0]", "chn_list") or "direct") == "direct"
 	end
 	local mode = shunt_node.simple_kernel_bypass or "auto"
 	return (mode ~= "0" and mode ~= "disable")
@@ -2190,83 +2187,6 @@ function summarize_rule(r)
 		return "-"
 	end
 	return table.concat(parts, " | ")
-end
-
--- Compatibility iterator for external DNS helpers (ChinaDNS-NG) when simple_takeover == "0"
-function foreach_shunt_compat(node_t, callback)
-	local eff_def = get_effective_default_node(node_t)
-	node_t["default_node"] = eff_def
-	api.uci_foreach_c("simple_shunt_rule", function(r)
-		if r.enabled == "0" or r.invert == "1" then return end
-		if #to_array(r.sources) > 0 then return end
-		if r.inbound and r.inbound ~= "" and (type(r.inbound) ~= "table" or #r.inbound > 0) then return end
-		if r.protocol and r.protocol ~= "" and (type(r.protocol) ~= "table" or #r.protocol > 0) then return end
-		if r.network and r.network ~= "" and r.network ~= "tcp,udp" then return end
-		if r.port and api.trim(r.port) ~= "" then return end
-		local target_node = r.node
-		if not target_node or target_node == "" then return end
-		if target_node == "_default" then
-			target_node = eff_def
-		elseif api.is_dynamic_shunt_target(target_node) then
-			local dcands = api.get_dynamic_shunt_candidates(target_node, r.auto_keyword, 1)
-			target_node = (dcands and dcands[1]) or eff_def
-		end
-
-		-- If primary node was deleted, promote first valid fallback or mark blackhole
-		if target_node ~= "_direct" and target_node ~= "_blackhole" then
-			local nsec = api.uci_get_c(target_node)
-			if not nsec then
-				local promoted = nil
-				for _, fb in ipairs(to_array(r.fallback_nodes)) do
-					if api.uci_get_c(fb) then
-						promoted = fb
-						break
-					end
-				end
-				target_node = promoted or "_blackhole"
-			end
-		end
-
-		local dom_lines = {}
-		for _, ident in ipairs(to_array(r.rule_sets)) do
-			local cat, name = ident:match("^([%a]+)/(.+)$")
-			if cat == "geosite" and name then
-				dom_lines[#dom_lines + 1] = "geosite:" .. name
-			end
-		end
-		for _, u in ipairs(to_array(r.rule_set_urls)) do
-			local spec = parse_ruleset_spec("local", u)
-			if spec and spec.category == "geosite" and spec.name then
-				dom_lines[#dom_lines + 1] = "geosite:" .. spec.name
-			end
-		end
-		for _, d in ipairs(to_array(r.domains)) do
-			if d:sub(1, 1) ~= "#" then
-				if d:find("^geosite[/:]") then
-					dom_lines[#dom_lines + 1] = "geosite:" .. d:sub(9)
-				elseif d:find("^rule%-set:") or d:find("^rs:") then
-					local spec = parse_ruleset_spec("local", d)
-					if spec and spec.category == "geosite" and spec.name then
-						dom_lines[#dom_lines + 1] = "geosite:" .. spec.name
-					end
-				elseif d:find("^full:") or d:find("^domain:") or d:find("^regexp:") then
-					dom_lines[#dom_lines + 1] = d
-				elseif d:find("^keyword:") then
-					-- ChinaDNS-NG group-dnl supports domain suffixes only; skip keyword tokens to avoid false TLD matches
-				else
-					dom_lines[#dom_lines + 1] = "domain:" .. d
-				end
-			end
-		end
-
-		local sid = r[".name"]
-		node_t[sid] = target_node
-		callback({
-			[".name"] = sid,
-			remarks = r.remarks or sid,
-			domain_list = table.concat(dom_lines, "\n"),
-		})
-	end)
 end
 
 -- Parse inbound tags ("tproxy", "socks")
@@ -2917,8 +2837,7 @@ function build_singbox_simple(ctx)
 	local primary_phase_rules = {}
 	local deferred_geoip_rules = {}
 	local covered_dns_geosite = {}
-	local is_takeover_mode = ((node.simple_takeover or "1") ~= "0")
-	local takeover_lists = is_takeover_mode and load_custom_rule_lists(is_returnhome) or nil
+	local takeover_lists = load_custom_rule_lists(is_returnhome)
 
 	local tcp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.tcp_proxy_drop_ports) or nil
 	local udp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.udp_proxy_drop_ports) or nil
@@ -4722,16 +4641,15 @@ function build_dns_query_path(map_or_uci)
 	}
 
 	if is_shunt then
-		local takeover = (nsec.simple_takeover or "1") ~= "0"
 		local global_fake = api.is_fakedns_enabled(nsec)
 		local crl = load_custom_rule_lists(is_rh)
-		if (not takeover) or crl.has_block or crl.has_direct or crl.has_user_proxy or crl.has_promoted_proxy then
+		if crl.has_block or crl.has_direct or crl.has_user_proxy or crl.has_promoted_proxy then
 			steps[#steps + 1] = {
 				kind = "list",
 				badge = i18n.translate("Pre-Match Lists"),
 				scope = "block_host / direct_host / proxy_host",
 				server = "NOERROR / " .. direct_addr .. " / " .. remote_addr,
-				note = takeover and i18n.translate("Highest-priority user domain overrides") or i18n.translate("Hybrid custom list priority"),
+				note = i18n.translate("Highest-priority user domain overrides"),
 			}
 		end
 

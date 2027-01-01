@@ -142,71 +142,6 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 			client_changed = true
 			mig_nodes = mig_nodes + 1
 		end
-		if s.override_address ~= nil or s.override_port ~= nil then
-			local ov_addr = trim(tostring(s.override_address or "")):gsub("^%[", ""):gsub("%]$", "")
-			local ov_port = tonumber(s.override_port)
-			local proto = tostring(s.protocol or "")
-			local is_sub = (tostring(s.add_mode or "0") == "2")
-			local locked = is_sub and parse_user_edited_set(s.user_edited) or nil
-			local orig = (is_sub and s.sub_orig and jsonc.parse(s.sub_orig)) or nil
-			if is_sub and type(orig) ~= "table" then orig = {} end
-			local function lock_mig_field(fk, old_v)
-				if not is_sub then return end
-				if orig[fk] == nil then
-					orig[fk] = (old_v ~= nil and old_v ~= "") and old_v or "__nil__"
-				end
-				locked[fk] = true
-			end
-			if ov_addr ~= "" and proto:sub(1, 1) ~= "_" then
-				local orig_host = trim(tostring(s.address or ""))
-				if orig_host ~= "" and not is_ip(orig_host) then
-					if (s.tls == "1" or s.reality == "1") and trim(tostring(s.tls_serverName or "")) == "" then
-						cur:set(cfg, sid, "tls_serverName", orig_host)
-						lock_mig_field("tls_serverName", "")
-					end
-					if s.transport == "ws" and trim(tostring(s.ws_host or "")) == "" then
-						cur:set(cfg, sid, "ws_host", orig_host)
-						lock_mig_field("ws_host", "")
-					elseif s.transport == "httpupgrade" and trim(tostring(s.httpupgrade_host or "")) == "" then
-						cur:set(cfg, sid, "httpupgrade_host", orig_host)
-						lock_mig_field("httpupgrade_host", "")
-					elseif s.transport == "http" and ((type(s.http_host) == "table" and #s.http_host == 0) or (type(s.http_host) ~= "table" and trim(tostring(s.http_host or "")) == "")) then
-						cur:set_list(cfg, sid, "http_host", { orig_host })
-						lock_mig_field("http_host", "")
-					elseif s.transport == "xhttp" and trim(tostring(s.xhttp_host or "")) == "" then
-						cur:set(cfg, sid, "xhttp_host", orig_host)
-						lock_mig_field("xhttp_host", "")
-					end
-				end
-				if ov_addr ~= orig_host then
-					cur:set(cfg, sid, "address", ov_addr)
-					lock_mig_field("address", orig_host)
-				end
-				if ov_port and ov_port >= 1 and ov_port <= 65535 and tostring(ov_port) ~= tostring(s.port or "") then
-					local old_p = tostring(s.port or "")
-					cur:set(cfg, sid, "port", tostring(ov_port))
-					lock_mig_field("port", old_p)
-				end
-			end
-			if is_sub and locked then
-				locked["override_address"] = nil
-				locked["override_port"] = nil
-				orig["override_address"] = nil
-				orig["override_port"] = nil
-				local lstr = format_user_edited_str(locked)
-				if lstr ~= "" then
-					cur:set(cfg, sid, "user_edited", lstr)
-					cur:set(cfg, sid, "sub_orig", jsonc.stringify(orig))
-				else
-					cur:delete(cfg, sid, "user_edited")
-					cur:delete(cfg, sid, "sub_orig")
-				end
-			end
-			cur:delete(cfg, sid, "override_address")
-			cur:delete(cfg, sid, "override_port")
-			client_changed = true
-			mig_nodes = mig_nodes + 1
-		end
 		for _, obs_k in ipairs({
 			"alter_id", "global_padding", "authenticated_length",
 			"plugin_enabled", "plugin", "plugin_opts",
@@ -290,12 +225,16 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 			cur:delete(cfg, sid, "force_https_soa")
 			client_changed = true
 		end
-		if tostring(gl.remote_rewrite_ttl or "") == "30" then
+		if cur:get(cfg, sid, "remote_rewrite_ttl") ~= nil then
 			cur:delete(cfg, sid, "remote_rewrite_ttl")
 			client_changed = true
 		end
 		if cur:get(cfg, sid, "dns_mode_auto") ~= nil then
 			cur:delete(cfg, sid, "dns_mode_auto")
+			client_changed = true
+		end
+		if cur:get(cfg, sid, "intranet_allowed") ~= nil then
+			cur:delete(cfg, sid, "intranet_allowed")
 			client_changed = true
 		end
 		if finded_com("sing-box") and (gl.dns_mode == "tcp" or gl.dns_mode == "udp") then
@@ -307,11 +246,25 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 		end
 	end)
 
-	-- 3b. Global forwarding legacy default COMMON_TCP_PORTS (split mail ports 465,587,993,995 out of Common Use)
+	-- 3b. Global forwarding & global_other legacy option cleanup
 	cur:foreach(cfg, "global_forwarding", function(gf)
 		local sid = gf[".name"]
-		if sid and gf.tcp_redir_ports == "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418" then
+		if not sid then return end
+		if gf.tcp_redir_ports == "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418" then
 			cur:set(cfg, sid, "tcp_redir_ports", "22,25,53,80,143,443,853,873,5222,8080,8443,9418")
+			client_changed = true
+		end
+		for _, fk in ipairs({ "reload_leak_guard", "udp_not_supported_behaviour", "bypass_node" }) do
+			if cur:get(cfg, sid, fk) ~= nil then
+				cur:delete(cfg, sid, fk)
+				client_changed = true
+			end
+		end
+	end)
+	cur:foreach(cfg, "global_other", function(go)
+		local sid = go[".name"]
+		if sid and cur:get(cfg, sid, "bypass_node") ~= nil then
+			cur:delete(cfg, sid, "bypass_node")
 			client_changed = true
 		end
 	end)
@@ -320,15 +273,7 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 	local del_gdelay_sids = {}
 	cur:foreach(cfg, "global_delay", function(gd)
 		local sid = gd[".name"]
-		if not sid then return end
-		for _, dk in ipairs({ "start_daemon", "start_service", "restart_week_mode", "restart_time_mode", "restart_interval_mode" }) do
-			if cur:get(cfg, sid, dk) ~= nil then
-				cur:delete(cfg, sid, dk)
-				client_changed = true
-			end
-		end
-		local sd = trim(tostring(gd.start_delay or ""))
-		if sd == "" or sd == "0" or sd == "1" then
+		if sid then
 			del_gdelay_sids[#del_gdelay_sids + 1] = sid
 		end
 	end)

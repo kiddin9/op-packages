@@ -140,10 +140,6 @@ local function rule_update_status()
 	http_write_json({ running = running, status = state, log = log_txt })
 end
 
-local function rollback_rules()
-	http_write_json_error()
-end
-
 local ALLOWED_SERVER_UPDATE_KEYS = {
 	enable = true, remarks = true, type = true, protocol = true, custom = true,
 }
@@ -910,7 +906,7 @@ local function classify_uci_block(b)
 	elseif b.stype == "simple_shunt_rule" or b.stype == "lan_acl" then
 		return "shunt_rules"
 	else
-		-- global, global_forwarding, global_subscribe, global_rules, global_delay, global_singbox, global_other, global_app, socks
+		-- global, global_forwarding, global_subscribe, global_rules, global_singbox, global_other, socks
 		return "dns_system"
 	end
 end
@@ -2571,7 +2567,6 @@ end
 
 M.rule_update_status = rule_update_status
 M.srs_inspector = srs_inspector
-M.rollback_rules = rollback_rules
 M.server_update_config = server_update_config
 M.save_server_user_quick = save_server_user_quick
 M.save_server_quick = save_server_quick

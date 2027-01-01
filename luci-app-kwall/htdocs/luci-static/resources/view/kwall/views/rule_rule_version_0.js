@@ -270,23 +270,3 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 		};
 		document.addEventListener("DOMContentLoaded", function() { setTimeout(function() { window.pwLoadExternalRulesets(); }, 120); });
 	})();
-
-	function rollback_rules(btn, type) {
-		var ori_val = btn.value;
-		btn.disabled = true;
-		btn.value = '' + _kwlT("Rollbacking...") + '';
-		XHR.get('' + __KWL_C_rule_rule_version_0.V.url_rollback_rules + '', {
-			type: type
-			},
-			function(x, data) {
-				if (x && x.status == 200 && data && data.code == 1) {
-					if (window.pwToast) window.pwToast("" + _kwlT("Success") + "", "info"); else alert("" + _kwlT("Success") + "");
-					window.location.reload();
-				} else {
-					if (window.pwToast) window.pwToast("" + _kwlT("Error") + "", "info"); else alert("" + _kwlT("Error") + "");
-					btn.disabled = false;
-					btn.value = ori_val;
-				}
-			}
-		);
-	}

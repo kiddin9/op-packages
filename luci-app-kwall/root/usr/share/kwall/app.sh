@@ -194,7 +194,7 @@ resolve_effective_dot_doq() {
 
 run_singbox() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
-	local dns_listen_port direct_dns_listen_port realip_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
+	local dns_listen_port direct_dns_listen_port realip_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy dns_cache dns_socks_address dns_socks_port
 	local loglevel log_file config_file server_host server_port no_run use_direct_list use_proxy_list use_block_list use_gfw_list chn_list udp_proxy_drop_ports run_in_global tun_mode
 	eval_set_val "$@"
 	if [ -z "$SINGBOX_BIN" ]; then
@@ -313,7 +313,6 @@ run_singbox() {
 
 	[ -n "$remote_dns_client_ip" ] && json_add_string "remote_dns_client_ip" "${remote_dns_client_ip}"
 	[ "$remote_fakedns" = "1" ] && json_add_string "remote_dns_fake" "1"
-	[ -n "$remote_rewrite_ttl" ] && json_add_string "remote_rewrite_ttl" "${remote_rewrite_ttl}"
 	[ -n "$chn_list" ] && json_add_string "chn_list" "$chn_list"
 	[ -n "$use_direct_list" ] && json_add_string "use_direct_list" "$use_direct_list"
 	[ -n "$use_proxy_list" ] && json_add_string "use_proxy_list" "$use_proxy_list"
@@ -747,7 +746,6 @@ start_global() {
 					NEXT_DNS_LISTEN_PORT=$(expr $REALIP_DNS_PORT + 1)
 				fi
 			fi
-			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl 30)"
 		}
 		_args="${_args} use_direct_list=$USE_DIRECT_LIST use_proxy_list=$USE_PROXY_LIST use_block_list=$USE_BLOCK_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
 		if [ "${SIMPLE_TRAFFIC_TAKEOVER:-$SIMPLE_DNS_PASSTHROUGH}" = "1" ]; then
@@ -1214,8 +1212,7 @@ detect_boot_catchup_rules() {
 	local chn_u=$(config_n_get @global_rules[0] chnroute_update 1)
 	local chn6_u=$(config_n_get @global_rules[0] chnroute6_update 1)
 	local chnl_u=$(config_n_get @global_rules[0] chnlist_update 1)
-	local geo_u=$(config_n_get @global_rules[0] geosite_update 0)
-	if [ "$gfw_u" = "0" ] && [ "$chn_u" = "0" ] && [ "$chn6_u" = "0" ] && [ "$chnl_u" = "0" ] && [ "$geo_u" = "0" ]; then
+	if [ "$gfw_u" = "0" ] && [ "$chn_u" = "0" ] && [ "$chn6_u" = "0" ] && [ "$chnl_u" = "0" ]; then
 		return 1
 	fi
 	local state_file="${PW_RULE_SYNC_STATE_FILE:-${APP_PATH}/rules/.last_update}"
@@ -1732,7 +1729,6 @@ start_dns() {
 				USE_FAKEDNS=0
 				echolog "  * 当前处于智能优选或跨进程透明代理模式，独立 DNS 进程不共享 FakeIP 映射表，已自动回退为真实远程 DNS 解析。"
 			}
-			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl 30)"
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
 			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
 			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
@@ -1767,13 +1763,6 @@ start_dns() {
 			run_singbox ${_args} || return 1
 		}
 	;;
-	udp)
-		UDP_PROXY_DNS=1
-		local china_ng_listen_port=${NEXT_DNS_LISTEN_PORT}
-		local china_ng_trust_dns="udp://${REMOTE_DNS}"
-		TUN_DNS=${REMOTE_DNS}
-		echolog "  - udp://${TUN_DNS}"
-	;;
 	tcp)
 		TCP_PROXY_DNS=1
 		local china_ng_listen_port=${NEXT_DNS_LISTEN_PORT}
@@ -1787,10 +1776,9 @@ start_dns() {
 	[ -n "${resolve_dns_log}" ] && echolog "  - ${resolve_dns_log}"
 
 	[ -n "${TCP_PROXY_DNS}" ] && echolog "  * 请确认上游 DNS 支持 TCP 查询，如非直连地址，确保 TCP 代理打开，并且已经正确转发！"
-	[ -n "${UDP_PROXY_DNS}" ] && echolog "  * 请确认上游 DNS 支持 UDP 查询并已使用 UDP 节点，如上游 DNS 非直连地址，确保 UDP 代理打开，并且已经正确转发！"
 
 	run_chinadns_ng() {
-		local _flag _listen_port _dns_local _dns_trust _no_ipv6_trust _use_direct_list _use_proxy_list _use_block_list _gfwlist _chnlist _default_mode _default_tag _no_logic_log _node _filter_https _log _returnhome
+		local _flag _listen_port _dns_local _dns_trust _no_ipv6_trust _use_direct_list _use_proxy_list _use_block_list _gfwlist _chnlist _default_mode _default_tag _no_logic_log _log _returnhome
 		eval_set_val "$@"
 		local _cng_bin
 		_cng_bin="$(first_type chinadns-ng)"
@@ -1813,8 +1801,6 @@ start_dns() {
 			-DEFAULT_MODE "${_default_mode}" \
 			-DEFAULT_TAG "${_default_tag}" \
 			-NO_LOGIC_LOG "${_no_logic_log:-0}" \
-			-NODE "${_node}" \
-			-FILTER_HTTPS "${_filter_https:-0}" \
 			-LOG_FILE "${_log_file}" \
 			-RETURNHOME "${_returnhome:-0}" > "${_config_file}"
 		if [ "$?" != "0" ] || [ ! -s "${_config_file}" ]; then
@@ -1838,8 +1824,6 @@ start_dns() {
 				json_add_string "default_mode" "${_default_mode}"
 				json_add_string "default_tag" "${_default_tag}"
 				json_add_string "no_logic_log" "${_no_logic_log:-0}"
-				json_add_string "node" "${_node}"
-				json_add_string "filter_https" "${_filter_https:-0}"
 				json_add_string "log_file" "${_log_file}"
 				json_add_string "returnhome" "${_returnhome:-0}"
 				json_dump > "${GLOBAL_ACL_PATH}/chinadns_gen_args.json"
@@ -1881,8 +1865,6 @@ start_dns() {
 			_default_mode=${TCP_PROXY_MODE} \
 			_default_tag=$(config_n_get @global[0] chinadns_ng_default_tag none) \
 			_no_logic_log=0 \
-			_node=${NODE} \
-			_filter_https=0 \
 			_log=$(config_n_get @global[0] log_chinadns_ng 0) \
 			_returnhome=${_global_rh} || {
 			china_ng_listen=0
@@ -1892,6 +1874,7 @@ start_dns() {
 
 	local DNSMASQ_TUN_DNS=$(normalize_dns $TUN_DNS 53)
 	local RUN_NEW_DNSMASQ=${DNS_REDIRECT}
+	[ "$CLIENT_PROXY" != "1" ] && RUN_NEW_DNSMASQ=1
 	if [ "${DNS_COOP_ENABLE}" = "1" ]; then
 		local _coop_req="${DNS_COOP_PORT:-1253}"
 		if [ "$(check_port_exists "$_coop_req" tcp,udp)" = "0" ]; then
@@ -2078,7 +2061,7 @@ save_nft_runtime_env() {
 			USE_FAKEDNS REMOTE_FAKEDNS GLOBAL_SHUNT_NODE_FAKEDNS REALIP_DNS_PORT \
 			DNS_MODE DNS_REDIRECT DNS_REDIRECT_PORT \
 			DNS_COOP_ENABLE DNS_COOP_PORT \
-			TCP_PROXY_DNS UDP_PROXY_DNS \
+			TCP_PROXY_DNS \
 			REMOTE_DNS LOCAL_DNS DIRECT_DNS DEFAULT_DNS IPT_APPEND_DNS \
 			ISP_DNS ISP_DNS6 \
 			GLOBAL_DNSMASQ_PORT GLOBAL_DNSMASQ_CONF GLOBAL_DNSMASQ_CONF_PATH \
@@ -2675,7 +2658,7 @@ fast_core_reload() {
 	rm -f "$_test_log" "${TMP_PATH}/config_check_rejected" 2>/dev/null
 	_fr_t_gen="$(kwl_mono_ms)"
 
-	if [ "$NFT_READY" = "1" ] && [ "$(config_n_get @global_other[0] bypass_node 1)" != "0" ] && [ -x "$APP_PATH/nftables.sh" ]; then
+	if [ "$NFT_READY" = "1" ] && [ -x "$APP_PATH/nftables.sh" ]; then
 		"$APP_PATH/nftables.sh" filter_direct_node_list >/dev/null 2>&1
 		local _new_gn="$(config_n_get @global[0] node)"
 		if [ -n "$_new_gn" ]; then

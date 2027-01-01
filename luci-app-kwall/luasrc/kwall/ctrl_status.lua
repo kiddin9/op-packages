@@ -1320,14 +1320,7 @@ local function index_status()
 	e.is_returnhome = is_rh
 	if run_node ~= "" then
 		if e.is_shunt then
-			local nsec = uci_get(run_node)
-			if is_rh then
-				e.mode_badge = i18n.translate("Return-to-China Scenario")
-			elseif nsec and nsec.simple_takeover == "0" then
-				e.mode_badge = i18n.translate("Hybrid Shunt")
-			else
-				e.mode_badge = ""
-			end
+			e.mode_badge = is_rh and i18n.translate("Return-to-China Scenario") or ""
 		else
 			local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
 			local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")

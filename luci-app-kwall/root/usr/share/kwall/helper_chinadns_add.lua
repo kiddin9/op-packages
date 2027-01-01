@@ -14,8 +14,6 @@ local NO_IPV6_TRUST = var["-NO_IPV6_TRUST"]
 local DEFAULT_MODE = var["-DEFAULT_MODE"]
 local DEFAULT_TAG = var["-DEFAULT_TAG"]
 local NO_LOGIC_LOG = var["-NO_LOGIC_LOG"]
-local NODE = var["-NODE"]
-local FILTER_HTTPS = var["-FILTER_HTTPS"]
 local LOG_FILE = var["-LOG_FILE"]
 local RETURNHOME = var["-RETURNHOME"]
 
@@ -26,12 +24,10 @@ local datatypes = api.datatypes
 
 local TMP_PATH = api.TMP_PATH
 local RULES_PATH = "/usr/share/kwall/rules"
-local USER_RULES_PATH = "/etc/kwall/rules"
 local CACHE_RULES_PATH = api.CACHE_PATH .. "/user_rules"
 local FLAG_PATH = TMP_PATH .. "/acl/" .. FLAG
 local config_lines = {}
 local tmp_lines = {}
-local IS_SHUNT_NODE = api.uci_get_c(NODE, "protocol") == "_shunt"
 local IS_RETURNHOME = (RETURNHOME == "1") or (RETURNHOME ~= "0" and ((CHNLIST == "proxy") or (FLAG == "default" and api.is_returnhome_mode())))
 
 local function log(...)
@@ -80,25 +76,12 @@ local function insert_array_after(array1, array2, target)
 	merge_array(array1, array2)
 end
 
-local function get_geosite_dat_path()
-	local dir = api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
-	if dir:sub(-1) ~= "/" then dir = dir .. "/" end
-	local p = dir .. "geosite.dat"
-	if is_file_nonzero(p) then return p end
-	if is_file_nonzero("/tmp/etc/kwall_assets/geosite.dat") then return "/tmp/etc/kwall_assets/geosite.dat" end
-	if is_file_nonzero("/usr/share/v2ray/geosite.dat") then return "/usr/share/v2ray/geosite.dat" end
-	return nil
-end
-
--- Extract domain/full entries for requested geosite:<name>[@attr] tags from geosite.dat or cached Sing-Box .srs
-local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out)
+-- Extract domain/full entries for requested geosite:<name>[@attr] tags from cached Sing-Box .srs rule-sets
+local function expand_geosite_tags(specs, dest_table, lookup_table)
 	if not specs or #specs == 0 then return end
 	local wanted_by_code = {}
 	for _, raw in ipairs(specs) do
 		local raw_key = raw:lower()
-		if per_spec_out and not per_spec_out[raw_key] then
-			per_spec_out[raw_key] = { list = {}, seen = {} }
-		end
 		local code, attr = raw_key:match("^([^@]+)@(.+)$")
 		if not code then code = raw_key end
 		code = api.trim(code)
@@ -116,166 +99,13 @@ local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out
 		end
 	end
 	local function record_hit(r, clean)
-		if per_spec_out then
-			local bucket = per_spec_out[r.raw_key]
-			if bucket then
-				insert_unique(bucket.list, clean, bucket.seen)
-			end
-		end
 		if dest_table and lookup_table then
 			insert_unique(dest_table, clean, lookup_table)
 		end
 		r.matched = true
 	end
 
-	local dat_path = get_geosite_dat_path()
-	if dat_path then
-		local file = io.open(dat_path, "rb")
-		if file then
-			local size = file:seek("end") or 0
-			file:seek("set", 0)
-			local pos = 0
-			local function read_varint(limit)
-				local val, factor = 0, 1
-				for i = 1, 10 do
-					if pos >= limit then return nil end
-					local b = file:read(1)
-					if not b then return nil end
-					local byte = b:byte()
-					pos = pos + 1
-					val = val + (byte % 128) * factor
-					if byte < 128 then return val end
-					factor = factor * 128
-				end
-				return nil
-			end
-			local function skip_bytes(n, limit)
-				if n < 0 or pos + n > limit then return false end
-				pos = pos + n
-				return file:seek("set", pos) ~= nil
-			end
-			local function read_str(n, limit)
-				if n < 0 or pos + n > limit then return nil end
-				if n == 0 then return "" end
-				local s = file:read(n)
-				if not s or #s ~= n then return nil end
-				pos = pos + n
-				return s
-			end
-			local function skip_wire(wire, limit)
-				if wire == 0 then
-					return read_varint(limit) ~= nil
-				elseif wire == 1 then
-					return skip_bytes(8, limit)
-				elseif wire == 2 then
-					local l = read_varint(limit)
-					return l ~= nil and skip_bytes(l, limit)
-				elseif wire == 5 then
-					return skip_bytes(4, limit)
-				end
-				return false
-			end
-			local function parse_attr_key(end_pos)
-				local akey = nil
-				while pos < end_pos do
-					local tag = read_varint(end_pos)
-					if not tag then return nil end
-					local field, wire = math.floor(tag / 8), tag % 8
-					if field == 1 and wire == 2 then
-						local l = read_varint(end_pos)
-						if not l then return nil end
-						akey = read_str(l, end_pos)
-					else
-						if not skip_wire(wire, end_pos) then return nil end
-					end
-				end
-				return akey and akey:lower() or nil
-			end
-			local function parse_domain_msg(end_pos)
-				local dtype, dval, attrs = 0, nil, nil
-				while pos < end_pos do
-					local tag = read_varint(end_pos)
-					if not tag then return nil end
-					local field, wire = math.floor(tag / 8), tag % 8
-					if field == 1 and wire == 0 then
-						dtype = read_varint(end_pos) or 0
-					elseif field == 2 and wire == 2 then
-						local l = read_varint(end_pos)
-						if not l then return nil end
-						dval = read_str(l, end_pos)
-					elseif field == 3 and wire == 2 then
-						local l = read_varint(end_pos)
-						if not l or pos + l > end_pos then return nil end
-						local k = parse_attr_key(pos + l)
-						if k then
-							attrs = attrs or {}
-							attrs[k] = true
-						end
-					else
-						if not skip_wire(wire, end_pos) then return nil end
-					end
-				end
-				return dtype, dval, attrs
-			end
-
-			while pos < size do
-				local tag = read_varint(size)
-				if not tag then break end
-				local field, wire = math.floor(tag / 8), tag % 8
-				if field == 1 and wire == 2 then
-					local entry_len = read_varint(size)
-					if not entry_len or pos + entry_len > size then break end
-					local entry_end = pos + entry_len
-					local ctag = read_varint(entry_end)
-					if ctag and math.floor(ctag / 8) == 1 and (ctag % 8) == 2 then
-						local clen = read_varint(entry_end)
-						local ccode = clen and read_str(clen, entry_end) or nil
-						local reqs = ccode and wanted_by_code[ccode:lower()] or nil
-						if reqs then
-							while pos < entry_end do
-								local etag = read_varint(entry_end)
-								if not etag then break end
-								local ef, ew = math.floor(etag / 8), etag % 8
-								if ef == 2 and ew == 2 then
-									local dlen = read_varint(entry_end)
-									if not dlen or pos + dlen > entry_end then break end
-									local dtype, dval, attrs = parse_domain_msg(pos + dlen)
-									if (dtype == 2 or dtype == 3) and dval and dval ~= "" then
-										for _, r in ipairs(reqs) do
-											local ok_attr = true
-											if r.attr and r.attr ~= "" then
-												local has_a = (attrs ~= nil and attrs[r.attr] == true)
-												if r.attr_neg then
-													ok_attr = not has_a
-												else
-													ok_attr = has_a
-												end
-											end
-											if ok_attr then
-												local clean = api.get_std_domain(dval:lower())
-												if clean ~= "" and not clean:find("#") and not clean:find(":") then
-													record_hit(r, clean)
-												end
-											end
-										end
-									end
-								else
-									if not skip_wire(ew, entry_end) then break end
-								end
-							end
-						end
-					end
-					pos = entry_end
-					if not file:seek("set", pos) then break end
-				else
-					if not skip_wire(wire, size) then break end
-				end
-			end
-			file:close()
-		end
-	end
-
-	-- Fallback to cached Sing-Box .srs rule-sets if geosite.dat was unavailable or missed a tag
+	-- Expand via cached or built-in Sing-Box .srs rule-sets
 	local sb_bin = api.finded_com("sing-box")
 	if sb_bin then
 		for code, reqs in pairs(wanted_by_code) do
@@ -332,7 +162,7 @@ local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out
 					end
 				end
 				if not r.matched then
-					log(string.format("  * 自定义列表 geosite:%s 未找到本地规则库(geosite.dat 或已缓存 .srs)，已跳过", r.raw))
+					log(string.format("  * 自定义列表 geosite:%s 未找到本地已缓存 .srs 规则集，已跳过", r.raw))
 				end
 			end
 		end
@@ -371,9 +201,8 @@ local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 	local raw_tokens_blob = table.concat(src_tokens, "\n")
 	local tokens_digest = (api.md5_string and api.md5_string(raw_tokens_blob)) or (tostring(#src_tokens) .. ":" .. tostring(#raw_tokens_blob))
 	local cur_sig = table.concat({
-		"r76_uci_crl",
+		"r123_uci_crl",
 		tokens_digest,
-		file_sig(get_geosite_dat_path()),
 		eff_rh and "rh1" or "rh0"
 	}, "|")
 
@@ -436,8 +265,7 @@ config_lines = {
 	(fs.access("/proc/net/if_inet6") and "bind-addr ::" or "bind-addr 0.0.0.0"),
 	"bind-port " .. LISTEN_PORT,
 	"china-dns " .. DNS_LOCAL,
-	"trust-dns " .. DNS_TRUST,
-	tonumber(FILTER_HTTPS) == 1 and "filter-qtype 65" or ""
+	"trust-dns " .. DNS_TRUST
 }
 
 for i = 1, 7 do
@@ -445,12 +273,12 @@ for i = 1, 7 do
 end
 
 --自定义规则组，后声明的组具有更高优先级
---屏蔽列表（汇总自定义屏蔽与非接管分流黑洞域名，统一挂载至单个 group null）
-local block_dnl_files = {}
+--屏蔽列表
+local file_block_host = nil
 if USE_BLOCK_LIST == "1" then
-	local file_block_host = compile_user_domain_list("block_host", false)
-	if is_file_nonzero(file_block_host) then
-		block_dnl_files[#block_dnl_files + 1] = file_block_host
+	local compiled_block = compile_user_domain_list("block_host", false)
+	if is_file_nonzero(compiled_block) then
+		file_block_host = compiled_block
 	end
 end
 
@@ -479,16 +307,9 @@ if is_file_nonzero(file_vpslist) then
 	tmp_lines = {
 		"group vpslist",
 		"group-dnl " .. file_vpslist,
-		"group-upstream " .. DNS_LOCAL
+		"group-upstream " .. DNS_LOCAL,
+		"group-ipset " .. setflag .. "kwl_vps," .. setflag .. "kwl_vps6"
 	}
-	local BYPASS_NODE = api.uci_get_c("@global_other[0]", "bypass_node") or "1"
-	if BYPASS_NODE ~= "0" then
-		local sets = {
-			setflag .. "kwl_vps",
-			setflag .. "kwl_vps6"
-		}
-		table.insert(tmp_lines, "group-ipset " .. table.concat(sets, ","))
-	end
 	insert_array_after(config_lines, tmp_lines, "#--7")
 	log(string.format("  - 节点列表中的域名(vpslist)：%s", DNS_LOCAL or "默认"))
 end
@@ -636,256 +457,10 @@ if CHNLIST ~= "0" and is_file_nonzero(RULES_PATH .. "/chnlist") then
 	end
 end
 
---分流规则（简洁分流混合兼容模式：支持 geosite 单遍展开，严格按自顶向下规则顺序首条命中去重，并区分黑洞屏蔽/直连/代理解析组）
-if IS_SHUNT_NODE and not only_global then
-	local claimed_domain = {}
-	local direct_domain = {}
-	local proxy_domain = {}
-	local black_domain = {}
-	local all_gs, all_gs_seen = {}, {}
-	local ordered_rule_items = {}
-	local CACHE_FLAG_PATH = CACHE_RULES_PATH .. "/" .. FLAG
-	local shunt_direct_host = CACHE_FLAG_PATH .. "/shunt_direct_host"
-	local shunt_direct_host_tmp = shunt_direct_host .. "_tmp"
-	local shunt_proxy_host = CACHE_FLAG_PATH .. "/shunt_proxy_host"
-	local shunt_black_host = CACHE_FLAG_PATH .. "/shunt_black_host"
-	local SHUNT_LIST = file_sig(get_geosite_dat_path()) .. "|" .. tostring(CHNLIST or "") .. "|"
-		.. ((CHNLIST == "direct") and file_sig(RULES_PATH .. "/chnlist") or "") .. "|"
-
-	local t = api.uci_get_c(NODE)
-	local simple_util = require("luci.kwall.util_simple_shunt")
-	local default_node_id = simple_util.get_effective_default_node(t)
-	simple_util.foreach_shunt_compat(t, function(s)
-		local _node_id = t[s[".name"]]
-		if _node_id then
-			if _node_id == "_default" then
-				_node_id = default_node_id
-			end
-			local dest_tbl = proxy_domain
-			if _node_id == "_direct" then
-				dest_tbl = direct_domain
-			elseif _node_id == "_blackhole" then
-				dest_tbl = black_domain
-			end
-
-			local domain_list = s.domain_list or ""
-			for line in string.gmatch(domain_list, "[^\r\n]+") do
-				line = api.trim(line)
-				if line ~= "" and not line:find("^#") and not line:find("^regexp:") and not line:find("^ext:") and not line:find("^rule%-set:") and not line:find("^rs:") then
-					local gs = line:match("^geosite[/:](.+)$")
-					if gs then
-						gs = api.trim(gs)
-						if gs ~= "" then
-							local gs_low = gs:lower()
-							if not all_gs_seen[gs_low] then
-								all_gs_seen[gs_low] = true
-								all_gs[#all_gs + 1] = gs
-							end
-							ordered_rule_items[#ordered_rule_items + 1] = { kind = "gs", val = gs_low, raw = gs, dest = dest_tbl }
-						end
-					else
-						if line:find("^domain:") or line:find("^full:") then
-							line = string.match(line, ":([^:]+)$") or ""
-						end
-						line = api.get_std_domain(line)
-						if line ~= "" and not line:find("#") and not line:find(":") then
-							ordered_rule_items[#ordered_rule_items + 1] = { kind = "dom", val = line, dest = dest_tbl }
-						end
-					end
-				end
-			end
-
-			SHUNT_LIST = SHUNT_LIST .. domain_list .. "|" .. tostring(_node_id) .. "\n"
-
-			if _node_id == "_direct" then
-				log(string.format("  - 简洁分流直连规则(%s)：%s", s.remarks, DNS_LOCAL or "直连"))
-			elseif _node_id == "_blackhole" then
-				log(string.format("  - 简洁分流屏蔽规则(%s)：DNS 阻断", s.remarks))
-			else
-				log(string.format("  - 简洁分流代理规则(%s)：%s", s.remarks, DNS_TRUST or "默认"))
-			end
-		end
-	end)
-
-	local MD5_FILE = CACHE_FLAG_PATH .. "/md5.txt"
-	local cache_md5 = ""
-	if fs.access(MD5_FILE) then
-		cache_md5 = fs.readfile(MD5_FILE)
-	end
-	local new_md5 = api.md5_string(SHUNT_LIST)
-	local need_rebuild = (cache_md5 == "" or new_md5 == "" or cache_md5 ~= new_md5)
-	if need_rebuild then
-		api.remove(CACHE_FLAG_PATH)
-		fs.mkdirr(CACHE_FLAG_PATH)
-		local gs_expanded = {}
-		if #all_gs > 0 then
-			expand_geosite_tags(all_gs, nil, nil, gs_expanded)
-		end
-		for _, item in ipairs(ordered_rule_items) do
-			if item.kind == "dom" then
-				insert_unique(item.dest, item.val, claimed_domain)
-			elseif item.kind == "gs" then
-				local bucket = gs_expanded[item.val]
-				local glist = bucket and bucket.list or nil
-				if glist then
-					for i = 1, #glist do
-						insert_unique(item.dest, glist[i], claimed_domain)
-					end
-				end
-			end
-		end
-		fs.writefile(MD5_FILE, new_md5)
-	end
-
-	if need_rebuild and not is_file_nonzero(shunt_direct_host_tmp) then
-		if #direct_domain > 0 then
-			local f_out = io.open(shunt_direct_host_tmp, "w")
-			if f_out then
-				for i = 1, #direct_domain do
-					f_out:write(direct_domain[i] .. "\n")
-				end
-				f_out:close()
-			end
-		end
-	end
-
-	if need_rebuild and not is_file_nonzero(shunt_proxy_host) then
-		if #proxy_domain > 0 then
-			local f_out = io.open(shunt_proxy_host, "w")
-			if f_out then
-				for i = 1, #proxy_domain do
-					f_out:write(proxy_domain[i] .. "\n")
-				end
-				f_out:close()
-			end
-		end
-	end
-
-	if need_rebuild and not is_file_nonzero(shunt_black_host) then
-		if #black_domain > 0 then
-			local f_out = io.open(shunt_black_host, "w")
-			if f_out then
-				for i = 1, #black_domain do
-					f_out:write(black_domain[i] .. "\n")
-				end
-				f_out:close()
-			end
-		end
-	end
-
-	-- 与 chnlist 比对（直连模式下避免重复加载已在 chnlist 中的国内域名）
-	if is_file_nonzero(shunt_direct_host_tmp) and CHNLIST == "direct" and is_file_nonzero(RULES_PATH .. "/chnlist") then
-		local chn_domain_set = {}
-		local f_chn = io.open(RULES_PATH .. "/chnlist", "r")
-		if f_chn then
-			for line in f_chn:lines() do
-				if line ~= "" then
-					chn_domain_set[line] = true
-				end
-			end
-			f_chn:close()
-		end
-		local f_in = io.open(shunt_direct_host_tmp, "r")
-		local f_out = io.open(shunt_direct_host, "w")
-		if f_in and f_out then
-			for line in f_in:lines() do
-				line = string.lower(line)
-				local valid_domain = line ~= "" and line:find("%.") and line:sub(1, 1) ~= "."
-				if valid_domain and not chn_domain_set[line] then
-					f_out:write(line .. "\n")
-				end
-			end
-		end
-		if f_in then f_in:close() end
-		if f_out then f_out:close() end
-		api.remove(shunt_direct_host_tmp)
-	elseif is_file_nonzero(shunt_direct_host_tmp) then
-		os.rename(shunt_direct_host_tmp, shunt_direct_host)
-	end
-
-	if is_file_nonzero(shunt_black_host) then
-		block_dnl_files[#block_dnl_files + 1] = shunt_black_host
-	end
-
-	if is_file_nonzero(shunt_direct_host) then
-		if not compiled_direct_set then compiled_direct_set = {} end
-		local fsd = io.open(shunt_direct_host, "r")
-		if fsd then
-			for dline in fsd:lines() do
-				local dl = api.trim(dline or ""):lower()
-				if dl ~= "" then compiled_direct_set[dl] = true end
-			end
-			fsd:close()
-		end
-		local direct_sets = {
-			setflag .. "kwl_white",
-			setflag .. "kwl_white6"
-		}
-		tmp_lines = {
-			"group shunt_direct",
-			"group-dnl " .. shunt_direct_host,
-			"group-upstream " .. DNS_LOCAL,
-			"group-ipset " .. table.concat(direct_sets, ",")
-		}
-		insert_array_after(config_lines, tmp_lines, "#--4")
-	end
-
-	if is_file_nonzero(shunt_proxy_host) then
-		local sets = {
-			setflag .. "kwl_shunt",
-			setflag .. "kwl_shunt6"
-		}
-		tmp_lines = {
-			"group shuntlist",
-			"group-dnl " .. shunt_proxy_host,
-			"group-upstream " .. DNS_TRUST,
-			"group-ipset " .. table.concat(sets, ",")
-		}
-		if NO_IPV6_TRUST == "1" then table.insert(tmp_lines, "no-ipv6 tag:shuntlist") end
-		insert_array_after(config_lines, tmp_lines, "#--2")
-
-		if compiled_direct_set then
-			local shunt_sub_domains = {}
-			local fsp = io.open(shunt_proxy_host, "r")
-			if fsp then
-				for pline in fsp:lines() do
-					local pl = api.trim(pline or ""):lower()
-					if pl ~= "" and not compiled_direct_set[pl] then
-						local dot = pl:find(".", 1, true)
-						while dot do
-							local parent = pl:sub(dot + 1)
-							if parent ~= "" and compiled_direct_set[parent] then
-								shunt_sub_domains[#shunt_sub_domains + 1] = pl
-								break
-							end
-							dot = pl:find(".", dot + 1, true)
-						end
-					end
-				end
-				fsp:close()
-			end
-			local file_shunt_sub = CACHE_FLAG_PATH .. "/shunt_proxy_specific"
-			if #shunt_sub_domains > 0 then
-				fs.writefile(file_shunt_sub, table.concat(shunt_sub_domains, "\n") .. "\n")
-				local sub_lines = {
-					"group shuntlist_sub",
-					"group-dnl " .. file_shunt_sub,
-					"group-upstream " .. DNS_TRUST,
-					"group-ipset " .. table.concat(sets, ",")
-				}
-				if NO_IPV6_TRUST == "1" then table.insert(sub_lines, "no-ipv6 tag:shuntlist_sub") end
-				insert_array_after(config_lines, sub_lines, "#--5")
-			else
-				api.remove(file_shunt_sub)
-			end
-		end
-	end
-end
-
-if #block_dnl_files > 0 then
+if file_block_host then
 	tmp_lines = {
 		"group null",
-		"group-dnl " .. table.concat(block_dnl_files, ",")
+		"group-dnl " .. file_block_host
 	}
 	insert_array_after(config_lines, tmp_lines, "#--6")
 end
@@ -899,7 +474,7 @@ if CHNLIST == "proxy" then DEFAULT_TAG = "chn" end
 --全局模式，默认使用远程DNS
 if only_global then
 	DEFAULT_TAG = "gfw"
-	if NO_IPV6_TRUST == "1" and not IS_SHUNT_NODE then
+	if NO_IPV6_TRUST == "1" then
 		table.insert(config_lines, "no-ipv6")
 	end
 end

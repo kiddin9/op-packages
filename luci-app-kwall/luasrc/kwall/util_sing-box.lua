@@ -2236,7 +2236,7 @@ function gen_config(var)
 	local remote_dns_client_ip = var["remote_dns_client_ip"]
 	local remote_dns_query_strategy = var["remote_dns_query_strategy"]
 	local remote_dns_fake = var["remote_dns_fake"]
-	local remote_rewrite_ttl = (var["remote_rewrite_ttl"] and var["remote_rewrite_ttl"] ~= "") and var["remote_rewrite_ttl"] or "30"
+	local REMOTE_REWRITE_TTL = 30
 	local dns_cache = var["dns_cache"]
 	local dns_socks_address = var["dns_socks_address"]
 	local dns_socks_port = var["dns_socks_port"]
@@ -3672,7 +3672,7 @@ function gen_config(var)
 					end
 					if value.outboundTag ~= "block" and value.outboundTag ~= "direct" then
 						dns_rule.server = "remote"
-						dns_rule.rewrite_ttl = tonumber(remote_rewrite_ttl)
+						dns_rule.rewrite_ttl = REMOTE_REWRITE_TTL
 						local block_rule
 						if remote_strategy == "ipv4_only" then
 							block_rule = api.clone(dns_rule)
@@ -3813,7 +3813,7 @@ function gen_config(var)
 				server = "remote",
 				speculative = (cn_eval_active and not remote_dns_fake) and true or nil,
 				disable_cache = (not use_optimistic_dns) and true or false,
-				rewrite_ttl = tonumber(remote_rewrite_ttl)
+				rewrite_ttl = REMOTE_REWRITE_TTL
 			}
 			table.insert(dns.rules, remote_dns_rule)
 		elseif default_dns_flag == "direct" then
@@ -4316,49 +4316,37 @@ function gen_config(var)
 		route.default_http_client = has_proxy_outbound and "remote_http_client" or "direct_http_client"
 	end
 
-	-- r53 Top 5: Surfboard `udp-policy-not-supported-behaviour` (DIRECT | REJECT) for UDP-incapable active outbound
-	if route and type(route.rules) == "table" and node_id then
-		local udp_behav = tostring(api.uci_get_c("@global_forwarding[0]", "udp_not_supported_behaviour") or "default"):lower()
-		if udp_behav == "direct" or udp_behav == "reject" then
-			local n_obj = api.uci_get_c(node_id)
-			if n_obj and n_obj.protocol == "_shunt" then
-				local ok_su_u, su_u = pcall(require, "luci.kwall.util_simple_shunt")
-				local eff_id = (ok_su_u and su_u and su_u.get_effective_default_node) and su_u.get_effective_default_node(n_obj) or n_obj.default_node
-				n_obj = (eff_id and eff_id ~= "" and not eff_id:find("^_")) and api.uci_get_c(eff_id) or nil
-			end
-			if n_obj and api.is_node_udp_unsupported and api.is_node_udp_unsupported(n_obj) then
-				-- Exempt port 53 (DNS) and private/multicast UDP (224.0.0.0/4, ff00::/8) ahead of fallback rule
-				table.insert(route.rules, {
-					network = "udp",
-					port = 53,
-					action = "route",
-					outbound = "direct",
-				})
-				table.insert(route.rules, {
-					network = "udp",
-					ip_cidr = { "224.0.0.0/4", "255.255.255.255/32", "ff00::/8" },
-					action = "route",
-					outbound = "direct",
-				})
-				table.insert(route.rules, {
-					network = "udp",
-					ip_is_private = true,
-					action = "route",
-					outbound = "direct",
-				})
-				if udp_behav == "reject" then
-					table.insert(route.rules, {
-						network = "udp",
-						action = "reject",
-					})
-				else
-					table.insert(route.rules, {
-						network = "udp",
-						action = "route",
-						outbound = "direct",
-					})
-				end
-			end
+	-- Built-in zero-leak fast-reject fallback when active outbound lacks UDP relay (exempts DNS 53 & LAN multicast/private UDP)
+	if route and type(route.rules) == "table" and node_id and COMMON.default_outbound_tag ~= "block" then
+		local n_obj = api.uci_get_c(node_id)
+		if n_obj and n_obj.protocol == "_shunt" then
+			local ok_su_u, su_u = pcall(require, "luci.kwall.util_simple_shunt")
+			local eff_id = (ok_su_u and su_u and su_u.get_effective_default_node) and su_u.get_effective_default_node(n_obj) or n_obj.default_node
+			n_obj = (eff_id and eff_id ~= "" and not eff_id:find("^_")) and api.uci_get_c(eff_id) or nil
+		end
+		if n_obj and api.is_node_udp_unsupported and api.is_node_udp_unsupported(n_obj) then
+			table.insert(route.rules, {
+				network = "udp",
+				port = 53,
+				action = "route",
+				outbound = "direct",
+			})
+			table.insert(route.rules, {
+				network = "udp",
+				ip_cidr = { "224.0.0.0/4", "255.255.255.255/32", "ff00::/8" },
+				action = "route",
+				outbound = "direct",
+			})
+			table.insert(route.rules, {
+				network = "udp",
+				ip_is_private = true,
+				action = "route",
+				outbound = "direct",
+			})
+			table.insert(route.rules, {
+				network = "udp",
+				action = "reject",
+			})
 		end
 	end
 

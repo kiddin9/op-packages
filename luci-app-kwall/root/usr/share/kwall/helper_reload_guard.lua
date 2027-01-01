@@ -360,7 +360,7 @@ end
 -- Build sets
 local direct4 = {}
 read_lines_file(wdir .. "/extra_direct4.in", direct4)
-for _, s in ipairs({ "kwall_lanlist", "kwall_locallist", "kwall_wanlist", "kwall_vpslist", "kwl_isp_dns", "kwall_whitelist_s", "kwall_whitelist" }) do
+for _, s in ipairs({ "kwall_lanlist", "kwall_locallist", "kwall_wanlist", "kwall_vpslist", "kwall_whitelist_s", "kwall_whitelist" }) do
 	append_set(direct4, s)
 end
 write_elem_file("direct4", merge_v4(direct4))
@@ -371,7 +371,7 @@ write_elem_file("lan_proxy4", merge_v4(lan_p4))
 
 local direct6 = {}
 read_lines_file(wdir .. "/extra_direct6.in", direct6)
-for _, s in ipairs({ "kwall_lanlist6", "kwall_locallist6", "kwall_wanlist6", "kwall_vpslist6", "kwl_isp_dns6", "kwall_whitelist6_s", "kwall_whitelist6" }) do
+for _, s in ipairs({ "kwall_lanlist6", "kwall_locallist6", "kwall_wanlist6", "kwall_vpslist6", "kwall_whitelist6_s", "kwall_whitelist6" }) do
 	append_set(direct6, s)
 end
 write_elem_file("direct6", merge_v6(direct6))
