@@ -1,94 +1,124 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
-msgid "(Experimental) Reduce Memory Usage"
+msgid "%d day ago"
 msgstr ""
 
-msgid "Accept Routes"
+msgid "%d hr ago"
 msgstr ""
 
-msgid "Advertise Exit Node"
+msgid "%d min ago"
+msgstr ""
+
+msgid "Accept Subnet Routes"
+msgstr ""
+
+msgid "Accept subnet routes advertised by other nodes in your Tailnet."
+msgstr ""
+
+msgid "Active Exit Node"
+msgstr ""
+
+msgid "Advanced"
 msgstr ""
 
 msgid "Advertise Subnet Routes"
 msgstr ""
 
+msgid "Advertise as Exit Node"
+msgstr ""
+
+msgid "All Levels"
+msgstr ""
+
 msgid "Allow LAN Access"
 msgstr ""
 
-msgid "Allow accepting subnet routes announced by other nodes (--accept-routes)."
+msgid "Allow connecting to this router via Tailscale SSH."
 msgstr ""
 
-msgid "Allow connecting to this device through the native SSH function of Tailscale (--ssh)."
+msgid "Allow direct local LAN access when advertising this router as an exit node."
 msgstr ""
 
-msgid "Allow user access to tailscale"
+msgid "Announce local subnets behind this router in CIDR notation (e.g. 192.168.10.0/24)."
 msgstr ""
 
-msgid "Announce subnet routes behind this device (--advertise-routes). Select from the detected subnets below or enter custom routes (comma-separated)."
+msgid "Apply source NAT to Tailscale tunnel and subnet traffic. Disable to preserve original peer source IPs on LAN."
 msgstr ""
 
-msgid "Are you sure you want to log out?"
+msgid "Auto Refresh"
 msgstr ""
 
-msgid "Are you sure you want to restart Tailscale service?"
+msgid "Basic"
+msgstr ""
+
+msgid "Block all inbound connections from the Tailscale network."
 msgstr ""
 
 msgid "Cancel"
 msgstr ""
 
+msgid "Choose whether this router acts as an exit node or routes outbound traffic through another exit node."
+msgstr ""
+
+msgid "Click the button below to open the Tailscale authentication page in a new tab."
+msgstr ""
+
 msgid "Client Connectivity"
 msgstr ""
 
-msgid "Collecting data ..."
+msgid "Close"
 msgstr ""
 
-msgid "Confirm Logout"
+msgid "Configure Tailscale service, subnet routing, exit node role, DNS handling, and daemon options."
 msgstr ""
 
-msgid "Connection Info"
+msgid "Connection"
+msgstr ""
+
+msgid "Connectivity check completed."
+msgstr ""
+
+msgid "Connectivity check failed."
+msgstr ""
+
+msgid "Continue"
 msgstr ""
 
 msgid "Control Server"
 msgstr ""
 
-msgid "Controls how Tailscale DNS is handled (--accept-dns)."
-msgstr ""
-
-msgid "Could not open a new tab. Please check if your browser or an extension blocked the pop-up."
+msgid "Current Status"
 msgstr ""
 
 msgid "Custom Control Server"
 msgstr ""
 
-msgid "Custom Server (%s)"
-msgstr ""
-
-msgid "Custom Server Auth Key"
-msgstr ""
-
 msgid "DNS Mode"
 msgstr ""
 
-msgid "Declare this device as an exit node, allowing other nodes to route all traffic through it (--advertise-exit-node)."
-msgstr ""
-
-msgid "Devices List"
+msgid "Device Hostname"
 msgstr ""
 
 msgid "Disabled"
 msgstr ""
 
-msgid "Disabled: system DNS only."
+msgid "Disabled uses system DNS only. MagicDNS overrides resolv.conf. OpenWrt Forward routes ts.net queries via dnsmasq."
+msgstr ""
+
+msgid "Disconnecting from Tailnet, please wait..."
 msgstr ""
 
 msgid "Enable Peer Relay"
 msgstr ""
 
-msgid "Enable Tailscale SSH"
+msgid "Enable Service"
 msgstr ""
 
-msgid "Enable Tailscale Service"
+msgid "Enable System Logging"
+msgstr ""
+
+msgid "Enable Tailscale SSH"
 msgstr ""
 
 msgid "Enable Tunnel Traffic SNAT"
@@ -97,52 +127,40 @@ msgstr ""
 msgid "Enable Web Interface"
 msgstr ""
 
-msgid "Enable or disable the Tailscale background service (/etc/init.d/tailscale)."
-msgstr ""
-
-msgid "Enable this device as a Peer Relay server (--peer-relay). Requires a public IP and an UDP port open on the router."
+msgid "Enable or disable the Tailscale background daemon."
 msgstr ""
 
 msgid "Enabled"
 msgstr ""
 
-msgid "Enabling this option can reduce memory usage, but it may sacrifice some performance (set GOGC=10)."
-msgstr ""
-
-msgid "Error"
-msgstr ""
-
 msgid "Exit Node"
 msgstr ""
 
-msgid "Expose a local web interface on port 5252 for managing this node over Tailscale (--webclient)."
+msgid "Exit Node Role"
 msgstr ""
 
-msgid "Failed to get login URL. You may close this tab."
+msgid "Expose the built-in Tailscale web management interface on port 5252."
 msgstr ""
 
 msgid "Failed to get login URL: %s"
 msgstr ""
 
-msgid "Failed to get login URL: Invalid response from server."
+msgid "Failed to restart service."
 msgstr ""
 
-msgid "Failed to load devices: %s"
+msgid "Forward tailscaled output to OpenWrt system log."
 msgstr ""
 
-msgid "Failed to load logs: %s"
+msgid "Grant access to Tailscale configuration and control interface"
 msgstr ""
 
-msgid "Failed to restart: %s"
-msgstr ""
-
-msgid "General Settings"
+msgid "Hairpinning"
 msgstr ""
 
 msgid "Hostname"
 msgstr ""
 
-msgid "Invalid Date"
+msgid "Invalid authentication key format."
 msgstr ""
 
 msgid "Just now"
@@ -151,7 +169,28 @@ msgstr ""
 msgid "Last Seen"
 msgstr ""
 
-msgid "Logging out..."
+msgid "Leave fields blank for official Tailscale browser login, or specify a custom server and auth key."
+msgstr ""
+
+msgid "Level"
+msgstr ""
+
+msgid "Lines"
+msgstr ""
+
+msgid "Listen Port"
+msgstr ""
+
+msgid "Loading logs..."
+msgstr ""
+
+msgid "Log out and disconnect this device from your Tailnet?"
+msgstr ""
+
+msgid "Logged out successfully."
+msgstr ""
+
+msgid "Logging Out"
 msgstr ""
 
 msgid "Login"
@@ -166,31 +205,37 @@ msgstr ""
 msgid "Logs"
 msgstr ""
 
-msgid "MagicDNS: Tailscale overrides resolv.conf."
+msgid "Must be a valid http or https URL."
 msgstr ""
 
-msgid "N/A"
-msgstr ""
-
-msgid "NOT INSTALLED"
-msgstr ""
-
-msgid "NOT LOGGED IN"
-msgstr ""
-
-msgid "NOT RUNNING"
+msgid "NAT Mapping Varies"
 msgstr ""
 
 msgid "Nearest Relay"
 msgstr ""
 
+msgid "Network Capabilities"
+msgstr ""
+
+msgid "No"
+msgstr ""
+
+msgid "No connectivity check data yet. Click Run Connectivity Check to probe NAT and DERP latency."
+msgstr ""
+
+msgid "No log entries found."
+msgstr ""
+
 msgid "No peer devices found."
 msgstr ""
 
-msgid "No tailscale-related logs found."
+msgid "None"
 msgstr ""
 
-msgid "None"
+msgid "Not Installed"
+msgstr ""
+
+msgid "Not Logged In"
 msgstr ""
 
 msgid "Now"
@@ -199,7 +244,7 @@ msgstr ""
 msgid "OS"
 msgstr ""
 
-msgid "Official Server (Tailscale SaaS)"
+msgid "Official Server"
 msgstr ""
 
 msgid "Offline"
@@ -208,67 +253,106 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
+msgid "Open Login Page"
+msgstr ""
+
 msgid "OpenWrt Forward"
 msgstr ""
 
-msgid "OpenWrt Forward: MagicDNS via dnsmasq forwarding.(Only support ts.net)"
+msgid "Operate this router as a Peer Relay server (requires Tailscale 1.90.5+ and an open UDP port)."
 msgstr ""
 
-msgid "Optional: Specify a custom control server URL (e.g., a Headscale instance, --login-server). Leave blank for default Tailscale control plane."
+msgid "Optional Headscale or custom control server URL. Leave blank for official Tailscale servers."
 msgstr ""
 
-msgid "Optional: Specify an authentication key for the custom control server (--auth-key). Leave blank if not required."
+msgid "Optional auth key for headless login against official or custom control servers."
+msgstr ""
+
+msgid "Optional custom node hostname shown in your Tailnet."
+msgstr ""
+
+msgid "Overview"
+msgstr ""
+
+msgid "Overview of the Tailscale service state, connected peers, and network connectivity."
+msgstr ""
+
+msgid "Path inside /etc/tailscale, /var/lib/tailscale, /tmp, or /mnt for persistent node state."
+msgstr ""
+
+msgid "Peer Devices"
 msgstr ""
 
 msgid "Peer Relay Port"
 msgstr ""
 
-msgid "Please wait while the service is restarting..."
-msgstr ""
-
-msgid "Please wait."
+msgid "Pre-Authentication Key"
 msgstr ""
 
 msgid "Public Endpoints"
 msgstr ""
 
-msgid "RUNNING"
-msgstr ""
-
 msgid "RX"
 msgstr ""
 
-msgid "Refresh"
+msgid "Reduce Memory Usage"
 msgstr ""
 
-msgid "Requesting Login URL..."
+msgid "Refresh Logs"
 msgstr ""
 
-msgid "Requesting Tailscale login URL... Please wait."
+msgid "Request failed: %s"
+msgstr ""
+
+msgid "Requesting Tailscale login URL, please wait..."
 msgstr ""
 
 msgid "Restart"
 msgstr ""
 
-msgid "Restart Service"
+msgid "Restarting service, please wait..."
 msgstr ""
 
-msgid "Restarting Tailscale..."
+msgid "Run Connectivity Check"
 msgstr ""
 
-msgid "Select an exit node from the list (--exit-node). If enabled, Allow LAN Access is enabled implicitly."
+msgid "Running"
+msgstr ""
+
+msgid "Running (Unmanaged)"
+msgstr ""
+
+msgid "Running connectivity check..."
+msgstr ""
+
+msgid "Select a Tailnet exit node to route all outbound traffic through."
 msgstr ""
 
 msgid "Service Status"
 msgstr ""
 
+msgid "Service restarted successfully."
+msgstr ""
+
+msgid "Set GOGC=50 and GOMEMLIMIT=64MiB to limit daemon memory footprint on routers."
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
 msgid "Shields Up"
+msgstr ""
+
+msgid "State File Path"
+msgstr ""
+
+msgid "State file path must reside under /etc/tailscale, /var/lib/tailscale, /tmp, or /mnt."
 msgstr ""
 
 msgid "Status"
 msgstr ""
 
-msgid "Successfully logged out."
+msgid "Stopped"
 msgstr ""
 
 msgid "TUN Mode"
@@ -295,59 +379,35 @@ msgstr ""
 msgid "Tailscale Login"
 msgstr ""
 
-msgid "Tailscale is a mesh VPN solution that makes it easy to connect your devices securely. This configuration page allows you to manage Tailscale settings on your OpenWrt device."
-msgstr ""
-
-msgid "Tailscale is not installed."
-msgstr ""
-
-msgid "Tailscale is not logged in. Please log in to view devices."
-msgstr ""
-
-msgid "Tailscale is not running."
-msgstr ""
-
-msgid "This can take up to 30 seconds."
-msgstr ""
-
-msgid "This will disconnect this device from your Tailnet and require you to re-authenticate."
-msgstr ""
-
-msgid "UDP port for the Peer Relay service (--peer-relay-port). Open this port on your router firewall/NAT."
-msgstr ""
-
-msgid "Unknown error"
-msgstr ""
-
-msgid "Use OpenWrt system firewall to manage NAT for Tailscale tunnel and subnet traffic. Disabling this option disables source address masquerading to preserve real source IPs of remote peers and subnets in the local network."
-msgstr ""
-
-msgid "Version"
-msgstr ""
-
-msgid "When enabled, blocks all inbound connections from the Tailscale network (--shields-up)."
-msgstr ""
-
-msgid "When using or advertising the exit node, allow access to the local LAN (--exit-node-allow-lan-access)."
-msgstr ""
-
-msgid "ago"
-msgstr ""
-
 msgid "Tailscale logged in successfully."
 msgstr ""
 
 msgid "The login page has been opened in a new tab. Complete authentication there; this page will update automatically."
 msgstr ""
 
-msgid "Click the button below to open the Tailscale authentication page in a new tab."
+msgid "The tailscaled binary (/usr/sbin/tailscaled) is not installed. Please install the tailscale-next package first."
 msgstr ""
 
-msgid "Open Login Page"
+msgid "Timed out waiting for login URL. Please check system logs."
 msgstr ""
 
-msgid "Close"
+msgid "UDP port for Peer Relay traffic."
 msgstr ""
 
-msgid "Invalid response from server."
+msgid "UDP port used by tailscaled for WireGuard traffic."
+msgstr ""
+
+msgid "Unknown error"
+msgstr ""
+
+msgid "Use Another Exit Node"
+msgstr ""
+
+msgid "Version"
+msgstr ""
+
+msgid "View Tailscale runtime logs from the system log."
+msgstr ""
+
+msgid "Yes"
 msgstr ""

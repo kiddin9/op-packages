@@ -1949,8 +1949,15 @@ function format_speed_mbps(bps)
 end
 
 -- Top 8B: Strict single-node on-demand 2MB / 5s throughput micro-test (never batch, never cron)
-function run_single_node_speed_microtest(nid)
+local _SPEEDTEST_PROVIDERS = {
+	{ key = "cloudflare", label = "Cloudflare", url = "https://speed.cloudflare.com/__down?bytes=4000000", probe = "https://cp.cloudflare.com/generate_204" },
+	{ key = "apple", label = "Apple CDN", url = "https://mensura.cdn-apple.com/api/v1/gm/slurp?size=4000000", probe = "https://www.gstatic.com/generate_204" },
+	{ key = "cachefly", label = "CacheFly", url = "https://cachefly.cachefly.net/5mb.test", probe = "https://www.gstatic.com/generate_204" },
+}
+
+function run_single_node_speed_microtest(nid, pref_provider)
 	nid = trim(tostring(nid or ""))
+	pref_provider = trim(tostring(pref_provider or "")):lower()
 	if nid == "" then
 		return { ok = false, error = i18n.translate("Invalid node ID.") }
 	end
@@ -1965,15 +1972,14 @@ function run_single_node_speed_microtest(nid)
 		if not it then return end
 		local px = string.format("socks5h://%s:%d", it.host or "127.0.0.1", tonumber(it.port))
 
-		-- Phase 1: 4 rapid lightweight 204 RTT samples to compute Median Latency & Jitter (±ms)
+		-- Phase 1: 4 rapid lightweight 204 RTT samples (gstatic + cloudflare mix so CF-blocked exits still measure RTT!)
 		local rtt_samples = {}
 		local jf = work_dir .. "/jit.txt"
+		local p1_url = (pref_provider == "apple") and "https://www.gstatic.com/generate_204" or "https://cp.cloudflare.com/generate_204"
 		local jit_cmd = string.format(
 			"/usr/bin/curl -ks -o /dev/null -x %s --connect-timeout 2 --max-time 2 -w '%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n' "
-			.. "'https://cp.cloudflare.com/generate_204?s=1' 'https://cp.cloudflare.com/generate_204?s=2' "
-			.. "'https://cp.cloudflare.com/generate_204?s=3' 'https://cp.cloudflare.com/generate_204?s=4' > %s 2>/dev/null",
-			util.shellquote(px),
-			util.shellquote(jf)
+			.. "'%s?s=1' '%s?s=2' 'https://www.gstatic.com/generate_204?s=3' 'https://www.gstatic.com/generate_204?s=4' > %s 2>/dev/null",
+			util.shellquote(px), p1_url, p1_url, util.shellquote(jf)
 		)
 		sys.call(jit_cmd)
 		local jraw = fs.access(jf) and (fs.readfile(jf) or "") or ""
@@ -2008,39 +2014,87 @@ function run_single_node_speed_microtest(nid)
 			else
 				median_ms = sorted[mid]
 			end
+			pcall(record_delay_history_batch, { [nid] = { ok = true, ms = median_ms, ts = now_ts } })
+		else
+			pcall(record_delay_history_batch, { [nid] = { ok = false, ms = 0, ts = now_ts } })
+			out_rec = {
+				ok = false,
+				tier = "red",
+				error_code = "handshake_fail",
+				error = i18n.translate("Proxy handshake unreachable; verify node connectivity first"),
+				ts = now_ts,
+			}
+			return
 		end
 
-		-- Phase 2: Bounded <=4MB / 5s steady-state post-handshake throughput measurement
-		local urls = {
-			"https://speed.cloudflare.com/__down?bytes=4000000",
-			"https://cachefly.cachefly.net/5mb.test",
-		}
-		for _, u in ipairs(urls) do
+		-- Build ordered provider list respecting requested provider first, then resilient fallbacks
+		local ordered = {}
+		for _, pv in ipairs(_SPEEDTEST_PROVIDERS) do
+			if pv.key == pref_provider then ordered[#ordered + 1] = pv end
+		end
+		for _, pv in ipairs(_SPEEDTEST_PROVIDERS) do
+			if pv.key ~= pref_provider then ordered[#ordered + 1] = pv end
+		end
+
+		-- Phase 2: Bounded <=4MB / 5s throughput + concurrent Loaded-RTT (<1KB) to quantify under-load bufferbloat
+		local last_http_code = 0
+		local first_tried = ordered[1] and ordered[1].key or "cloudflare"
+		for _, pv in ipairs(ordered) do
 			local rf = work_dir .. "/spd.txt"
+			local lf = work_dir .. "/ld_jit.txt"
 			local cmd = string.format(
-				"/usr/bin/curl -ksL -r 0-3999999 -o /dev/null -x %s --connect-timeout 3 --max-time 5 -w '%%{http_code}:%%{size_download}:%%{time_starttransfer}:%%{time_total}' %s > %s 2>/dev/null; printf ':%%s' $? >> %s",
-				util.shellquote(px),
-				util.shellquote(u),
-				util.shellquote(rf),
+				"/usr/bin/curl -ksL -r 0-3999999 -o /dev/null -x %s --connect-timeout 3 --max-time 5 -w '%%{http_code}:%%{size_download}:%%{time_starttransfer}:%%{time_total}' %s > %s 2>/dev/null & _dp=$!; "
+				.. "( sleep 0.35 2>/dev/null || sleep 1; if kill -0 $_dp 2>/dev/null; then /usr/bin/curl -ks -o /dev/null -x %s --connect-timeout 1.5 --max-time 2 -w '%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n' '%s?l=1' '%s?l=2' > %s 2>/dev/null; fi ) & _lp=$!; "
+				.. "wait $_dp; _rc=$?; printf ':%%s' $_rc >> %s; wait $_lp 2>/dev/null || true",
+				util.shellquote(px), util.shellquote(pv.url), util.shellquote(rf),
+				util.shellquote(px), pv.probe, pv.probe, util.shellquote(lf),
 				util.shellquote(rf)
 			)
 			sys.call(cmd)
 			local raw = fs.access(rf) and (fs.readfile(rf) or "") or ""
+			local lraw = fs.access(lf) and (fs.readfile(lf) or "") or ""
 			pcall(fs.remove, rf)
+			pcall(fs.remove, lf)
 			local hcode, dl_sz, t_start, t_tot, crc = raw:match("^%s*(%d+):([%d%.]+):([%d%.]+):([%d%.]+):?(%d*)%s*$")
 			hcode, dl_sz, t_start, t_tot, crc = tonumber(hcode), tonumber(dl_sz) or 0, tonumber(t_start) or 0, tonumber(t_tot) or 0, tonumber(crc) or 0
-			-- Accept partial download even if curl hit --max-time 5 (exit 28) as long as >= 64KB transferred cleanly!
+			if hcode and hcode > 0 then last_http_code = hcode end
 			if hcode and hcode >= 200 and hcode < 400 and dl_sz >= 65536 and t_tot > 0 then
 				local xfer_sec = t_tot - ((t_start > 0 and t_start < t_tot) and t_start or 0)
 				if xfer_sec < 0.03 then xfer_sec = math.max(0.03, t_tot) end
 				local bps = dl_sz / xfer_sec
 				local mbps_str, mbps_num, tier = format_speed_mbps(bps)
+				local loaded_ms, bloat_delta, bloat_grade = nil, nil, nil
+				local l_samples = {}
+				for line in lraw:gmatch("[^\r\n]+") do
+					local lc, lpre, lst = line:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")
+					lc, lpre, lst = tonumber(lc), tonumber(lpre) or 0, tonumber(lst) or 0
+					if lc and lc >= 200 and lc < 400 and lst > 0 then
+						local ls = (lpre > 0 and lst > lpre) and (lst - lpre) or lst
+						local lms = math.max(1, math.floor(ls * 1000 + 0.5))
+						if lms <= 5000 then l_samples[#l_samples + 1] = lms end
+					end
+				end
+				if #l_samples > 0 then
+					local lsum = 0
+					for _, lv in ipairs(l_samples) do lsum = lsum + lv end
+					loaded_ms = math.floor((lsum / #l_samples) + 0.5)
+					if median_ms and median_ms > 0 then
+						bloat_delta = math.max(0, loaded_ms - median_ms)
+						bloat_grade = (bloat_delta <= 50) and "steady" or ((bloat_delta <= 150) and "moderate" or "congested")
+					end
+				end
 				out_rec = {
 					ok = true,
 					mbps = tonumber(string.format("%.2f", mbps_num)) or mbps_num,
 					mbps_str = mbps_str,
 					median_ms = median_ms,
 					jitter_ms = jitter_ms,
+					loaded_ms = loaded_ms,
+					bloat_delta_ms = bloat_delta,
+					bloat_grade = bloat_grade,
+					provider = pv.key,
+					provider_label = pv.label,
+					fallback_used = (pv.key ~= first_tried) and true or false,
 					samples = #rtt_samples,
 					tier = tier,
 					bytes = math.floor(dl_sz),
@@ -2048,12 +2102,22 @@ function run_single_node_speed_microtest(nid)
 				}
 				break
 			end
+			-- If caller explicitly pinned a single provider to test, stop after trying it so actionable retry stays deterministic
+			if pref_provider == "apple" or pref_provider == "cloudflare" or pref_provider == "cachefly" then
+				break
+			end
 		end
 		if not out_rec then
+			local alt_pv = (first_tried == "apple") and "cloudflare" or "apple"
 			out_rec = {
 				ok = false,
-				tier = "red",
-				error = i18n.translate("Throughput test timed out or blocked"),
+				tier = "amber",
+				error_code = "cdn_blocked",
+				alive_ms = median_ms,
+				tried_provider = first_tried,
+				alt_provider = alt_pv,
+				http_code = (last_http_code > 0) and last_http_code or nil,
+				error = string.format(i18n.translate("Node tunnel is alive (%dms), but speedtest CDN was blocked or throttled"), median_ms or 0),
 				ts = now_ts,
 			}
 		end
@@ -2063,12 +2127,393 @@ function run_single_node_speed_microtest(nid)
 		out_rec = {
 			ok = false,
 			tier = "red",
+			error_code = "harness_fail",
 			error = h_err or i18n.translate("Failed to start test harness"),
 			ts = now_ts,
 		}
 	end
 	record_speed_cache(nid, out_rec)
 	return out_rec
+end
+
+-- =============================================================================
+-- Passive 48h Hourly Delay & Stability Ring (/tmp RAM only, zero Flash wear)
+-- =============================================================================
+local function _get_delay_history_file()
+	return CACHE_PATH .. "/delay_history.tsv"
+end
+
+local function _parse_delay_history_rows(now_ts)
+	local f = _get_delay_history_file()
+	local cur_h = math.floor((tonumber(now_ts) or os.time() or 0) / 3600)
+	local min_h = cur_h - 47
+	local by_node = {}
+	if not fs.access(f) then
+		return by_node, cur_h, min_h
+	end
+	for line in (fs.readfile(f) or ""):gmatch("[^\r\n]+") do
+		local nid, h_s, tot_s, ok_s, spk_s, mn_s, sm_s, mx_s, lm_s, lts_s =
+			line:match("^([^|]+)|(%-?%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)$")
+		if nid and nid ~= "" then
+			local h = tonumber(h_s) or 0
+			if h >= min_h and h <= cur_h + 1 then
+				local nmap = by_node[nid]
+				if not nmap then
+					nmap = {}
+					by_node[nid] = nmap
+				end
+				nmap[h] = {
+					hour = h,
+					total = tonumber(tot_s) or 0,
+					ok = tonumber(ok_s) or 0,
+					spikes = tonumber(spk_s) or 0,
+					min_ms = tonumber(mn_s) or 0,
+					sum_ms = tonumber(sm_s) or 0,
+					max_ms = tonumber(mx_s) or 0,
+					last_ms = tonumber(lm_s) or 0,
+					last_ts = tonumber(lts_s) or 0,
+				}
+			end
+		end
+	end
+	return by_node, cur_h, min_h
+end
+
+function record_delay_history_batch(updates)
+	if type(updates) ~= "table" then return end
+	local now_ts = os.time() or 0
+	if now_ts < 1700000000 then return end
+	fs.mkdirr(CACHE_PATH)
+	local by_node, cur_h, min_h = _parse_delay_history_rows(now_ts)
+	local dirty = false
+	for raw_nid, u in pairs(updates) do
+		local nid = trim(tostring(raw_nid or ""))
+		if nid ~= "" and not nid:find("|", 1, true) and type(u) == "table" and tostring(u.stage or "http") ~= "tcp" then
+			local uts = tonumber(u.ts) or now_ts
+			if uts < 1700000000 then uts = now_ts end
+			local uh = math.floor(uts / 3600)
+			if uh >= min_h and uh <= cur_h + 1 then
+				local ms_n = math.floor(tonumber(u.ms) or 0)
+				local is_ok = (u.ok == true and ms_n > 0)
+				local nmap = by_node[nid]
+				if not nmap then
+					nmap = {}
+					by_node[nid] = nmap
+				end
+				local b = nmap[uh]
+				if not b then
+					nmap[uh] = {
+						hour = uh,
+						total = 1,
+						ok = is_ok and 1 or 0,
+						spikes = 0,
+						min_ms = is_ok and ms_n or 0,
+						sum_ms = is_ok and ms_n or 0,
+						max_ms = is_ok and ms_n or 0,
+						last_ms = is_ok and ms_n or 0,
+						last_ts = uts,
+					}
+					dirty = true
+				else
+					local prev_ok = (b.last_ms > 0)
+					local dt = math.abs(uts - (b.last_ts or 0))
+					if not (dt < 15 and prev_ok == is_ok and (not is_ok or math.abs(ms_n - b.last_ms) < 25)) then
+						b.total = b.total + 1
+						if is_ok then
+							local avg = (b.ok > 0) and (b.sum_ms / b.ok) or ms_n
+							local spk_lim = math.max(220, avg * 1.8)
+							if b.ok >= 1 and ms_n > spk_lim and (ms_n - avg) >= 75 then
+								b.spikes = b.spikes + 1
+							end
+							b.ok = b.ok + 1
+							if b.min_ms <= 0 or ms_n < b.min_ms then b.min_ms = ms_n end
+							b.sum_ms = b.sum_ms + ms_n
+							if ms_n > b.max_ms then b.max_ms = ms_n end
+							b.last_ms = ms_n
+						else
+							b.last_ms = 0
+						end
+						if uts > (b.last_ts or 0) then b.last_ts = uts end
+						dirty = true
+					end
+				end
+			end
+		end
+	end
+	if not dirty then return end
+
+	-- Cap distinct nodes at 256 by most recent sample timestamp
+	local node_order = {}
+	for nid, nmap in pairs(by_node) do
+		local newest = 0
+		for _, b in pairs(nmap) do
+			if (b.last_ts or 0) > newest then newest = b.last_ts end
+		end
+		node_order[#node_order + 1] = { nid = nid, ts = newest }
+	end
+	if #node_order > 256 then
+		table.sort(node_order, function(a, b) return a.ts > b.ts end)
+		local keep = {}
+		for i = 1, 256 do keep[node_order[i].nid] = true end
+		for nid, _ in pairs(by_node) do
+			if not keep[nid] then by_node[nid] = nil end
+		end
+	end
+
+	local out_lines = {}
+	for nid, nmap in pairs(by_node) do
+		local hours = {}
+		for h, _ in pairs(nmap) do hours[#hours + 1] = h end
+		table.sort(hours)
+		for _, h in ipairs(hours) do
+			local b = nmap[h]
+			out_lines[#out_lines + 1] = string.format("%s|%d|%d|%d|%d|%d|%d|%d|%d|%d",
+				nid, h, b.total, b.ok, b.spikes, b.min_ms, b.sum_ms, b.max_ms, b.last_ms, b.last_ts)
+		end
+	end
+	local dst = _get_delay_history_file()
+	local tf = dst .. ".tmp." .. tostring(nixio.getpid() or "0")
+	local payload = (#out_lines > 0) and (table.concat(out_lines, "\n") .. "\n") or ""
+	if fs.writefile(tf, payload) then
+		os.rename(tf, dst)
+	else
+		pcall(remove, tf)
+	end
+end
+
+local function _summarize_node_buckets(nmap)
+	local tot, ok, spk, sum_ms, min_ms, max_ms, active_hours = 0, 0, 0, 0, 0, 0, 0
+	if type(nmap) == "table" then
+		for _, b in pairs(nmap) do
+			if (b.total or 0) > 0 then
+				active_hours = active_hours + 1
+				tot = tot + b.total
+				ok = ok + (b.ok or 0)
+				spk = spk + (b.spikes or 0)
+				sum_ms = sum_ms + (b.sum_ms or 0)
+				if (b.min_ms or 0) > 0 and (min_ms == 0 or b.min_ms < min_ms) then min_ms = b.min_ms end
+				if (b.max_ms or 0) > max_ms then max_ms = b.max_ms end
+			end
+		end
+	end
+	local avg_ms = (ok > 0) and math.floor((sum_ms / ok) + 0.5) or 0
+	local swing_ms = (ok > 0 and max_ms > avg_ms) and (max_ms - avg_ms) or 0
+	local avail_pct = (tot > 0) and math.floor((ok * 1000 / tot) + 0.5) / 10 or 0
+	local grade = "insufficient"
+	local stab_score = -1
+	if tot >= 2 then
+		if ok == 0 then
+			stab_score = 0
+			grade = "poor"
+		else
+			local lat_base = 100.0 / (1.0 + 0.28 * math.log(1.0 + (avg_ms / 110.0)))
+			local avail_ratio = ok / tot
+			local swing_pen = math.min(26.0, (swing_ms / math.max(100.0, avg_ms)) * 18.0)
+			local spk_pen = math.min(18.0, (spk / math.max(1, ok)) * 28.0)
+			stab_score = math.max(1, math.min(99, math.floor((lat_base * (avail_ratio ^ 1.6)) - swing_pen - spk_pen + 0.5)))
+			if stab_score >= 82 and avail_pct >= 92 then grade = "excellent"
+			elseif stab_score >= 68 and avail_pct >= 80 then grade = "good"
+			elseif stab_score >= 48 then grade = "fair"
+			else grade = "poor" end
+		end
+	end
+	return {
+		total = tot,
+		ok = ok,
+		spikes = spk,
+		active_hours = active_hours,
+		avg_ms = avg_ms,
+		min_ms = min_ms,
+		max_ms = max_ms,
+		swing_ms = swing_ms,
+		availability = avail_pct,
+		availability_pct = avail_pct,
+		stability_score = stab_score,
+		grade = grade,
+	}
+end
+
+function read_delay_history_summary_map()
+	local by_node = _parse_delay_history_rows(os.time() or 0)
+	local out = {}
+	for nid, nmap in pairs(by_node) do
+		out[nid] = _summarize_node_buckets(nmap)
+	end
+	return out
+end
+get_all_delay_history_summaries = read_delay_history_summary_map
+
+local function _parse_iso_epoch_fast(s)
+	if type(s) ~= "string" or s == "" then return 0 end
+	local Y, M, D, h, m, sec, rest = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)[Tt ](%d%d):(%d%d):(%d%d)(.*)$")
+	if not Y then return 0 end
+	Y, M, D = tonumber(Y), tonumber(M), tonumber(D)
+	h, m, sec = tonumber(h), tonumber(m), tonumber(sec)
+	local tz_off = 0
+	if rest and rest ~= "" and rest ~= "Z" and rest ~= "z" then
+		local sign, tzh, tzm = rest:match("([%+%-])(%d%d):?(%d%d)$")
+		if sign then
+			tz_off = (tonumber(tzh) * 3600 + tonumber(tzm) * 60) * (sign == "-" and -1 or 1)
+		end
+	end
+	local y = Y - (M <= 2 and 1 or 0)
+	local era = math.floor((y >= 0 and y or (y - 399)) / 400)
+	local yoe = y - era * 400
+	local mp = M + (M > 2 and -3 or 9)
+	local doy = math.floor((153 * mp + 2) / 5) + D - 1
+	local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+	local days = era * 146097 + doe - 719468
+	return days * 86400 + h * 3600 + m * 60 + sec - tz_off
+end
+
+function get_node_delay_history_report(nid, clash_proxies_map, hours_span)
+	nid = trim(tostring(nid or ""))
+	if type(clash_proxies_map) == "number" and hours_span == nil then
+		hours_span = clash_proxies_map
+		clash_proxies_map = nil
+	end
+	hours_span = tonumber(hours_span) or 24
+	if hours_span < 12 then hours_span = 12 elseif hours_span > 48 then hours_span = 48 end
+	local now_ts = os.time() or 0
+	local by_node, cur_h = _parse_delay_history_rows(now_ts)
+	local nmap = by_node[nid] or {}
+
+	-- Non-destructively merge any live Sing-Box Clash API /proxies history samples (covers _urltest / fallback members!)
+	if type(clash_proxies_map) == "table" and nid ~= "" then
+		local cand_tags = {
+			nid,
+			"kwl-fo-" .. nid,
+			"kwl-live-" .. nid,
+			"spl-" .. nid,
+			"ut-" .. nid,
+			"urltest-" .. nid,
+			"fallback-" .. nid,
+		}
+		for k, pobj in pairs(clash_proxies_map) do
+			if type(k) == "string" and (k:find("^splp%-[^%-]+%-" .. nid .. "$") or k:sub(1, #nid + 1) == (nid .. ":")) then
+				cand_tags[#cand_tags + 1] = k
+			end
+		end
+		local seen_tag = {}
+		for _, tag in ipairs(cand_tags) do
+			if not seen_tag[tag] then
+				seen_tag[tag] = true
+				local pobj = clash_proxies_map[tag]
+				if type(pobj) == "table" and type(pobj.history) == "table" then
+					for _, pt in ipairs(pobj.history) do
+						if type(pt) == "table" then
+							local pts = _parse_iso_epoch_fast(pt.time)
+							if pts >= 1700000000 then
+								local ph = math.floor(pts / 3600)
+								if ph >= (cur_h - 47) and ph <= (cur_h + 1) then
+									local dms = math.floor(tonumber(pt.delay) or 0)
+									local pok = (dms > 0 and dms < 65000)
+									local b = nmap[ph]
+									if not b then
+										nmap[ph] = {
+											hour = ph,
+											total = 1,
+											ok = pok and 1 or 0,
+											spikes = 0,
+											min_ms = pok and dms or 0,
+											sum_ms = pok and dms or 0,
+											max_ms = pok and dms or 0,
+											last_ms = pok and dms or 0,
+											last_ts = pts,
+										}
+									elseif math.abs(pts - (b.last_ts or 0)) >= 20 then
+										b.total = b.total + 1
+										if pok then
+											b.ok = b.ok + 1
+											if b.min_ms <= 0 or dms < b.min_ms then b.min_ms = dms end
+											b.sum_ms = b.sum_ms + dms
+											if dms > b.max_ms then b.max_ms = dms end
+											b.last_ms = dms
+										end
+										if pts > (b.last_ts or 0) then b.last_ts = pts end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Seed from latest delays_cache / smart_rtt if history ring is brand new on first click
+	local has_any = false
+	for _, _ in pairs(nmap) do has_any = true; break end
+	if not has_any and now_ts >= 1700000000 then
+		local dcache = read_delays_cache()
+		local d = dcache[nid]
+		if type(d) == "table" and tonumber(d.ts) and tonumber(d.ts) >= 1700000000 then
+			local dh = math.floor(tonumber(d.ts) / 3600)
+			if dh >= (cur_h - 47) and dh <= (cur_h + 1) then
+				local dms = math.floor(tonumber(d.ms) or 0)
+				local dok = (d.code == "ok" and dms > 0)
+				nmap[dh] = {
+					hour = dh, total = 1, ok = dok and 1 or 0, spikes = 0,
+					min_ms = dok and dms or 0, sum_ms = dok and dms or 0, max_ms = dok and dms or 0,
+					last_ms = dok and dms or 0, last_ts = tonumber(d.ts),
+				}
+			end
+		end
+	end
+
+	local start_h = cur_h - hours_span + 1
+	local win_nmap = {}
+	local slots = {}
+	for h = start_h, cur_h do
+		local b = nmap[h]
+		local epoch_h = h * 3600
+		local lbl = os.date("%H:00", epoch_h) or tostring(h)
+		if b and b.total > 0 then
+			win_nmap[h] = b
+			local avg = (b.ok > 0) and math.floor((b.sum_ms / b.ok) + 0.5) or 0
+			slots[#slots + 1] = {
+				h = h,
+				hour = h,
+				label = lbl,
+				total = b.total,
+				ok = b.ok,
+				spikes = b.spikes,
+				avg = avg,
+				avg_ms = avg,
+				min = b.min_ms,
+				min_ms = b.min_ms,
+				max = b.max_ms,
+				max_ms = b.max_ms,
+			}
+		else
+			slots[#slots + 1] = {
+				h = h,
+				hour = h,
+				label = lbl,
+				total = 0,
+				ok = 0,
+				spikes = 0,
+				avg = 0,
+				avg_ms = 0,
+				min = 0,
+				min_ms = 0,
+				max = 0,
+				max_ms = 0,
+			}
+		end
+	end
+	local summary = _summarize_node_buckets(win_nmap)
+
+	local spd_cache = read_speed_cache and read_speed_cache() or {}
+	return {
+		ok = true,
+		node_id = nid,
+		hours_span = hours_span,
+		summary = summary,
+		slots = slots,
+		timeline = slots,
+		speed = spd_cache[nid] or nil,
+	}
 end
 
 -- Top 1: Pure passive zero-packet Active Path Health & Fastest Healthy Alternative evaluator
@@ -2216,7 +2661,47 @@ function evaluate_active_path_health()
 		end
 	end
 
+	local function load_node_loc_cache_map()
+		local m = {}
+		local cf = CACHE_PATH .. "/node_loc.cache"
+		if fs.access(cf) then
+			for line in (fs.readfile(cf) or ""):gmatch("[^\r\n]+") do
+				local enid, ecc, ets = line:match("^([^|]+)|([A-Za-z][A-Za-z])|(%d+)$")
+				if enid and ecc and (now_ts <= 0 or ((tonumber(ets) or 0) + 86400) > now_ts) then
+					m[enid] = ecc:upper()
+				end
+			end
+		end
+		return m
+	end
+
+	local function infer_node_region_tag(nid, remarks, loc_map)
+		if nid and loc_map and loc_map[nid] then
+			return loc_map[nid]
+		end
+		local r = tostring(remarks or "")
+		if r == "" then return "" end
+		local rl = " " .. r:lower() .. " "
+		if r:find("香港", 1, true) or r:find("🇭🇰", 1, true) or r:find("沪港", 1, true) or r:find("深港", 1, true) or rl:match("[^%a]hk[^%a]") or rl:find("hongkong", 1, true) or rl:find("hong kong", 1, true) then return "HK" end
+		if r:find("美国", 1, true) or r:find("🇺🇸", 1, true) or r:find("美西", 1, true) or r:find("洛杉矶", 1, true) or r:find("硅谷", 1, true) or r:find("圣何塞", 1, true) or r:find("西雅图", 1, true) or rl:match("[^%a]usa?[^%a]") then return "US" end
+		if r:find("日本", 1, true) or r:find("🇯🇵", 1, true) or r:find("东京", 1, true) or r:find("大阪", 1, true) or rl:match("[^%a]jp[^%a]") or rl:find("japan", 1, true) or rl:find("tokyo", 1, true) then return "JP" end
+		if r:find("新加坡", 1, true) or r:find("🇸🇬", 1, true) or r:find("狮城", 1, true) or rl:match("[^%a]sg[^%a]") or rl:find("singapore", 1, true) then return "SG" end
+		if r:find("台湾", 1, true) or r:find("🇹🇼", 1, true) or r:find("台北", 1, true) or rl:match("[^%a]tw[^%a]") or rl:find("taiwan", 1, true) then return "TW" end
+		if r:find("韩国", 1, true) or r:find("🇰🇷", 1, true) or r:find("首尔", 1, true) or rl:match("[^%a]kr[^%a]") or rl:find("korea", 1, true) then return "KR" end
+		if r:find("英国", 1, true) or r:find("🇬🇧", 1, true) or r:find("伦敦", 1, true) or rl:match("[^%a]uk[^%a]") or rl:match("[^%a]gb[^%a]") then return "GB" end
+		if r:find("德国", 1, true) or r:find("🇩🇪", 1, true) or r:find("法兰克福", 1, true) or rl:match("[^%a]de[^%a]") or rl:find("germany", 1, true) then return "DE" end
+		if r:find("法国", 1, true) or r:find("🇫🇷", 1, true) or r:find("巴黎", 1, true) or rl:match("[^%a]fr[^%a]") then return "FR" end
+		if r:find("荷兰", 1, true) or r:find("🇳🇱", 1, true) or r:find("阿姆斯特丹", 1, true) or rl:match("[^%a]nl[^%a]") then return "NL" end
+		if r:find("加拿大", 1, true) or r:find("🇨🇦", 1, true) or rl:match("[^%a]ca[^%a]") then return "CA" end
+		if r:find("澳大利亚", 1, true) or r:find("澳洲", 1, true) or r:find("🇦🇺", 1, true) or r:find("悉尼", 1, true) or rl:match("[^%a]au[^%a]") then return "AU" end
+		return ""
+	end
+
+	local loc_map = degraded and load_node_loc_cache_map() or nil
+	local cur_region = degraded and infer_node_region_tag(leaf_id, l_rmk, loc_map) or ""
 	local fastest_alt = nil
+	local fastest_any = nil
+	local fastest_same_reg = nil
 	if degraded then
 		uci_foreach_c("nodes", function(nd)
 			local nid = nd[".name"]
@@ -2225,17 +2710,38 @@ function evaluate_active_path_health()
 				if not is_failover_info_node(rmk) then
 					local st, ms = get_node_passive_health(nid)
 					if st == "ok" and ms and ms > 0 then
-						if not fastest_alt or ms < fastest_alt.ms then
-							fastest_alt = {
-								id = nid,
-								remark = rmk,
-								ms = ms,
-							}
+						local creg = infer_node_region_tag(nid, rmk, loc_map)
+						local cand = {
+							id = nid,
+							remark = rmk,
+							ms = ms,
+							region = creg,
+						}
+						if not fastest_any or ms < fastest_any.ms then
+							fastest_any = cand
+						end
+						if cur_region ~= "" and creg == cur_region then
+							if not fastest_same_reg or ms < fastest_same_reg.ms then
+								fastest_same_reg = cand
+							end
 						end
 					end
 				end
 			end
 		end)
+		if fastest_same_reg and (fastest_same_reg.ms <= 320 or (fastest_any and fastest_same_reg.ms <= (fastest_any.ms + 140))) then
+			fastest_alt = fastest_same_reg
+			fastest_alt.same_region = true
+			fastest_alt.region_changed = false
+		elseif fastest_any then
+			fastest_alt = fastest_any
+			fastest_alt.same_region = (cur_region ~= "" and fastest_any.region == cur_region)
+			fastest_alt.region_changed = (cur_region ~= "" and fastest_any.region ~= "" and fastest_any.region ~= cur_region)
+		end
+		if fastest_alt then
+			fastest_alt.from_region = cur_region
+			fastest_alt.to_region = fastest_alt.region or ""
+		end
 	end
 
 	return {
@@ -2243,6 +2749,7 @@ function evaluate_active_path_health()
 		mode = context_mode,
 		shunt_id = shunt_id,
 		active_id = leaf_id,
+		active_region = cur_region,
 		reason = fail_reason,
 		steps = steps,
 		fastest_alt = fastest_alt,

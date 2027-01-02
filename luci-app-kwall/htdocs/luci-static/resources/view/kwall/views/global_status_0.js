@@ -241,6 +241,25 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 							setTimeout(pwRunIndexStatusPoll, 350);
 							scheduleIpRefresh(600, true);
 							scheduleLazyProbes(700);
+							var vUrl = __KWL_C_global_status_0.V.url_verify_hot_switch;
+							if (res.hot && vUrl && res.prev_id && res.prev_id !== targetId) {
+								setTimeout(function() {
+									var vFd = new FormData();
+									vFd.append("target_id", targetId);
+									vFd.append("prev_id", res.prev_id);
+									fetch(vUrl, { method: "POST", body: vFd })
+										.then(function(r) { return r.json(); })
+										.then(function(vr) {
+											if (vr && vr.rolled_back) {
+												if (window.pwToast) {
+													window.pwToast("↩ " + _kwlT("Post-switch 204 check timed out; auto-reverted to") + ": " + (vr.restored_remark || res.prev_remark || res.prev_id), "warn");
+												}
+												setTimeout(pwRunIndexStatusPoll, 300);
+												scheduleIpRefresh(500, true);
+											}
+										}).catch(function() {});
+								}, 1250);
+							}
 						} else if (window.pwToast) {
 							window.pwToast((res && res.message) || "" + _kwlT("Switch failed") + "", "warn");
 						}
@@ -275,6 +294,11 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				});
 				body.innerHTML = '<div><b>⚠ ' + _kwlT("Core Running · Outbound Degraded") + '</b>：' + escSubHtml(ph.reason || "" + _kwlT("Current outbound failed connectivity probe") + "") + '</div>'
 					+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;">' + rail.join(" ") + '</div>';
+				if (ph.fastest_alt && ph.fastest_alt.region_changed && ph.fastest_alt.from_region && ph.fastest_alt.to_region) {
+					body.insertAdjacentHTML("beforeend", '<div><span class="pw-pill pw-pill-amber" style="font-size:11px;">🌐 ' + _kwlT("Exit Region Change") + ': ' + escSubHtml(ph.fastest_alt.from_region + ' → ' + ph.fastest_alt.to_region) + '</span></div>');
+				} else if (ph.fastest_alt && ph.fastest_alt.same_region && ph.fastest_alt.to_region) {
+					body.insertAdjacentHTML("beforeend", '<div><span class="pw-pill pw-pill-green" style="font-size:11px;">✓ ' + _kwlT("Same-Region Standby Matched") + ' (' + escSubHtml(ph.fastest_alt.to_region) + ')</span></div>');
+				}
 				if (healBtn) {
 					if (ph.fastest_alt && ph.fastest_alt.id) {
 						healBtn.setAttribute("data-tid", ph.fastest_alt.id);
@@ -425,6 +449,50 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				syncPrivacyMaskUI();
 				if (window.pwToast) {
 					window.pwToast(next ? "" + _kwlT("Privacy mask enabled (IPs & addresses blurred; hover to peek)") + "" : "" + _kwlT("Privacy mask disabled") + "", "ok");
+				}
+			};
+
+			function isManualProbeOnly() {
+				try { return !!(window.localStorage && localStorage.getItem("kwl_manual_ext_probe") === "1"); } catch (e) { return false; }
+			}
+
+			function syncManualProbeUI() {
+				var manualOnly = isManualProbeOnly();
+				var btn = document.getElementById("pw_manual_probe_btn");
+				var ico = document.getElementById("pw_manual_probe_ico");
+				if (btn) btn.classList.toggle("is-masked", manualOnly);
+				if (ico) ico.textContent = manualOnly ? "⏸" : "⚡";
+				if (manualOnly) {
+					var ipAddr = document.getElementById("pw_ip_addr");
+					var flagImg = document.getElementById("pw_flag_img");
+					var flagTxt = document.getElementById("pw_flag_txt");
+					if (ipAddr && ipAddr.textContent === "" + _kwlT("Fetching exit IP...") + "") {
+						ipAddr.textContent = "" + _kwlT("Click to probe exit IP") + "";
+						if (flagImg && String(flagImg.getAttribute("src") || "").indexOf("loading.svg") !== -1) {
+							flagImg.style.display = "none";
+							if (flagTxt && !flagTxt.textContent) { flagTxt.textContent = "🌐"; flagTxt.style.display = "inline"; }
+						}
+					}
+				}
+			}
+			syncManualProbeUI();
+
+			window.pwToggleManualProbeMode = function() {
+				var next = !isManualProbeOnly();
+				try { if (window.localStorage) localStorage.setItem("kwl_manual_ext_probe", next ? "1" : "0"); } catch (e) {}
+				if (next) {
+					if (ipTimer) { clearTimeout(ipTimer); ipTimer = null; }
+					clearLazyProbeTimers();
+				}
+				syncManualProbeUI();
+				if (!next) {
+					window.pwRefreshIp(true);
+					runProbesStaggered();
+				}
+				if (window.pwToast) {
+					window.pwToast(next
+						? "" + _kwlT("Manual probe mode enabled (auto external GeoIP & latency probes paused on page load)") + ""
+						: "" + _kwlT("Auto external probe mode restored") + "", "ok");
 				}
 			};
 			var probeAlertDismissedSig = "";
@@ -706,6 +774,99 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				}
 			});
 
+			
+			window.pwSetGeoProviderPref = function(prov) {
+				prov = prov || "auto";
+				try { if (window.localStorage) localStorage.setItem("kwl_geo_provider", prov); } catch (e) {}
+				window.pwLoadDualStackExitMatrix(prov);
+				window.pwRefreshIp(true);
+			};
+
+			window.pwLoadDualStackExitMatrix = function(provOverride) {
+				var mount = document.getElementById("pw_dualstack_matrix_mount");
+				var dsUrl = __KWL_C_global_status_0.V.url_dual_stack_exit_probe;
+				if (!mount || !dsUrl) return;
+				var prov = provOverride || "auto";
+				try { if (!provOverride && window.localStorage) prov = localStorage.getItem("kwl_geo_provider") || "auto"; } catch (e) {}
+				var provs = [
+					{ k: "auto", lbl: "Auto" },
+					{ k: "ipsb", lbl: "ip.sb" },
+					{ k: "cf", lbl: "Cloudflare" },
+					{ k: "ipwho", lbl: "ipwho.is" },
+					{ k: "ipapi", lbl: "ip-api" }
+				];
+				var pBar = provs.map(function(p) {
+					var on = (prov === p.k);
+					return '<button type="button" class="pw-bare-btn pw-pill ' + (on ? 'pw-pill-blue' : 'pw-pill-slate') + '" style="font-size:10.5px;cursor:pointer;padding:1px 7px;" onclick="pwSetGeoProviderPref(\'' + p.k + '\')">' + p.lbl + '</button>';
+				}).join(" ");
+				mount.innerHTML = '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--pw-sub-border,rgba(127,127,127,0.24));">'
+					+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;">'
+					+ '<span style="font-weight:700;font-size:12.5px;">⚖ ' + _kwlT("Physical WAN ↔ Proxy Dual-Stack (IPv4 / IPv6) Matrix") + '</span>'
+					+ '<span style="display:inline-flex;flex-wrap:wrap;gap:4px;">' + pBar + '</span></div>'
+					+ '<div style="padding:8px 4px;opacity:0.75;font-size:12px;">⏳ ' + _kwlT("Probing dual-stack direct WAN & proxy exit in parallel...") + '</div></div>';
+
+				XHR.get(dsUrl, { provider: prov, t: String(Date.now()) }, function(x, d) {
+					if (!document.getElementById("pw_dualstack_matrix_mount")) return;
+					if (!x || x.status !== 200 || !d || !d.ok) {
+						mount.innerHTML = '';
+						return;
+					}
+					function fmtCell(title, rec, emptyHint) {
+						rec = rec || {};
+						var ip = rec.ip || "";
+						var loc = [rec.country, rec.isp].filter(Boolean).join(" · ");
+						var fl = (rec.has_flag && rec.flag) ? ('<img src="' + _ASSETS + 'flags/' + escHtml(rec.flag) + '.svg" style="width:15px;height:11px;border-radius:2px;vertical-align:-1px;margin-right:4px;" alt="" />') : '';
+						var provTag = rec.provider ? (' <span style="font-size:10px;opacity:0.62;">(' + escHtml(rec.provider) + ')</span>') : '';
+						return '<div style="padding:8px 10px;border-radius:7px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">'
+							+ '<div style="font-size:11px;opacity:0.74;margin-bottom:3px;">' + escHtml(title) + provTag + '</div>'
+							+ (ip
+								? ('<div style="font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all;" class="pw-priv-blur">' + escHtml(ip) + '</div>'
+									+ '<div style="font-size:11px;opacity:0.84;margin-top:2px;">' + fl + escHtml(loc || rec.cc || "-") + '</div>')
+								: ('<div style="font-size:11.5px;opacity:0.66;">' + escHtml(emptyHint) + '</div>'))
+							+ '</div>';
+					}
+					var v6Badge = "";
+					if (d.ipv6_verdict === "direct_bypass") {
+						v6Badge = '<span class="pw-pill pw-pill-red" style="font-size:11px;">⛔ ' + _kwlT("IPv6 Direct Bypass Detected (Matches Physical WAN IPv6)") + '</span>';
+					} else if (d.ipv6_verdict === "proxied") {
+						v6Badge = '<span class="pw-pill pw-pill-green" style="font-size:11px;">✓ ' + _kwlT("Dual-Stack Protected (IPv6 Routed via Proxy)") + '</span>';
+					} else if (d.ipv6_verdict === "blocked_safe") {
+						v6Badge = '<span class="pw-pill pw-pill-green" style="font-size:11px;">🛡 ' + _kwlT("Proxy IPv6 Blocked · Safe IPv4 Tunnel Fallback (Zero Leak)") + '</span>';
+					} else {
+						v6Badge = '<span class="pw-pill pw-pill-slate" style="font-size:11px;">• ' + _kwlT("No Global IPv6 Assigned on WAN (Zero IPv6 Leak Risk)") + '</span>';
+					}
+					mount.innerHTML = '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--pw-sub-border,rgba(127,127,127,0.24));">'
+						+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px;">'
+						+ '<span style="font-weight:700;font-size:12.5px;">⚖ ' + _kwlT("Physical WAN ↔ Proxy Dual-Stack (IPv4 / IPv6) Matrix") + '</span>'
+						+ '<span style="display:inline-flex;flex-wrap:wrap;gap:4px;">' + pBar + '</span></div>'
+						+ '<div style="margin-bottom:7px;">' + v6Badge + '</div>'
+						+ '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;">'
+						+ fmtCell("🏠 " + _kwlT("Physical WAN IPv4"), d.direct_v4, _kwlT("Unreachable"))
+						+ fmtCell("🚀 " + _kwlT("Proxy Exit IPv4"), d.proxy_v4, d.service_running ? _kwlT("Unreachable") : _kwlT("Proxy Stopped"))
+						+ fmtCell("🏠 " + _kwlT("Physical WAN IPv6"), d.direct_v6, d.has_global_ipv6 ? _kwlT("No IPv6 Connectivity") : _kwlT("WAN IPv6 Not Enabled"))
+						+ fmtCell("🚀 " + _kwlT("Proxy Exit IPv6"), d.proxy_v6, d.service_running ? _kwlT("IPv6 Disabled on Outbound (Safe)") : _kwlT("Proxy Stopped"))
+						+ '</div></div>';
+				});
+			};
+
+			window.pwRepairDegradedRulesets = function(btn) {
+				var u = __KWL_C_global_status_0.V.url_repair_degraded_rulesets;
+				if (!u) return;
+				if (btn) btn.disabled = true;
+				fetch(u, { method: "POST" })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (btn) btn.disabled = false;
+						if (res && res.ok) {
+							if (window.pwToast) window.pwToast("🔄 " + (res.message || _kwlT("Rule-sets refreshed")), "ok");
+							var st = document.getElementById("pw_ruleset_degraded_strip");
+							if (st && res.remaining_failed === 0) st.style.display = "none";
+							setTimeout(pwRunIndexStatusPoll, 1800);
+						}
+					})
+					.catch(function() { if (btn) btn.disabled = false; });
+			};
+
 			window.pwOpenIpChainModal = function(ev, forceRefresh) {
 				if (ev && ev.stopPropagation) ev.stopPropagation();
 				var modal = document.getElementById("pw_ip_chain_modal");
@@ -798,7 +959,9 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 						+ '</div>'
 						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:3px 10px;" onclick="pwOpenIpChainModal(event, true)">↻ ' + _kwlT("Refresh") + '</button>'
 						+ '</div>';
+					html = html.replace('<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;', '<div id="pw_dualstack_matrix_mount"></div><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;');
 					body.innerHTML = html;
+					window.pwLoadDualStackExitMatrix();
 				});
 			};
 
@@ -1617,7 +1780,8 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				if (manual && ipAddr && (!ipAddr.textContent || ipAddr.textContent === "" + _kwlT("Failed to fetch exit IP") + "")) {
 					ipAddr.textContent = "" + _kwlT("Fetching exit IP...") + "";
 				}
-				XHR.get(CHECK_IP_URL, null, function(x, data) {
+				var _prefGeoProv = "auto"; try { _prefGeoProv = (window.localStorage && localStorage.getItem("kwl_geo_provider")) || "auto"; } catch (e) {}
+				XHR.get(CHECK_IP_URL, (_prefGeoProv && _prefGeoProv !== "auto") ? { provider: _prefGeoProv } : null, function(x, data) {
 					ipFetching = false;
 					if (data && data.clock_skew) renderClockSkewStrip(data.clock_skew);
 					if (capsule) capsule.classList.remove("is-loading");
@@ -1637,6 +1801,7 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 			};
 
 			function scheduleIpRefresh(delayMs, resetRetry) {
+				if (isManualProbeOnly()) return;
 				if (resetRetry !== false) {
 					ipRetryCount = 0;
 				}
@@ -1711,6 +1876,7 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 			}
 
 			function scheduleLazyProbes(delayMs, force) {
+				if (isManualProbeOnly()) return;
 				if (!force && _lastBatchProbeDoneTs > 0 && lastSvcSig && _lastBatchProbeSig === lastSvcSig && (Date.now() - _lastBatchProbeDoneTs < 18000)) {
 					return;
 				}
@@ -1781,6 +1947,7 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				if (cachedIp && cachedIp.ip) {
 					renderIpStatus(cachedIp, true);
 				}
+				syncManualProbeUI();
 			})();
 			setTimeout(pwRunIndexStatusPoll, 40);
 			var _pwIdxTimer = setInterval(pwRunIndexStatusPoll, 5000);
@@ -1911,6 +2078,20 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				renderSubQuotaAlerts(data.sub_quota_alerts);
 				var ovStrip = document.getElementById("pw_override_bypass_strip");
 				if (ovStrip) ovStrip.style.display = data.override_bypassed ? "block" : "none";
+				var rsStrip = document.getElementById("pw_ruleset_degraded_strip");
+				var rsBody = document.getElementById("pw_ruleset_degraded_body");
+				if (rsStrip && rsBody) {
+					var dg = data.degraded_rulesets;
+					if (dg && Array.isArray(dg.items) && dg.items.length > 0 && !starting) {
+						var names = dg.items.slice(0, 4).map(function(it) { return escSubHtml(it.name || it.tag || "rule-set"); }).join(", ");
+						if (dg.items.length > 4) names += " (+" + (dg.items.length - 4) + ")";
+						rsBody.innerHTML = "<b>📦 " + _kwlT("Rule-Set Empty Stub Guard Active") + " (" + dg.items.length + "):</b> "
+							+ _kwlT("Corrupt or uncached rule-set file(s) were isolated to an empty stub so Sing-Box booted without dropping LAN:") + " <code>" + names + "</code>";
+						rsStrip.style.display = "block";
+					} else {
+						rsStrip.style.display = "none";
+					}
+				}
 				renderPathHealthStrip(data.path_health, starting);
 				renderFaultAlert(data.fault_alert, starting);
 

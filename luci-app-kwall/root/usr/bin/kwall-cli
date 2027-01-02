@@ -1,0 +1,273 @@
+#!/usr/bin/lua
+-- Copyright (C) 2026-2027 kiddin9
+-- KWall Headless SSH Rescue & 5-Stage Routing Diagnostic CLI (Zero Web UI dependency, Zero Flash bloat)
+
+local ok_api, api = pcall(require, "luci.kwall.api")
+if not ok_api or type(api) ~= "table" then
+	io.stderr:write("Error: luci.kwall.api is unavailable in Lua path.\n")
+	os.exit(1)
+end
+
+local jsonc = api.jsonc or require("luci.jsonc")
+local fs = api.fs
+local uci_get = api.uci_get_c
+
+local function has_flag(args, flag)
+	for _, a in ipairs(args) do
+		if a == flag then return true end
+	end
+	return false
+end
+
+local function parse_kv_args(args, start_idx)
+	local positional = {}
+	local opts = { json = false }
+	local i = start_idx or 2
+	while i <= #args do
+		local a = tostring(args[i] or "")
+		if a == "--json" or a == "-j" then
+			opts.json = true
+		elseif (a == "--src" or a == "-s") and args[i + 1] then
+			opts.src = tostring(args[i + 1]); i = i + 1
+		elseif (a == "--proto" or a == "-p") and args[i + 1] then
+			opts.proto = tostring(args[i + 1]):lower(); i = i + 1
+		elseif (a == "--port" or a == "--dport" or a == "-P") and args[i + 1] then
+			opts.port = tostring(args[i + 1]); i = i + 1
+		elseif a:sub(1, 1) ~= "-" then
+			positional[#positional + 1] = a
+		end
+		i = i + 1
+	end
+	return positional, opts
+end
+
+local function invoke_controller_json(mod_name, fn_name, form_params)
+	local http = require "luci.http"
+	local orig_fv = http.formvalue
+	local orig_hdr = http.header
+	local orig_prep = http.prepare_content
+	local orig_write = http.write
+	local chunks = {}
+
+	http.formvalue = function(k)
+		if not k then return form_params end
+		return form_params[k]
+	end
+	http.header = function() end
+	http.prepare_content = function() end
+	http.write = function(s)
+		if s ~= nil then chunks[#chunks + 1] = tostring(s) end
+	end
+
+	local ok_call, err_call = pcall(function()
+		local mod = require("luci.kwall." .. mod_name)
+		assert(type(mod[fn_name]) == "function", "Missing handler: " .. tostring(fn_name))
+		mod[fn_name]()
+	end)
+
+	http.formvalue = orig_fv
+	http.header = orig_hdr
+	http.prepare_content = orig_prep
+	http.write = orig_write
+
+	if not ok_call then
+		return nil, tostring(err_call)
+	end
+	local raw = table.concat(chunks, "")
+	local parsed = jsonc.parse(raw)
+	if type(parsed) ~= "table" then
+		return nil, "Invalid JSON payload from " .. fn_name
+	end
+	return parsed, nil
+end
+
+local function read_degraded_rulesets()
+	local p = "/tmp/etc/kwall_tmp/degraded_rulesets.json"
+	if fs.access(p) then
+		local obj = jsonc.parse(fs.readfile(p) or "")
+		if type(obj) == "table" and type(obj.items) == "table" and #obj.items > 0 then
+			return obj
+		end
+	end
+	return nil
+end
+
+local function cmd_status(opts)
+	local st, err = invoke_controller_json("ctrl_status", "index_status", {})
+	local deg = read_degraded_rulesets()
+	local cfg_enabled = (uci_get("@global[0]", "enabled") == "1")
+	local cfg_node = uci_get("@global[0]", "node") or ""
+	local mo = api.read_mode_override and api.read_mode_override() or nil
+
+	local summary = {
+		ok = true,
+		version = api.get_version and api.get_version() or "unknown",
+		enabled = cfg_enabled,
+		service_running = st and st.service_running or false,
+		core_pid = st and st.core_pid or nil,
+		core_rss_kb = st and st.core_rss_kb or nil,
+		active_mode = (st and (st.mode_badge or st.active_mode_key)) or ((mo and mo.active) and ("temp:" .. tostring(mo.mode)) or "standard"),
+		configured_node = cfg_node,
+		active_node_id = st and st.now_use_node or cfg_node,
+		active_node_remark = (st and (st.node_label or st.now_use_node_remark)) or (cfg_node ~= "" and uci_get(cfg_node, "remarks")) or cfg_node,
+		failover_active = (api.get_cache_var("FAILOVER_ACTIVE") == "1"),
+		path_degraded = (st and st.path_health and st.path_health.degraded) and true or false,
+		path_reason = (st and st.path_health and st.path_health.reason) or nil,
+		degraded_rulesets = deg and deg.items or {},
+	}
+
+	if opts.json then
+		print(jsonc.stringify(summary))
+		return 0
+	end
+
+	print(string.format("KWall CLI (v%s) — Router Gateway Status", tostring(summary.version)))
+	print(string.rep("-", 56))
+	print(string.format("  Main Switch     : %s", summary.enabled and "ENABLED" or "DISABLED"))
+	print(string.format("  Core Process    : %s%s",
+		summary.service_running and "RUNNING" or "STOPPED",
+		summary.core_rss_kb and string.format(" (RSS %.1f MB)", tonumber(summary.core_rss_kb) / 1024) or ""))
+	print(string.format("  Routing Mode    : %s", tostring(summary.active_mode)))
+	print(string.format("  Active Outbound : %s [%s]", tostring(summary.active_node_remark or "-"), tostring(summary.active_node_id or "-")))
+	print(string.format("  Smart Optimal   : %s", summary.failover_active and "GUARDING" or "STANDBY"))
+	if summary.path_degraded then
+		print(string.format("  ! Path Alert    : %s", tostring(summary.path_reason or "Active outbound failed probes")))
+	end
+	if #summary.degraded_rulesets > 0 then
+		print(string.format("  ! Rule-Set Stub : %d rule-set(s) running on safe empty fallback:", #summary.degraded_rulesets))
+		for _, it in ipairs(summary.degraded_rulesets) do
+			print(string.format("      - %s (%s)", tostring(it.name or it.tag), tostring(it.reason or "missing")))
+		end
+	end
+	if err and not st then
+		print(string.format("  (Note: live controller probe skipped: %s)", err))
+	end
+	return 0
+end
+
+local function cmd_explain(target, opts)
+	if not target or target == "" then
+		io.stderr:write("Usage: kwall-cli explain <domain|url|ip> [--src <lan_ip>] [--proto tcp|udp] [--port <1-65535>] [--json]\n")
+		return 1
+	end
+	local res, err = invoke_controller_json("ctrl_diag", "diag_domain", {
+		target = target,
+		src = opts.src or "",
+		proto = opts.proto or "tcp",
+		dport = opts.port or "",
+		client_probed = "0",
+	})
+	if not res or not res.ok then
+		local msg = (res and res.message) or err or "Diagnostic simulation failed"
+		if opts.json then
+			print(jsonc.stringify({ ok = false, message = msg }))
+		else
+			io.stderr:write("Error: " .. tostring(msg) .. "\n")
+		end
+		return 1
+	end
+	if opts.json then
+		print(jsonc.stringify(res))
+		return 0
+	end
+	local sctx = res.sim_context or {}
+	print(string.format("KWall 5-Stage Route Explain: %s (%s :%s | Source: %s)",
+		tostring(res.target or target),
+		tostring(sctx.proto or opts.proto or "tcp"):upper(),
+		tostring(sctx.dport or opts.port or 443),
+		tostring(sctx.src_label or opts.src or "Router/All LAN")))
+	print(string.rep("-", 64))
+	local pl = res.pipeline or {}
+	local stages = {
+		{ "1. WAN Link", pl.wan },
+		{ "2. Ingress & ACL", pl.ingress },
+		{ "3. DNS & FakeIP", pl.dns },
+		{ "4. Route Match", pl.route },
+		{ "5. Outbound", pl.outbound },
+	}
+	for _, st in ipairs(stages) do
+		local nd = st[2]
+		if type(nd) == "table" then
+			print(string.format("  %-17s [%s] %s", st[1], tostring(nd.state or "-"):upper(), tostring(nd.detail or "-")))
+		end
+	end
+	print(string.rep("-", 64))
+	print(string.format("  Final Verdict   : %s -> %s (Rule: %s)",
+		tostring(res.verdict or "proxy"):upper(),
+		tostring(res.outbound or "-"),
+		tostring(res.matched_rule or "final")))
+	if type(res.resolved_ips) == "table" and #res.resolved_ips > 0 then
+		print(string.format("  Resolved IPs    : %s (%s)", table.concat(res.resolved_ips, ", "), tostring(res.dns_channel or "-")))
+	end
+	if type(res.rule_steps) == "table" and #res.rule_steps > 0 then
+		print("  Rule Step Trace :")
+		for i, step in ipairs(res.rule_steps) do
+			local mark = (step.status == "hit") and "HIT " or "SKIP"
+			print(string.format("    #%02d [%s] %s%s%s",
+				i, mark, tostring(step.rule or "-"),
+				(step.reason and step.reason ~= "") and (" (" .. tostring(step.reason) .. ")") or "",
+				(step.outbound and step.outbound ~= "") and (" => " .. tostring(step.outbound)) or ""))
+		end
+	end
+	return 0
+end
+
+local function cmd_mode(mode_arg, opts)
+	local m = tostring(mode_arg or ""):lower()
+	if m ~= "direct" and m ~= "restore" then
+		io.stderr:write("Usage: kwall-cli mode <direct|restore> [--json]  (Emergency SSH bypass / restore)\n")
+		return 1
+	end
+	local res, err = invoke_controller_json("ctrl_status", "quick_switch_route_mode", {
+		mode = m,
+		persist = "0",
+	})
+	if not res or not res.ok then
+		if api.set_mode_override then
+			pcall(api.set_mode_override, m)
+			os.execute("/usr/share/kwall/app.sh restart >/dev/null 2>&1 &")
+			res = { ok = true, mode = m, fallback_restart = true }
+		else
+			io.stderr:write("Error: " .. tostring((res and res.message) or err or "Mode switch failed") .. "\n")
+			return 1
+		end
+	end
+	if opts.json then
+		print(jsonc.stringify(res))
+	else
+		if m == "direct" then
+			print("[OK] Emergency Global Direct bypass activated in /tmp (zero UCI overwrite). LuCI & DNS traffic now bypasses proxy.")
+		else
+			print("[OK] Normal configured proxy routing restored.")
+		end
+	end
+	return 0
+end
+
+local function print_help()
+	print([[KWall Headless SSH Rescue & Diagnostic CLI (kwall-cli)
+
+Usage:
+  kwall-cli status [--json]
+      Show core process health, memory, active mode/outbound, and degraded rule-set alerts.
+
+  kwall-cli explain <domain|url|ip> [--src <lan_ip>] [--proto tcp|udp] [--port <port>] [--json]
+      Run full 5-stage router traffic deduction (WAN -> ACL -> DNS/FakeIP -> Shunt Rules -> Outbound).
+
+  kwall-cli mode <direct|restore> [--json]
+      Emergency temporary Global Direct bypass (when DNS/proxy locks out Web UI) or restore normal routing.]])
+end
+
+local subcmd = tostring(arg[1] or "help"):lower()
+local pos, opts = parse_kv_args(arg, 2)
+
+if subcmd == "status" or subcmd == "st" then
+	os.exit(cmd_status(opts))
+elseif subcmd == "explain" or subcmd == "explain-rule" or subcmd == "diag" then
+	os.exit(cmd_explain(pos[1], opts))
+elseif subcmd == "mode" or subcmd == "rescue" then
+	os.exit(cmd_mode(pos[1], opts))
+else
+	print_help()
+	os.exit((subcmd == "help" or subcmd == "--help" or subcmd == "-h") and 0 or 1)
+end

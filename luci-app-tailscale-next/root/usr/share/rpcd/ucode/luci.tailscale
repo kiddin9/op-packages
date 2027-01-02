@@ -1,0 +1,613 @@
+'use strict';
+
+import { access, popen, readfile, writefile, open, unlink, stat, chmod } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+
+const DAEMON_BIN = '/usr/sbin/tailscaled';
+const DEFAULT_STATE_FILE = '/etc/tailscale/tailscaled.state';
+const VERSION_CACHE = '/tmp/tailscale_version.cache';
+
+function resolve_state_file(raw_path) {
+	let p = trim('' + (raw_path || ''));
+	if (p == '' || index(p, '..') >= 0)
+		return DEFAULT_STATE_FILE;
+	if (!match(p, /^\/(etc\/tailscale|var\/lib\/tailscale|tmp|mnt)\/[A-Za-z0-9._\/-]+$/))
+		return DEFAULT_STATE_FILE;
+	return p;
+}
+const NETCHECK_CACHE = '/tmp/tailscale_netcheck.json';
+const LOGIN_PID_FILE = '/tmp/tailscale_login.pid';
+const AUTHKEY_FILE = '/var/run/tailscale_authkey';
+const HOTPLUG_LOCK = '/tmp/tailscale_hotplug.lock';
+
+function get_ts_bin() {
+	if (access('/usr/sbin/tailscale', 'x')) return '/usr/sbin/tailscale';
+	if (access('/usr/bin/tailscale', 'x')) return '/usr/bin/tailscale';
+	return null;
+}
+
+function exec_cmd(command) {
+	let p = popen(command, 'r');
+	if (!p)
+		return { code: -1, out: '' };
+	let out = p.read('all') || '';
+	let code = p.close();
+	return { code: code, out: rtrim(out, '\r\n') };
+}
+
+function get_procd_info() {
+	let managed_running = false;
+	let managed_pid = null;
+	let u = connect();
+	if (u) {
+		let res = u.call('service', 'list', { name: 'tailscale' });
+		if (res && res.tailscale && res.tailscale.instances) {
+			for (let name in keys(res.tailscale.instances)) {
+				let inst = res.tailscale.instances[name];
+				if (inst && inst.running) {
+					managed_running = true;
+					managed_pid = inst.pid;
+					break;
+				}
+			}
+		}
+		u.disconnect();
+	}
+	return { running: managed_running, pid: managed_pid };
+}
+
+function get_rogue_pid(managed_pid) {
+	let p = popen('pidof ' + DAEMON_BIN + ' 2>/dev/null', 'r');
+	if (!p)
+		return null;
+	let out = trim(p.read('all') || '');
+	p.close();
+	if (out == '')
+		return null;
+
+	for (let pid in split(out, /[ \t\r\n]+/)) {
+		if (pid != '' && (managed_pid == null || pid != ('' + managed_pid)))
+			return int(pid);
+	}
+	return null;
+}
+
+function get_process_state() {
+	let proc = get_procd_info();
+	let rogue_pid = get_rogue_pid(proc.pid);
+	if (proc.running)
+		return { state: 'managed', running: true, pid: proc.pid };
+	if (rogue_pid != null)
+		return { state: 'unmanaged', running: true, pid: rogue_pid };
+	return { state: 'stopped', running: false, pid: null };
+}
+
+function get_status_json(ts_bin) {
+	if (!ts_bin)
+		return null;
+	let res = exec_cmd(ts_bin + ' status --json 2>/dev/null');
+	if (res.out != '') {
+		try {
+			let parsed = json(res.out);
+			if (type(parsed) == 'object')
+				return parsed;
+		} catch (e) {}
+	}
+	return null;
+}
+
+function read_netcheck_cache() {
+	if (!access(NETCHECK_CACHE, 'r'))
+		return null;
+	try {
+		let content = readfile(NETCHECK_CACHE);
+		if (content != null && content != '') {
+			let parsed = json(content);
+			if (type(parsed) == 'object')
+				return parsed;
+		}
+	} catch (e) {}
+	return null;
+}
+
+function get_cached_version(ts_bin) {
+	if (!ts_bin)
+		return '';
+	let bin_st = stat(ts_bin);
+	let cache_st = access(VERSION_CACHE, 'r') ? stat(VERSION_CACHE) : null;
+	if (cache_st && cache_st.size > 0 && bin_st && cache_st.mtime >= bin_st.mtime) {
+		let cached = trim(readfile(VERSION_CACHE) || '');
+		if (cached != '')
+			return cached;
+	}
+
+	let res = exec_cmd(ts_bin + ' version 2>/dev/null');
+	if (res.code === 0 && res.out != '') {
+		let lines = split(res.out, '\n');
+		let ver = trim(lines[0] || '');
+		if (ver != '') {
+			writefile(VERSION_CACHE, ver + '\n');
+			return ver;
+		}
+	}
+	return '';
+}
+
+function ipv4_to_subnet(ip_str, mask) {
+	let m = +mask;
+	if (m < 1 || m > 32) return '';
+	let parts = split(ip_str, '.');
+	if (length(parts) != 4) return '';
+	let ip_int = ((+parts[0] & 255) << 24) | ((+parts[1] & 255) << 16) | ((+parts[2] & 255) << 8) | (+parts[3] & 255);
+	let mask_int = (m == 32) ? 0xFFFFFFFF : ((0xFFFFFFFF << (32 - m)) & 0xFFFFFFFF);
+	let net = ip_int & mask_int;
+	return ((net >> 24) & 255) + '.' + ((net >> 16) & 255) + '.' + ((net >> 8) & 255) + '.' + (net & 255) + '/' + m;
+}
+
+function ensure_service_enabled(enabled_val) {
+	try {
+		let c = cursor();
+		if (c) {
+			if (!c.get('tailscale', 'settings'))
+				c.set('tailscale', 'settings', 'settings');
+			if (c.get('tailscale', 'settings', 'service_enabled') != enabled_val) {
+				c.set('tailscale', 'settings', 'service_enabled', enabled_val);
+				c.commit('tailscale');
+			}
+			c.unload('tailscale');
+		}
+	} catch (e) {}
+}
+
+function cleanup_authkey_file() {
+	if (access(AUTHKEY_FILE, 'f'))
+		unlink(AUTHKEY_FILE);
+}
+
+function stop_stale_login() {
+	if (access(LOGIN_PID_FILE, 'f')) {
+		let old_pid = trim(readfile(LOGIN_PID_FILE) || '');
+		if (match(old_pid, /^[0-9]+$/))
+			system([ 'kill', '-TERM', old_pid ]);
+		unlink(LOGIN_PID_FILE);
+	}
+	cleanup_authkey_file();
+}
+
+function build_connectivity(status_data, netcheck) {
+	if (!netcheck && !status_data)
+		return null;
+
+	let derp_lat_str = '';
+	let pref_derp = netcheck?.PreferredDERP || status_data?.Self?.Relay || 0;
+	if (pref_derp != 0 && pref_derp != '' && netcheck?.DERPLatencies) {
+		let lat = netcheck.DERPLatencies['' + pref_derp];
+		if (lat)
+			derp_lat_str = sprintf('%d ms', lat * 1000);
+	}
+
+	let ep_list = [];
+	if (status_data?.Self?.Addrs && length(status_data.Self.Addrs) > 0) {
+		ep_list = status_data.Self.Addrs;
+	} else if (status_data?.Self?.Endpoints && length(status_data.Self.Endpoints) > 0) {
+		ep_list = status_data.Self.Endpoints;
+	} else if (netcheck) {
+		if (netcheck.GlobalV4) push(ep_list, netcheck.GlobalV4);
+		if (netcheck.GlobalV6) push(ep_list, netcheck.GlobalV6);
+		if (netcheck.GlobalAddrs && length(netcheck.GlobalAddrs) > 0) {
+			for (let a in netcheck.GlobalAddrs) push(ep_list, a);
+		}
+	}
+
+	let cache_st = access(NETCHECK_CACHE, 'r') ? stat(NETCHECK_CACHE) : null;
+
+	return {
+		checked: (netcheck != null),
+		checked_at: cache_st ? cache_st.mtime : 0,
+		varies: (netcheck?.MappingVariesByDestIP == true),
+		ipv4: (netcheck?.IPv4 == true || length(ep_list) > 0),
+		ipv6: (netcheck?.IPv6 == true),
+		udp: (netcheck?.UDP == true || length(ep_list) > 0),
+		upnp: (netcheck?.UPnP == true),
+		pcp: (netcheck?.PCP == true),
+		pmp: (netcheck?.PMP == true),
+		hairpinning: (netcheck?.HairPinning == true),
+		preferred_derp: pref_derp,
+		derp_latency: derp_lat_str,
+		endpoints: ep_list
+	};
+}
+
+function detect_log_level(line) {
+	if (index(line, 'daemon.err') >= 0 || index(line, ' ERROR ') >= 0 || index(line, ' ERR ') >= 0)
+		return 'error';
+	if (index(line, 'daemon.warn') >= 0 || index(line, ' WARN ') >= 0 || index(line, ' WRN ') >= 0)
+		return 'warn';
+	if (index(line, 'daemon.debug') >= 0 || index(line, ' DEBUG ') >= 0 || index(line, ' DBG ') >= 0)
+		return 'debug';
+	return 'info';
+}
+
+const methods = {
+	get_status: {
+		call: function() {
+			let proc = get_process_state();
+			let ts_bin = get_ts_bin();
+			let c = cursor();
+			let custom_url = c ? trim('' + (c.get('tailscale', 'settings', 'custom_login_url') || '')) : '';
+			let state_file_path = resolve_state_file(c ? c.get('tailscale', 'settings', 'state_file') : null);
+			let service_enabled = c ? (c.get('tailscale', 'settings', 'service_enabled') == '1') : false;
+			if (c) c.unload('tailscale');
+
+			let data = {
+				status: 'stopped',
+				process_state: proc.state,
+				running: proc.running,
+				pid: proc.pid,
+				enabled: service_enabled,
+				binary_installed: (ts_bin != null && access(DAEMON_BIN, 'x')),
+				version: '',
+				TUNMode: false,
+				health: [],
+				ipv4: null,
+				ipv6: null,
+				account: '',
+				auth_url: '',
+				control_server: custom_url,
+				peers: {},
+				connectivity: null
+			};
+
+			if (!data.binary_installed) {
+				data.status = 'not_installed';
+				return data;
+			}
+
+			let status_data = proc.running ? get_status_json(ts_bin) : null;
+			let peer_map = {};
+
+			if (status_data != null) {
+				data.version = status_data?.Version || get_cached_version(ts_bin);
+				data.health = (type(status_data?.Health) == 'array') ? status_data.Health : [];
+				data.TUNMode = (status_data?.TUN !== false);
+				data.auth_url = status_data?.AuthURL || '';
+
+				if (status_data?.BackendState == 'NeedsLogin' || status_data?.AuthURL || status_data?.BackendState == 'NoState' || (status_data?.HaveNodeKey == false && status_data?.BackendState != 'Running')) {
+					data.status = 'logout';
+				} else if (status_data?.BackendState == 'Running' && status_data?.HaveNodeKey == true) {
+					data.status = 'running';
+					cleanup_authkey_file();
+				} else if (status_data?.HaveNodeKey == true) {
+					data.status = 'stopped';
+				} else {
+					data.status = (status_data?.BackendState == 'Stopped') ? 'stopped' : 'logout';
+				}
+
+				if (status_data?.Self?.TailscaleIPs) {
+					data.ipv4 = status_data.Self.TailscaleIPs[0] || null;
+					data.ipv6 = status_data.Self.TailscaleIPs[1] || null;
+				}
+
+				let account_str = status_data?.CurrentTailnet?.Name || '';
+				if (status_data?.Self?.UserID && status_data?.User) {
+					let uid = '' + status_data.Self.UserID;
+					let uinfo = status_data.User[uid];
+					if (uinfo) {
+						let login_name = uinfo?.LoginName || uinfo?.Username || '';
+						let display_name = uinfo?.DisplayName || '';
+						if (login_name != '' && display_name != '' && login_name != display_name)
+							account_str = login_name + ' / ' + display_name;
+						else if (login_name != '')
+							account_str = login_name;
+						else if (display_name != '')
+							account_str = display_name;
+					}
+				}
+				if (account_str == '' && status_data?.Self?.DNSName)
+					account_str = status_data.Self.DNSName;
+				data.account = account_str;
+
+				if (status_data?.Peer) {
+					for (let id, p in status_data.Peer) {
+						let ips_arr = (type(p?.TailscaleIPs) == 'array') ? p.TailscaleIPs : [];
+						let hostname = p?.DNSName || '';
+						if (hostname != '') {
+							let parts = split(hostname, '.');
+							hostname = parts[0];
+						}
+						peer_map[id] = {
+							ips: ips_arr,
+							hostname: hostname,
+							ostype: p?.OS || '',
+							online: p?.Online || false,
+							linkadress: (!p?.CurAddr || p?.CurAddr == '') ? (p?.Relay || '') : p?.CurAddr,
+							lastseen: p?.LastSeen || '',
+							exit_node: !(!p?.ExitNode),
+							exit_node_option: !(!p?.ExitNodeOption),
+							tx: p?.TxBytes || 0,
+							rx: p?.RxBytes || 0
+						};
+					}
+				}
+
+				if (data.status == 'running') {
+					data.connectivity = build_connectivity(status_data, read_netcheck_cache());
+				}
+			} else {
+				data.version = get_cached_version(ts_bin);
+				let has_state = (access(state_file_path, 'r') && (stat(state_file_path)?.size || 0) > 0)
+					|| (access('/var/lib/tailscale/tailscaled.state', 'r') && (stat('/var/lib/tailscale/tailscaled.state')?.size || 0) > 0);
+				data.status = has_state ? 'stopped' : 'logout';
+			}
+
+			data.peers = peer_map;
+			return data;
+		}
+	},
+
+	run_netcheck: {
+		call: function() {
+			let ts_bin = get_ts_bin();
+			if (!ts_bin)
+				return { ok: false, error: 'Tailscale is not installed.' };
+
+			let res = exec_cmd(ts_bin + ' netcheck --format=json 2>/dev/null');
+			if (res.code !== 0 || res.out == '')
+				return { ok: false, error: 'Connectivity check failed.' };
+
+			try {
+				let parsed = json(res.out);
+				if (type(parsed) != 'object')
+					return { ok: false, error: 'Invalid netcheck output.' };
+				writefile(NETCHECK_CACHE, res.out);
+				let status_data = get_status_json(ts_bin);
+				return {
+					ok: true,
+					connectivity: build_connectivity(status_data, parsed)
+				};
+			} catch (e) {
+				return { ok: false, error: 'Failed to parse netcheck output.' };
+			}
+		}
+	},
+
+	do_login: {
+		args: { form_data: {} },
+		call: function(request) {
+			let ts_bin = get_ts_bin();
+			if (!ts_bin)
+				return { ok: false, error: 'Tailscale is not installed.' };
+
+			let form_data = request.args?.form_data || {};
+			let loginserver = trim('' + (form_data.loginserver || ''));
+			let authkey = trim('' + (form_data.loginserver_authkey || ''));
+
+			if (loginserver != '' && !match(loginserver, /^https?:\/\/[A-Za-z0-9._:\/-]+$/))
+				return { ok: false, error: 'Invalid control server URL.' };
+			if (authkey != '' && !match(authkey, /^[!-~]+$/))
+				return { ok: false, error: 'Invalid authentication key format.' };
+
+			// Persist custom server / auth key if submitted from login modal
+			if (form_data.save_server === true) {
+				try {
+					let c = cursor();
+					if (c) {
+						if (!c.get('tailscale', 'settings'))
+							c.set('tailscale', 'settings', 'settings');
+						if (loginserver != '')
+							c.set('tailscale', 'settings', 'custom_login_url', loginserver);
+						else
+							c.delete('tailscale', 'settings', 'custom_login_url');
+						if (authkey != '')
+							c.set('tailscale', 'settings', 'custom_login_AuthKey', authkey);
+						else if (form_data.clear_authkey === true)
+							c.delete('tailscale', 'settings', 'custom_login_AuthKey');
+						c.commit('tailscale');
+						c.unload('tailscale');
+					}
+				} catch (e) {}
+			}
+
+			let cur_st = get_status_json(ts_bin);
+			if (cur_st?.BackendState == 'Running' && cur_st?.HaveNodeKey == true)
+				return { ok: true, logged_in: true };
+
+			ensure_service_enabled('1');
+			system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+
+			if (cur_st == null) {
+				system([ '/etc/init.d/tailscale', 'enable' ]);
+				system([ '/etc/init.d/tailscale', 'start' ]);
+				for (let i = 0; i < 6; i++) {
+					sleep(500);
+					cur_st = get_status_json(ts_bin);
+					if (cur_st != null) break;
+				}
+				if (cur_st == null)
+					return { ok: false, error: 'Tailscale daemon failed to start. Please check system logs.' };
+			}
+
+			if (cur_st?.BackendState == 'Running' && cur_st?.HaveNodeKey == true) {
+				system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+				return { ok: true, logged_in: true };
+			}
+
+			stop_stale_login();
+
+			let argv = [
+				'/bin/sh', '-c',
+				'ts="$1"; shift; ("$ts" up "$@" && /etc/init.d/tailscale-settings reload) >/dev/null 2>&1 & echo $! > /tmp/tailscale_login.pid',
+				'--', ts_bin, '--netfilter-mode=off'
+			];
+
+			if (loginserver != '')
+				push(argv, '--login-server=' + loginserver);
+
+			if (authkey != '') {
+				cleanup_authkey_file();
+				let f = open(AUTHKEY_FILE, 'w', 0o600);
+				if (!f)
+					return { ok: false, error: 'Failed to write temporary auth key file.' };
+				f.write(authkey);
+				f.close();
+				chmod(AUTHKEY_FILE, 0o600);
+				push(argv, '--auth-key=file:' + AUTHKEY_FILE);
+			}
+
+			system(argv);
+
+			// Short non-blocking wait (max 3s) for fast AuthURL / AuthKey completion
+			for (let i = 0; i < 6; i++) {
+				sleep(500);
+				let st = get_status_json(ts_bin);
+				if (!st) continue;
+				if (st.BackendState == 'Running' && st.HaveNodeKey == true) {
+					stop_stale_login();
+					system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+					return { ok: true, logged_in: true };
+				}
+				if (st.AuthURL && trim(st.AuthURL) != '')
+					return { ok: true, url: trim(st.AuthURL) };
+			}
+
+			return { ok: true, pending: true };
+		}
+	},
+
+	do_logout: {
+		call: function() {
+			let ts_bin = get_ts_bin();
+			if (!ts_bin)
+				return { ok: false, error: 'Tailscale is not installed.' };
+
+			stop_stale_login();
+
+			let c = cursor();
+			let state_file_path = resolve_state_file(c ? c.get('tailscale', 'settings', 'state_file') : null);
+			if (c) c.unload('tailscale');
+
+			let st = get_status_json(ts_bin);
+			if (st != null && st.HaveNodeKey == true)
+				exec_cmd(ts_bin + ' logout 2>/dev/null');
+
+			ensure_service_enabled('0');
+			system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+			system([ '/etc/init.d/tailscale', 'stop' ]);
+
+			if (access(state_file_path, 'f'))
+				unlink(state_file_path);
+			if (state_file_path != '/var/lib/tailscale/tailscaled.state' && access('/var/lib/tailscale/tailscaled.state', 'f'))
+				unlink('/var/lib/tailscale/tailscaled.state');
+			if (access(NETCHECK_CACHE, 'f'))
+				unlink(NETCHECK_CACHE);
+
+			return { ok: true };
+		}
+	},
+
+	service_action: {
+		args: { action: '' },
+		call: function(req) {
+			let action = req.args?.action ?? '';
+			if (action != 'start' && action != 'stop' && action != 'restart' && action != 'reload')
+				return { ok: false, error: 'invalid action' };
+
+			if (action == 'restart') {
+				ensure_service_enabled('1');
+				writefile(HOTPLUG_LOCK, '' + time() + '\n');
+				system('killall -9 tailscaled >/dev/null 2>&1');
+				system([ '/etc/init.d/tailscale', 'enable' ]);
+				let rc = system([ '/etc/init.d/tailscale', 'restart' ]);
+				system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+				return { ok: (rc === 0) };
+			}
+
+			if (action == 'reload') {
+				let rc = system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+				return { ok: (rc === 0) };
+			}
+
+			if (action == 'stop') {
+				ensure_service_enabled('0');
+				let rc = system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+				return { ok: (rc === 0) };
+			}
+
+			ensure_service_enabled('1');
+			let rc = system([ '/etc/init.d/tailscale-settings', 'reload' ]);
+			return { ok: (rc === 0) };
+		}
+	},
+
+	get_subroutes: {
+		call: function() {
+			try {
+				let subnets = [];
+				let seen = {};
+				let u = connect();
+				if (u) {
+					let net_data = u.call('network.interface', 'dump');
+					u.disconnect();
+					if (net_data && net_data.interface) {
+						for (let iface in net_data.interface) {
+							if (iface.interface == 'loopback' || iface.interface == 'tailscale' || iface.device == 'tailscale0' || iface.l3_device == 'tailscale0')
+								continue;
+							if (iface['ipv4-address']) {
+								for (let addr in iface['ipv4-address']) {
+									if (addr.address && addr.mask && +addr.mask < 32) {
+										let subnet = ipv4_to_subnet(addr.address, addr.mask);
+										if (subnet != '' && !seen[subnet]) {
+											seen[subnet] = true;
+											push(subnets, subnet);
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+				return { routes: subnets };
+			} catch (e) {
+				return { routes: [] };
+			}
+		}
+	},
+
+	get_logs: {
+		args: { lines: 200, level: '' },
+		call: function(request) {
+			let lines = int(request?.args?.lines ?? 200);
+			if (lines == null || lines < 20) lines = 200;
+			if (lines > 1000) lines = 1000;
+
+			let level = lc(trim('' + (request?.args?.level ?? '')));
+			if (level != 'error' && level != 'warn' && level != 'info' && level != 'debug')
+				level = '';
+
+			let res = exec_cmd('logread -e tailscale 2>/dev/null | tail -n ' + (level != '' ? 1000 : lines));
+			let out_lines = [];
+			if (res.out != '') {
+				for (let raw in split(res.out, '\n')) {
+					let line = replace(raw, /\r$/, '');
+					if (line == '')
+						continue;
+					if (level != '' && detect_log_level(line) != level)
+						continue;
+					push(out_lines, line);
+				}
+				if (length(out_lines) > lines)
+					out_lines = slice(out_lines, length(out_lines) - lines);
+			}
+
+			return {
+				ok: true,
+				source: 'syslog',
+				logs: out_lines,
+				log: join('\n', out_lines)
+			};
+		}
+	}
+};
+
+return { 'luci.tailscale': methods };

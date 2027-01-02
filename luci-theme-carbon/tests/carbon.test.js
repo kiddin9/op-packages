@@ -2593,3 +2593,74 @@ test('Dashboard and wanIPv6 ignore loopback, non-unicast, and policy-table defau
 	assert.equal(wanVal.textContent, '—');
 	assert.equal(wan6Val.parentNode.classList.contains('hidden'), true);
 });
+
+test('privacy.mask hides public IPv4/IPv6 and partial MACs while preserving private addresses, versions and invalid tokens', () => {
+	const mask = load().privacy.mask;
+
+	// Public IPv4, IPv4 ranges and CGNAT
+	assert.equal(mask('203.0.113.7'), '•••.•••.•••.•••');
+	assert.equal(mask('100.64.23.18'), '•••.•••.•••.•••');
+	assert.equal(mask('203.0.113.1-203.0.113.10'), '•••.•••.•••.•••-•••.•••.•••.•••');
+	assert.equal(mask('WAN:203.0.113.7/24 (203.0.113.1:8080)'), 'WAN:•••.•••.•••.•••/24 (•••.•••.•••.•••:8080)');
+	assert.equal(mask('::ffff:203.0.113.7'), '::ffff:•••.•••.•••.•••');
+	assert.equal(mask('中文223.5.5.5测试'), '中文•••.•••.•••.•••测试');
+
+	// Global IPv6 (2000::/3), including 8-colon trailing :: and embedded IPv4 without leaking trailing octets
+	assert.equal(mask('2001:db8:10:20:30::1'), '••••:••••:••••::••••');
+	assert.equal(mask('2001:db8:10:20::/64'), '••••:••••:••••::••••/64');
+	assert.equal(mask('2001:db8:1:2:3:4:5::/112'), '••••:••••:••••::••••/112');
+	assert.equal(mask('2001:0:1:2:3:4:5:6'), '••••:••••:••••::••••');
+	assert.equal(mask('[2408:8207:1234::1]:443'), '[••••:••••:••••::••••]:443');
+	assert.equal(mask('240e::/16'), '••••:••••:••••::••••/16');
+	assert.equal(mask('2001:db8::203.0.113.7'), '••••:••••:••••::••••');
+
+	// MAC addresses and DHCPv6 DUID-LL/DUID-LLT preserve 3-octet OUI
+	assert.equal(mask('00:11:32:aa:bb:cc'), '00:11:32:••:••:••');
+	assert.equal(mask('A4:83:E7:12:34:56'), 'A4:83:E7:••:••:••');
+	assert.equal(mask('AA-BB-CC-11-22-33'), 'AA-BB-CC-••-••-••');
+	assert.equal(mask('MAC:AA:BB:CC:DD:EE:FF'), 'MAC:AA:BB:CC:••:••:••');
+	assert.equal(mask('MAC地址:AA:BB:CC:DD:EE:FF'), 'MAC地址:AA:BB:CC:••:••:••');
+	assert.equal(mask('eth0.1:AA:BB:CC:DD:EE:FF'), 'eth0.1:AA:BB:CC:••:••:••');
+	assert.equal(mask(':AA:BB:CC:DD:EE:FF'), ':AA:BB:CC:••:••:••');
+	assert.equal(mask('00030001001132aabbcc'), '00030001001132••••••');
+	assert.equal(mask('000100012c3d4e5fA483E7123456'), '000100012c3d4e5fA483E7••••••');
+
+	// Left untouched: private/special IPv4, Fake-IP, versions, ULA/link-local IPv6, invalid tokens, null/broadcast MACs
+	const untouched = [
+		'192.168.1.1', '10.0.0.2', '172.20.1.1', '127.0.0.1', '169.254.1.2',
+		'198.18.0.1', '198.19.2.3', '192.0.0.2', '255.255.255.0', '0.0.0.0',
+		'24.10.0', '3.0.15.1-r1', '1.24.0.1-1', '1.2.3.4~rc1', '1.2.3.4+git', 'OpenWrt 24.10.0.1', 'Linux 6.6.73.1',
+		'24.10.0.1-rc2', 'v1.2.3.4', '1.2.3.4.5', '26.01.02.01', 'foo_223.5.5.5',
+		'fd08:8::1', 'fd12:34:56:78:9a:bc:de:f0', 'fe80::1', '2408::11::22', '2408:1:2:3:4:5:6:7:8:9',
+		'2001:db8::.1.2.3', '2001:db8::1e2.1.2.3',
+		'00:00:00:00:00:00', 'FF:FF:FF:FF:FF:FF', '00030001000000000000', '12:34:56'
+	];
+	for (const sample of untouched)
+		assert.equal(mask(sample), sample, `${sample} must remain unmasked`);
+});
+
+test('Dashboard mounts privacy toggle in hero card instead of global toolbar', async () => {
+	const env = createDashboardEnv({ withTopology: false });
+	const toolbar = env.document.createElement('header');
+	toolbar.className = 'cb-toolbar';
+	env.body.appendChild(toolbar);
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+
+	env.C.initShell({});
+	assert.equal(toolbar.querySelector('.cb-privacy'), null, 'global toolbar must not contain privacy button');
+
+	const dash = env.C.Dashboard.mount(host, {
+		board: () => Promise.resolve({ hostname: 'OpenWrt', model: 'Router' }),
+		interfaces: () => Promise.resolve([
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }], route: [] },
+			{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', 'ipv4-address': [{ address: '203.0.113.7', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0 }] }
+		])
+	}, {});
+	await env.flush();
+
+	const btn = dash.querySelector('.cb-hero .cb-privacy');
+	assert.ok(btn, 'hero card contains privacy toggle button');
+	assert.equal(btn.getAttribute('aria-pressed'), 'false');
+	assert.equal(btn.getAttribute('aria-label'), 'Hide public IP and MAC addresses');
+});

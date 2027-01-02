@@ -6,6 +6,52 @@
 'require daeuniverse.common as daeu';
 'require daeuniverse.dashprofiles as dash';
 
+// uci.get() includes staged values. A previous Save can therefore make a
+// pending switch look unchanged until the user presses Save & Apply.
+function pendingOptions(changes, sid) {
+	var rows = (changes && changes.daeuniverse) || [];
+	return rows.filter(function(row) { return row[1] === sid; })
+		.map(function(row) { return row[2]; });
+}
+
+function prepareCore(core) {
+	return daeu.callPrepareCoreSwitch(core).then(function(res) {
+		if (!res || res.success !== true)
+			throw new Error(daeu.msgText(res, _('Failed to prepare target core')));
+		if (res.warning)
+			daeu.showNotification(null, E('p', daeu.msgText(res.warning)), 'warning', 6000);
+	});
+}
+
+function syncDashboard(core, dashboard) {
+	return daeu.switchDashboardAndWait(dashboard, true, core).then(function(res) {
+		if (res && res.pending)
+			daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
+	});
+}
+
+function applySettings(mode) {
+	if (!ui.changes || typeof ui.changes.apply !== 'function')
+		throw new Error(_('Unable to apply service settings'));
+	var applyResult = ui.changes.apply(mode == '0');
+	return Promise.resolve(applyResult).then(function(result) {
+		if (result === false || (result && result.success === false))
+			throw new Error(_('Failed to apply service settings'));
+		return { applyPending: applyResult === undefined };
+	});
+}
+
+function applyEditor(sid, dirty) {
+	if (!dirty || uci.get('daeuniverse', sid, 'enabled') !== '1') {
+		daeu.showNotification(null, E('p', _('Configuration saved.')), 'info');
+		return;
+	}
+	return daeu.callReload().then(function(resp) {
+		daeu.checkOperationResult(resp);
+		daeu.showNotification(null, E('p', _('Configuration saved and service reload triggered successfully.')), 'info');
+	});
+}
+
 return view.extend({
 	load: function() {
 		return Promise.all([
@@ -25,11 +71,7 @@ return view.extend({
 		var initialCore = uci.get('daeuniverse', sid, 'core') || 'honk';
 		if (initialCore !== 'dae' && initialCore !== 'honk') initialCore = 'honk';
 
-		var globalFilePath = (initialCore === 'dae')
-			? '/etc/daeuniverse/dae/config.d/global.dae'
-			: '/etc/daeuniverse/honk/config.dae';
-
-		var m, s, o;
+		var m, s;
 		var layoutOptions = [];
 		this._layoutStatus = loadResults[2];
 		this._layoutBusy = false;
@@ -47,6 +89,41 @@ return view.extend({
 		s.anonymous = true;
 		s.addremove = false;
 
+		this.addServiceOptions(s, installed, versions, layoutOptions);
+		this.addEditor(m, s, sid, initialCore, layoutOptions);
+		var self = this;
+		this._initialCore = initialCore;
+		this._configMap = m;
+		this._layoutOptions = layoutOptions;
+		daeu.bindConfigSave(m, initialCore);
+		var mapSave = m.save;
+		m.save = function() {
+			var args = arguments;
+			return Promise.resolve().then(function() {
+				self.assertLayoutWritable();
+				return mapSave.apply(m, args).then(function(result) {
+					self._layoutValues = self.layoutValues();
+					return result;
+				});
+			});
+		};
+		if (initialCore === 'honk') {
+			var layoutSection = m.section(form.NamedSection, '_layout');
+			layoutSection.render = function() { return self.renderLayoutControls(); };
+		}
+		return m.render().then(function(node) {
+			self._layoutValues = self.layoutValues();
+			return node;
+		});
+	},
+
+	layoutValues: function() {
+		var sid = this._sectionId;
+		return this._layoutOptions.map(function(option) { return JSON.stringify(option.formvalue(sid)); });
+	},
+
+	addServiceOptions: function(s, installed, versions, layoutOptions) {
+		var o;
 		var installedVers = [];
 		if (versions.honk) installedVers.push('honk ' + versions.honk);
 		if (versions.dae) installedVers.push('dae ' + versions.dae);
@@ -85,7 +162,14 @@ return view.extend({
 		dash.order.forEach(function(k) { o.value(k, dash.profiles[k].label()); });
 		o.default = 'doona';
 		layoutOptions.push(o);
-		var self = this;
+	},
+
+	addEditor: function(m, s, sid, initialCore, layoutOptions) {
+		var o;
+		var globalFilePath = (initialCore === 'dae')
+			? '/etc/daeuniverse/dae/config.d/global.dae'
+			: '/etc/daeuniverse/honk/config.dae';
+
 		var entryOption = initialCore === 'dae' ? 'dae_config_file' : 'honk_config_file';
 		var defaultEntry = initialCore === 'dae'
 			? '/etc/daeuniverse/dae/config.dae'
@@ -115,49 +199,9 @@ return view.extend({
 			o.rows = 25;
 			o.wrap = 'off';
 			layoutOptions.push(o);
-			daeu.configFileOption(m, o, globalFilePath, function() {
-				self._editorDirty = true;
-			});
-			daeu.bindCodeMirrorToMap(m, function() {
-				self._editorDirty = true;
-			});
+			daeu.configFileOption(m, o, globalFilePath);
+			daeu.bindCodeMirrorToMap(m);
 		}
-		this._editorDirty = false;
-		this._initialCore = initialCore;
-		this._configMap = m;
-		this._layoutOptions = layoutOptions;
-		daeu.bindConfigSave(m, initialCore);
-		var mapSave = m.save;
-		m.save = function() {
-			var args = arguments;
-			return Promise.resolve().then(function() {
-				self.assertLayoutWritable();
-				return mapSave.apply(m, args).then(function(result) {
-					self._layoutValues = layoutOptions.map(function(option) {
-						return JSON.stringify(option.formvalue(sid));
-					});
-					return result;
-				});
-			});
-		};
-		var viewSave = this.handleSave;
-		if (typeof viewSave === 'function') this.handleSave = function() {
-			var args = arguments;
-			return Promise.resolve().then(function() {
-				self.assertLayoutWritable();
-				return viewSave.apply(self, args);
-			});
-		};
-		if (initialCore === 'honk') {
-			var layoutSection = m.section(form.NamedSection, '_layout');
-			layoutSection.render = function() { return self.renderLayoutControls(); };
-		}
-		return m.render().then(function(node) {
-			self._layoutValues = layoutOptions.map(function(option) {
-				return JSON.stringify(option.formvalue(sid));
-			});
-			return node;
-		});
 	},
 
 	assertLayoutWritable: function() {
@@ -171,10 +215,10 @@ return view.extend({
 	},
 
 	hasLayoutEdits: function() {
-		var self = this;
-		return !this._layoutValues || this._layoutOptions.some(function(option, index) {
-				return JSON.stringify(option.formvalue(self._sectionId)) !== self._layoutValues[index];
-			});
+		var saved = this._layoutValues;
+		return !saved || this.layoutValues().some(function(value, index) {
+			return value !== saved[index];
+		});
 	},
 
 	checkLayoutEdits: function() {
@@ -230,6 +274,7 @@ return view.extend({
 			if (resp.layout !== (mode === 'merge' ? 'merged' : 'split') || typeof resp.changed !== 'boolean' ||
 				typeof resp.backup_dir !== 'string' || (resp.changed && !resp.backup_dir))
 				throw new Error(_('Invalid configuration layout response.'));
+			var reload = resp.changed && daeu.isServiceEnabled();
 			var finishing = false;
 			var reloadError = E('p', { 'class': 'alert-message warning', 'role': 'alert', 'style': 'display:none' });
 			ui.showModal(_('Configuration Layout'), [
@@ -244,7 +289,7 @@ return view.extend({
 						button.disabled = true;
 						reloadError.style.display = 'none';
 						return self.checkLayoutEdits().then(function() {
-							return resp.changed ? daeu.callReload().then(daeu.checkOperationResult) : null;
+							return reload ? daeu.callReload().then(daeu.checkOperationResult) : null;
 						}).then(function() {
 							window.location.reload();
 						}).catch(function(err) {
@@ -254,7 +299,7 @@ return view.extend({
 							finishing = false;
 							button.disabled = false;
 						});
-					} }, resp.changed ? _('Reload and Refresh') : _('Refresh Page'))
+					} }, reload ? _('Reload and Refresh') : _('Refresh Page'))
 				])
 			]);
 		}).catch(function(err) {
@@ -268,65 +313,35 @@ return view.extend({
 
 	handleSaveApply: function(ev, mode) {
 		try { this.assertLayoutWritable(); } catch (err) { return Promise.reject(err); }
-		var sections = uci.sections('daeuniverse', 'daeuniverse');
-		var sid = (sections && sections[0]) ? sections[0]['.name'] : '@daeuniverse[0]';
+		var sid = this._sectionId;
 		var oldCore = uci.get('daeuniverse', sid, 'core') || 'honk';
 		var oldDashboard = uci.get('daeuniverse', sid, 'dashboard') || 'doona';
 		var selectedCore = (this._coreOption && this._coreOption.formvalue(sid)) || oldCore;
 		var self = this;
 
-		// Validate the target core before touching UCI or files.
-		var preCheck = (selectedCore !== oldCore)
-			? daeu.callPrepareCoreSwitch(selectedCore).then(function(res) {
-				if (!res || res.success !== true)
-					throw new Error(daeu.msgText(res, _('Failed to prepare target core')));
-				if (res.warning)
-					daeu.showNotification(null, E('p', daeu.msgText(res.warning)), 'warning', 6000);
-			})
-			: Promise.resolve();
-
-		return preCheck.then(function() {
+		var coreChanged, dashboardChanged;
+		return uci.changes().then(function(changes) {
+			var staged = pendingOptions(changes, sid);
+			coreChanged = selectedCore !== oldCore || staged.indexOf('core') !== -1;
+			dashboardChanged = staged.indexOf('dashboard') !== -1;
+			if (coreChanged) return prepareCore(selectedCore);
+		}).then(function() {
 			return self.handleSave(ev);
 		}).then(function() {
 			var newDashboard = uci.get('daeuniverse', sid, 'dashboard') || 'doona';
 			var newCore = uci.get('daeuniverse', sid, 'core') || 'honk';
-
-			if (newDashboard !== oldDashboard || newCore !== oldCore)
-				return daeu.switchDashboardAndWait(newDashboard, true, newCore).then(function(res) {
-					if (res && res.pending)
-						daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
-				});
+			if (coreChanged || dashboardChanged || newDashboard !== oldDashboard || newCore !== oldCore)
+				return syncDashboard(newCore, newDashboard);
 		}).then(function() {
-			var newEnabled = uci.get('daeuniverse', sid, 'enabled') || '0';
-
 			daeu.applyTabVisibility();
-
-			return uci.changes().then(function(changes) {
-				var hasUciChanges = !!(changes && changes.daeuniverse && changes.daeuniverse.length);
-				if (hasUciChanges) {
-					if (!ui.changes || typeof ui.changes.apply !== 'function')
-						throw new Error(_('Unable to apply service settings'));
-					var applyResult = ui.changes.apply(mode == '0');
-					return Promise.resolve(applyResult).then(function(result) {
-						if (result === false || (result && result.success === false))
-							throw new Error(_('Failed to apply service settings'));
-						return { applyPending: applyResult === undefined };
-					});
-				}
-
-				if (self._editorDirty && newEnabled === '1') {
-					return daeu.callReload().then(function(resp) {
-						daeu.checkOperationResult(resp);
-						daeu.showNotification(null, E('p', _('Configuration saved and service reload triggered successfully.')), 'info');
-					});
-				}
-
-				daeu.showNotification(null, E('p', _('Configuration saved.')), 'info');
-			}).then(function(result) {
-				if (result && result.applyPending) return;
-				self._editorDirty = false;
-				self._configMap._configDirty = false;
-			});
+			return uci.changes();
+		}).then(function(changes) {
+			if (changes && changes.daeuniverse && changes.daeuniverse.length)
+				return applySettings(mode);
+			return applyEditor(sid, self._configMap._configDirty);
+		}).then(function(result) {
+			if (result && result.applyPending) return;
+			self._configMap._configDirty = false;
 		}).catch(function(err) {
 			daeu.showNotification(null, E('p', _('Failed to apply configuration:') + ' ' + (err.message || err)), 'error', 6000);
 		});

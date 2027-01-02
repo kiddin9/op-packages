@@ -1132,11 +1132,37 @@ if has_singbox then
 	o:depends("custom_override_enable", "1")
 	api.preserve_when_hidden(o, "custom_override_enable", "1")
 
-	o = s:option(TextValue, "custom_override_json", translate("Custom JSON Merge-Patch Object"),
-		translate('Enter a valid JSON object (e.g. {"ntp":{"enabled":true,"server":"ntp.aliyun.com"}}). Outbounds/endpoints/rule_sets arrays merge cleanly by tag.'))
+	local o_steps = s:option(Value, "custom_override_steps", translate("Modular Override Snippets"),
+		translate("Toggleable named JSON Merge-Patch steps folded in top-to-bottom order. Unchecking a snippet keeps it saved without applying it."))
+	o_steps:depends("custom_override_enable", "1")
+	o_steps.rmempty = true
+	api.preserve_when_hidden(o_steps, "custom_override_enable", "1")
+	o_steps.validate = function(self, value)
+		local v = api.trim(tostring(value or ""))
+		if v == "" or v == "[]" then return "" end
+		local jsonc = require "luci.jsonc"
+		local arr = jsonc.parse(v)
+		if type(arr) ~= "table" or v:sub(1, 1) ~= "[" then
+			return nil, translate("Modular Override Snippets must serialize as a valid JSON array.")
+		end
+		for idx, st in ipairs(arr) do
+			if type(st) == "table" and st.enabled ~= false and st.enabled ~= 0 and st.enabled ~= "0" then
+				local jr = api.trim(tostring(st.json or ""))
+				local jp = (jr ~= "" and jr:sub(1, 1) == "{") and jsonc.parse(jr) or nil
+				if type(jp) ~= "table" or (#jp > 0) then
+					return nil, string.format(translate("Snippet '%s' must be a valid JSON object ({ ... })."), tostring(st.name or idx))
+				end
+			end
+		end
+		return v
+	end
+
+	o = s:option(TextValue, "custom_override_json", translate("Base JSON Merge-Patch Object"),
+		translate('Optional base JSON object applied after modular snippets (e.g. {"ntp":{"enabled":true,"server":"ntp.aliyun.com"}}). Outbounds/endpoints/rule_sets arrays merge cleanly by tag.'))
 	o:depends("custom_override_enable", "1")
-	o.rows = 8
+	o.rows = 7
 	o.wrap = "off"
+	api.preserve_when_hidden(o, "custom_override_enable", "1")
 	o.validate = function(self, value)
 		local v = api.trim(tostring(value or ""))
 		if v == "" then return "" end
@@ -1152,50 +1178,327 @@ if has_singbox then
 	o_ov_chk:depends("custom_override_enable", "1")
 	o_ov_chk.rawhtml = true
 	o_ov_chk.cfgvalue = function()
+		local _kj = require("luci.jsonc").stringify
+		local i18n_json = _kj({
+			validate_btn = translate("Validate with Sing-Box Core"),
+			preview_btn = translate("Preview Merged Diff"),
+			empty_warn = translate("Enable at least one override snippet or enter a JSON object to preview."),
+			checking = translate("Checking with Sing-Box core..."),
+			net_err = translate("Network Error"),
+			add_step = translate("New Snippet"),
+			tpl_ntp = translate("+ Domestic NTP Sync"),
+			tpl_dns = translate("+ Strict DoH DNS Rule"),
+			tpl_route = translate("+ Prepend Custom Route"),
+			tpl_socks = translate("+ Extra SOCKS5 Outbound"),
+			step_name_ph = translate("Snippet name"),
+			enabled_lbl = translate("Active"),
+			draft_lbl = translate("Paused (Saved)"),
+			del_lbl = translate("Remove"),
+			up_lbl = translate("Move Up"),
+			dn_lbl = translate("Move Down"),
+			modal_title = translate("Merged Sing-Box Config Diff Preview (/tmp Dry-Run · Secrets Redacted)"),
+			no_diff = translate("Merged output is identical to GUI-generated config (0 effective line changes)."),
+			changed_keys = translate("Modified Sections"),
+			close_lbl = translate("Close"),
+			truncated_note = translate("Showing first 240 context diff lines"),
+		}) or "{}"
 		return string.format([=[
+			<style>
+				#cbi-kwall-global_singbox-custom_override_steps .cbi-value-field > input.cbi-input-text { display: none !important; }
+				.pw-ovs-workbench { display:flex;flex-direction:column;gap:8px;width:100%%;max-width:780px; }
+				.pw-ovs-tpl-bar { display:flex;flex-wrap:wrap;align-items:center;gap:6px; }
+				.pw-ovs-card { padding:9px 11px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));transition:opacity 0.15s; }
+				.pw-ovs-card.is-off { opacity:0.68; }
+				.pw-ovs-card-hd { display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:7px; }
+				.pw-ovs-name { flex:1 1 160px;min-width:130px;font-size:12.5px !important;padding:3px 8px !important;height:28px !important; }
+				.pw-ovs-ta { width:100%% !important;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace !important;font-size:12px !important;line-height:1.45 !important;padding:6px 8px !important; }
+				.pw-ovdiff-mask { position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.52);display:none;align-items:center;justify-content:center;padding:16px; }
+				.pw-ovdiff-box { width:min(880px,96vw);max-height:86vh;display:flex;flex-direction:column;border-radius:10px;border:1px solid rgba(127,127,127,0.3);background:var(--pw-modal-bg,#ffffff);color:inherit;box-shadow:0 18px 42px rgba(0,0,0,0.28);padding:14px 16px; }
+				html[data-darkmode="true"] .pw-ovdiff-box, [data-cw-dark="1"] .pw-ovdiff-box { background:#181d26;color:#e2e8f0; }
+				.pw-ovdiff-pre { margin:8px 0 0;padding:10px 12px;border-radius:7px;border:1px solid rgba(127,127,127,0.24);background:rgba(127,127,127,0.06);overflow:auto;max-height:58vh;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre; }
+				.pw-df-add { color:#15803d;background:rgba(22,163,74,0.11);display:block;padding:0 4px; }
+				.pw-df-del { color:#b91c1c;background:rgba(220,38,38,0.11);display:block;padding:0 4px; }
+				.pw-df-hunk { color:#0284c7;font-weight:600;display:block;padding:2px 4px;opacity:0.88; }
+				html[data-darkmode="true"] .pw-df-add, [data-cw-dark="1"] .pw-df-add { color:#4ade80;background:rgba(34,197,94,0.15); }
+				html[data-darkmode="true"] .pw-df-del, [data-cw-dark="1"] .pw-df-del { color:#f87171;background:rgba(239,68,68,0.16); }
+				html[data-darkmode="true"] .pw-df-hunk, [data-cw-dark="1"] .pw-df-hunk { color:#38bdf8; }
+			</style>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwValidateSingboxOverrideJson(this)">✓ %s</button>
+				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwValidateSingboxOverrideJson(this)">✓ <span id="pw_ovs_lbl_val"></span></button>
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwPreviewSingboxOverrideDiff(this)">🔍 <span id="pw_ovs_lbl_prev"></span></button>
 				<span id="pw_sb_ov_chk_res" style="font-size:12px;"></span>
 			</div>
+			<div id="pw_ovdiff_modal" class="pw-ovdiff-mask" onclick="if(event.target===this)this.style.display='none'">
+				<div class="pw-ovdiff-box" role="dialog" aria-modal="true">
+					<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+						<b id="pw_ovdiff_title" style="font-size:14px;"></b>
+						<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="document.getElementById('pw_ovdiff_modal').style.display='none'" id="pw_ovdiff_close_btn"></button>
+					</div>
+					<div id="pw_ovdiff_meta" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:12px;"></div>
+					<div id="pw_ovdiff_pre" class="pw-ovdiff-pre"></div>
+				</div>
+			</div>
 			<script type="text/javascript">//<![CDATA[
-			window.pwValidateSingboxOverrideJson = function(btn) {
-				var ta = document.querySelector('textarea[name$=".custom_override_json"]');
-				var resEl = document.getElementById("pw_sb_ov_chk_res");
-				if (!ta || !resEl) return;
-				var raw = ta.value.trim();
-				if (!raw) {
-					resEl.innerHTML = '<span class="pw-pill pw-pill-amber">⚠ %s</span>';
-					return;
+			(function() {
+				var T = %s;
+				var VAL_URL = %q;
+				var PREV_URL = %q;
+				var TEMPLATES = {
+					ntp: { name: "Domestic NTP Time Sync", json: '{
+  "ntp": {
+    "enabled": true,
+    "server": "ntp.aliyun.com",
+    "server_port": 123,
+    "interval": "30m"
+  }
+}' },
+					dns: { name: "Prepend Custom DNS Rule", json: '{
+  "dns": {
+    "prepend_rules": [
+      {
+        "domain_suffix": [ "corp.internal" ],
+        "server": "direct"
+      }
+    ]
+  }
+}' },
+					route: { name: "Prepend Priority Route Rule", json: '{
+  "route": {
+    "prepend_rules": [
+      {
+        "domain_suffix": [ "scholar.google.com" ],
+        "action": "route",
+        "outbound": "direct"
+      }
+    ]
+  }
+}' },
+					socks: { name: "Extra Downstream SOCKS5 Outbound", json: '{
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "lan-gateway-socks",
+      "server": "192.168.1.2",
+      "server_port": 1080
+    }
+  ]
+}' }
+				};
+				var stepsState = [];
+				function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) { return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]; }); }
+				function getStepsInp() { return document.querySelector('input[name$=".custom_override_steps"]'); }
+				function getBaseTa() { return document.querySelector('textarea[name$=".custom_override_json"]'); }
+				function getModeSel() { return document.querySelector('select[name$=".custom_override_mode"]'); }
+				function syncToHidden() {
+					var inp = getStepsInp();
+					if (!inp) return;
+					inp.value = stepsState.length ? JSON.stringify(stepsState) : "";
 				}
-				if (btn) btn.disabled = true;
-				resEl.innerHTML = '<span style="opacity:0.75;">⏳ %s</span>';
-				var modeSel = document.querySelector('select[name$=".custom_override_mode"]');
-				var fd = new FormData();
-				fd.append("kind", "override");
-				fd.append("override_mode", (modeSel && modeSel.value) ? modeSel.value : "override");
-				fd.append("content", raw);
-				fetch(%q, { method: "POST", body: fd })
-					.then(function(r) { return r.json(); })
-					.then(function(d) {
-						if (d && d.ok) {
-							resEl.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + (d.message || "OK") + '</span>';
-						} else {
-							var em = (d && d.message) ? String(d.message).replace(/[&<>]/g, function(c){return ({"&":"&amp;","<":"&lt;",">":"&gt;"})[c];}) : "Error";
-							resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ ' + em + '</span>';
-						}
-					})
-					.catch(function() {
-						resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ %s</span>';
-					})
-					.finally(function() { if (btn) btn.disabled = false; });
-			};
+				function renderStepsWorkbench() {
+					var box = document.getElementById("pw_ovs_list_mount");
+					if (!box) return;
+					if (!stepsState.length) {
+						box.innerHTML = "";
+						return;
+					}
+					var html = "";
+					stepsState.forEach(function(st, idx) {
+						var isOn = st.enabled !== false;
+						var badgeCls = isOn ? "pw-pill-green" : "pw-pill-slate";
+						var badgeTxt = isOn ? T.enabled_lbl : T.draft_lbl;
+						html += '<div class="pw-ovs-card' + (isOn ? '' : ' is-off') + '" data-idx="' + idx + '">'
+							+ '<div class="pw-ovs-card-hd">'
+							+ '<span class="cbi-checkbox"><input type="checkbox" class="cbi-input-checkbox" id="pw_ovs_chk_' + idx + '"' + (isOn ? ' checked="checked"' : '') + ' onchange="pwOvsToggle(' + idx + ',this.checked)" /><label for="pw_ovs_chk_' + idx + '"></label></span>'
+							+ '<span class="pw-pill ' + badgeCls + '" style="font-size:11px;">#' + (idx + 1) + ' · ' + esc(badgeTxt) + '</span>'
+							+ '<input type="text" class="cbi-input-text pw-ovs-name" value="' + esc(st.name || "") + '" placeholder="' + esc(T.step_name_ph) + '" oninput="pwOvsRename(' + idx + ',this.value)" />'
+							+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:1px 7px;font-size:11.5px;" title="' + esc(T.up_lbl) + '"' + (idx === 0 ? ' disabled="disabled"' : '') + ' onclick="pwOvsMove(' + idx + ',-1)">↑</button>'
+							+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:1px 7px;font-size:11.5px;" title="' + esc(T.dn_lbl) + '"' + (idx === stepsState.length - 1 ? ' disabled="disabled"' : '') + ' onclick="pwOvsMove(' + idx + ',1)">↓</button>'
+							+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:1px 8px;font-size:11.5px;" onclick="pwOvsDelete(' + idx + ')">' + esc(T.del_lbl) + '</button>'
+							+ '</div>'
+							+ '<textarea class="cbi-input-textarea pw-ovs-ta" rows="4" wrap="off" oninput="pwOvsEditJson(' + idx + ',this.value)">' + esc(st.json || "{}") + '</textarea>'
+							+ '</div>';
+					});
+					box.innerHTML = html;
+				}
+				window.pwOvsAddTemplate = function(key) {
+					var tpl = TEMPLATES[key] || { name: T.add_step + " #" + (stepsState.length + 1), json: "{
+  
+}" };
+					stepsState.push({ id: "s" + Date.now() + "_" + stepsState.length, name: tpl.name, enabled: true, json: tpl.json });
+					syncToHidden();
+					renderStepsWorkbench();
+				};
+				window.pwOvsToggle = function(idx, on) {
+					if (!stepsState[idx]) return;
+					stepsState[idx].enabled = !!on;
+					syncToHidden();
+					renderStepsWorkbench();
+				};
+				window.pwOvsRename = function(idx, val) {
+					if (!stepsState[idx]) return;
+					stepsState[idx].name = val;
+					syncToHidden();
+				};
+				window.pwOvsEditJson = function(idx, val) {
+					if (!stepsState[idx]) return;
+					stepsState[idx].json = val;
+					syncToHidden();
+				};
+				window.pwOvsMove = function(idx, dir) {
+					var nxt = idx + dir;
+					if (nxt < 0 || nxt >= stepsState.length) return;
+					var tmp = stepsState[idx];
+					stepsState[idx] = stepsState[nxt];
+					stepsState[nxt] = tmp;
+					syncToHidden();
+					renderStepsWorkbench();
+				};
+				window.pwOvsDelete = function(idx) {
+					stepsState.splice(idx, 1);
+					syncToHidden();
+					renderStepsWorkbench();
+				};
+				function mountWorkbenchIfNeeded() {
+					var vLbl = document.getElementById("pw_ovs_lbl_val");
+					var pLbl = document.getElementById("pw_ovs_lbl_prev");
+					var mTtl = document.getElementById("pw_ovdiff_title");
+					var mCls = document.getElementById("pw_ovdiff_close_btn");
+					if (vLbl) vLbl.textContent = T.validate_btn;
+					if (pLbl) pLbl.textContent = T.preview_btn;
+					if (mTtl) mTtl.textContent = "🔍 " + T.modal_title;
+					if (mCls) mCls.textContent = T.close_lbl;
+					var inp = getStepsInp();
+					if (!inp || inp.dataset.ovsMounted === "1") return;
+					inp.dataset.ovsMounted = "1";
+					try {
+						var parsed = inp.value ? JSON.parse(inp.value) : [];
+						if (Array.isArray(parsed)) stepsState = parsed;
+					} catch (e) { stepsState = []; }
+					var wb = document.createElement("div");
+					wb.className = "pw-ovs-workbench";
+					wb.innerHTML = '<div class="pw-ovs-tpl-bar">'
+						+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;padding:2px 9px;font-size:12px;" onclick="pwOvsAddTemplate('blank')">+ ' + esc(T.add_step) + '</button>'
+						+ '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" onclick="pwOvsAddTemplate('ntp')">' + esc(T.tpl_ntp) + '</button>'
+						+ '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" onclick="pwOvsAddTemplate('dns')">' + esc(T.tpl_dns) + '</button>'
+						+ '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" onclick="pwOvsAddTemplate('route')">' + esc(T.tpl_route) + '</button>'
+						+ '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" onclick="pwOvsAddTemplate('socks')">' + esc(T.tpl_socks) + '</button>'
+						+ '</div><div id="pw_ovs_list_mount" style="display:flex;flex-direction:column;gap:8px;"></div>';
+					inp.parentNode.insertBefore(wb, inp);
+					renderStepsWorkbench();
+				}
+				if (document.readyState === "loading") {
+					document.addEventListener("DOMContentLoaded", mountWorkbenchIfNeeded);
+				} else {
+					mountWorkbenchIfNeeded();
+				}
+				document.addEventListener("luci-loaded", mountWorkbenchIfNeeded);
+
+				window.pwValidateSingboxOverrideJson = function(btn) {
+					mountWorkbenchIfNeeded();
+					var ta = getBaseTa();
+					var inp = getStepsInp();
+					var resEl = document.getElementById("pw_sb_ov_chk_res");
+					if (!resEl) return;
+					var raw = ta ? ta.value.trim() : "";
+					var rawSteps = inp ? inp.value.trim() : "";
+					var anyStepOn = stepsState.some(function(s) { return s && s.enabled !== false && String(s.json || "").trim() !== ""; });
+					if (!raw && !anyStepOn) {
+						resEl.innerHTML = '<span class="pw-pill pw-pill-amber">⚠ ' + esc(T.empty_warn) + '</span>';
+						return;
+					}
+					if (btn) btn.disabled = true;
+					resEl.innerHTML = '<span style="opacity:0.75;">⏳ ' + esc(T.checking) + '</span>';
+					var modeSel = getModeSel();
+					var fd = new FormData();
+					fd.append("kind", "override");
+					fd.append("override_mode", (modeSel && modeSel.value) ? modeSel.value : "override");
+					fd.append("content", raw);
+					fd.append("steps", rawSteps);
+					fetch(VAL_URL, { method: "POST", body: fd })
+						.then(function(r) { return r.json(); })
+						.then(function(d) {
+							if (d && d.ok) {
+								resEl.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + esc(d.message || "OK") + '</span>';
+							} else {
+								resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ ' + esc((d && d.message) || "Error") + '</span>';
+							}
+						})
+						.catch(function() {
+							resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ ' + esc(T.net_err) + '</span>';
+						})
+						.finally(function() { if (btn) btn.disabled = false; });
+				};
+
+				window.pwPreviewSingboxOverrideDiff = function(btn) {
+					mountWorkbenchIfNeeded();
+					var ta = getBaseTa();
+					var inp = getStepsInp();
+					var resEl = document.getElementById("pw_sb_ov_chk_res");
+					var raw = ta ? ta.value.trim() : "";
+					var rawSteps = inp ? inp.value.trim() : "";
+					var anyStepOn = stepsState.some(function(s) { return s && s.enabled !== false && String(s.json || "").trim() !== ""; });
+					if (!raw && !anyStepOn) {
+						if (resEl) resEl.innerHTML = '<span class="pw-pill pw-pill-amber">⚠ ' + esc(T.empty_warn) + '</span>';
+						return;
+					}
+					if (btn) btn.disabled = true;
+					if (resEl) resEl.innerHTML = '<span style="opacity:0.75;">⏳ ' + esc(T.checking) + '</span>';
+					var modeSel = getModeSel();
+					var fd = new FormData();
+					fd.append("override_mode", (modeSel && modeSel.value) ? modeSel.value : "override");
+					fd.append("content", raw);
+					fd.append("steps", rawSteps);
+					fetch(PREV_URL, { method: "POST", body: fd })
+						.then(function(r) { return r.json(); })
+						.then(function(d) {
+							if (!d) return;
+							var modal = document.getElementById("pw_ovdiff_modal");
+							var meta = document.getElementById("pw_ovdiff_meta");
+							var pre = document.getElementById("pw_ovdiff_pre");
+							if (resEl) {
+								resEl.innerHTML = d.ok
+									? '<span class="pw-pill pw-pill-green">✓ ' + esc(d.message || "OK") + '</span>'
+									: '<span class="pw-pill pw-pill-red">✕ ' + esc(d.message || "Error") + '</span>';
+							}
+							if (!modal || !meta || !pre) return;
+							if (!d.diff_text && !d.ok) return;
+							var pills = [];
+							pills.push('<span class="pw-pill ' + (d.ok ? 'pw-pill-green' : 'pw-pill-red') + '">' + (d.ok ? '✓ ' : '✕ ') + esc(d.message || "") + '</span>');
+							pills.push('<span class="pw-pill pw-pill-green">+' + (Number(d.added_lines) || 0) + '</span>');
+							pills.push('<span class="pw-pill pw-pill-red">-' + (Number(d.removed_lines) || 0) + '</span>');
+							if (Array.isArray(d.changed_sections) && d.changed_sections.length) {
+								pills.push('<span class="pw-pill pw-pill-blue">' + esc(T.changed_keys) + ': ' + esc(d.changed_sections.join(", ")) + '</span>');
+							}
+							if (d.truncated) {
+								pills.push('<span class="pw-pill pw-pill-amber">' + esc(T.truncated_note) + '</span>');
+							}
+							meta.innerHTML = pills.join(" ");
+							if (!d.diff_text) {
+								pre.textContent = T.no_diff;
+							} else {
+								var lines = String(d.diff_text).split("
+");
+								pre.innerHTML = lines.map(function(ln) {
+									if (ln.indexOf("@@ ") === 0) return '<span class="pw-df-hunk">' + esc(ln) + '</span>';
+									if (ln.indexOf("+ ") === 0) return '<span class="pw-df-add">' + esc(ln) + '</span>';
+									if (ln.indexOf("- ") === 0) return '<span class="pw-df-del">' + esc(ln) + '</span>';
+									return esc(ln);
+								}).join("
+");
+							}
+							modal.style.display = "flex";
+						})
+						.catch(function() {
+							if (resEl) resEl.innerHTML = '<span class="pw-pill pw-pill-red">✕ ' + esc(T.net_err) + '</span>';
+						})
+						.finally(function() { if (btn) btn.disabled = false; });
+				};
+			})();
 			//]]></script>
 		]=],
-		api.pcdata(translate("Validate with Sing-Box Core")),
-		api.pcdata(translate("Paste a JSON object first.")),
-		api.pcdata(translate("Checking with Sing-Box core...")),
+		i18n_json,
 		api.url("validate_singbox_json"),
-		api.pcdata(translate("Network Error")))
+		api.url("preview_singbox_override"))
 	end
 end
 

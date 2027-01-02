@@ -5,6 +5,9 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 	const statusUrl = '' + __KWL_C_include_failover_0.V.url_failover_status + '';
 	const actionUrl = '' + __KWL_C_include_failover_0.V.url_failover_action + '';
 	const nodeCfgUrl = '' + __KWL_C_include_failover_0.V.url_node_config + '';
+	const delayHistUrl = '' + (__KWL_C_include_failover_0.V.url_node_delay_history || '') + '';
+	const urltestNodeUrl = '' + (__KWL_C_include_failover_0.V.url_urltest_node || '') + '';
+	let stabState = { open: false, nodeId: "", remark: "", hours: 24, report: null, loading: false };
 	let previewOpen = false;
 	let userToggledPreview = false;
 	let viewMode = "table";
@@ -182,17 +185,20 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 		const actScore = Number(res.active_score || 0);
 		if (activeScoreEl) {
 			if (res.running && actScore > 0) {
-				activeScoreEl.className = "pw-fo-score-pill " + scoreTierClass(actScore);
-				activeScoreEl.textContent = "★ " + actScore + ((res.active_degraded || Number(res.active_biz_fails || 0) > 0) ? " ⚠" : "");
-				activeScoreEl.title = "" + _kwlT("Overall Score") + ": " + actScore + " / 100" + (res.active_ema ? (" · EMA " + res.active_ema + " ms") : "");
+				activeScoreEl.className = "pw-fo-score-pill pw-fo-stab-trigger " + scoreTierClass(actScore);
+				activeScoreEl.textContent = "★ " + actScore + ((res.active_degraded || Number(res.active_biz_fails || 0) > 0) ? " ⚠" : "") + " 📊";
+				activeScoreEl.title = "" + _kwlT("Overall Score") + ": " + actScore + " / 100" + (res.active_ema ? (" · EMA " + res.active_ema + " ms") : "") + " — " + _kwlT("Click to inspect 48h latency & stability");
+				activeScoreEl.onclick = function(ev) { if (res.active_node_id) window.pwFoOpenStability(res.active_node_id, res.active_node_remark || res.active_node_id, ev); };
 				activeScoreEl.style.display = "";
 			} else {
 				activeScoreEl.style.display = "none";
 			}
 		}
 		if (res.running && actRtt > 0) {
-			activeRttEl.className = "pw-fo-rtt " + rttClass(actRtt, "http");
+			activeRttEl.className = "pw-fo-rtt pw-fo-stab-trigger " + rttClass(actRtt, "http");
 			activeRttEl.textContent = actRtt + " ms";
+			activeRttEl.title = "" + _kwlT("Click to inspect 48h latency & stability") + "";
+			activeRttEl.onclick = function(ev) { if (res.active_node_id) window.pwFoOpenStability(res.active_node_id, res.active_node_remark || res.active_node_id, ev); };
 			activeRttEl.style.display = "";
 		} else {
 			activeRttEl.style.display = "none";
@@ -293,27 +299,32 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				+ rttBadge
 				+ '</span>';
 
-			let scCell = '<span style="opacity:0.45;">-</span>';
+			const stabClick = ' onclick="window.pwFoOpenStability(\'' + escJsAttr(item.id) + '\', \'' + escJsAttr(item.remark) + '\', event)" title="' + escHtml(_kwlT("Click to inspect 48h latency & stability")) + '"';
+			const hSwing = Number(item.hist_swing || 0);
+			const hSamples = Number(item.hist_samples || 0);
+			const swingSub = (hSamples >= 2 && hSwing >= 70) ? (' <span style="font-size:10px;opacity:0.68;" title="' + escHtml(_kwlT("Peak latency swing over 48h")) + '">+' + hSwing + '</span>') : '';
+
+			let scCell = '<span class="pw-fo-stab-trigger" style="opacity:0.55;"' + stabClick + '>📊</span>';
 			if (isFail) {
-				scCell = '<div class="pw-fo-sc-cell">'
+				scCell = '<div class="pw-fo-sc-cell pw-fo-stab-trigger"' + stabClick + '>'
 					+ '<span class="pw-fo-sc-num tier-bad">0</span>'
 					+ '<span class="pw-fo-sc-bar"><span class="pw-fo-sc-fill tier-bad" style="width:0%;"></span></span>'
 					+ '</div>';
 			} else if (sc > 0) {
 				const tier = scoreTierClass(sc);
 				const barW = Math.min(100, Math.max(4, sc));
-				scCell = '<div class="pw-fo-sc-cell">'
+				scCell = '<div class="pw-fo-sc-cell pw-fo-stab-trigger"' + stabClick + '>'
 					+ '<span class="pw-fo-sc-num ' + tier + '">' + sc + '</span>'
 					+ '<span class="pw-fo-sc-bar"><span class="pw-fo-sc-fill ' + tier + '" style="width:' + barW + '%;"></span></span>'
 					+ '</div>';
 			}
 
-			let rttCell = '<span style="opacity:0.45;">-</span>';
+			let rttCell = '<span class="pw-fo-stab-trigger" style="opacity:0.45;"' + stabClick + '>-</span>';
 			if (ms > 0) {
 				const stgTag = (item.rtt_stage === "tcp") ? ' <span style="opacity:0.65;font-size:10px;">TCP</span>' : '';
-				rttCell = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + ' ms' + stgTag + '</span>';
+				rttCell = '<span class="pw-fo-rtt pw-fo-stab-trigger ' + rttClass(ms, item.rtt_stage) + '"' + stabClick + '>' + ms + ' ms' + stgTag + '</span>' + swingSub;
 			} else if (isFail) {
-				rttCell = '<span class="pw-fo-rtt is-slow">' + _kwlT("Timeout") + '</span>';
+				rttCell = '<span class="pw-fo-rtt pw-fo-stab-trigger is-slow"' + stabClick + '>' + _kwlT("Timeout") + '</span>';
 			}
 
 			const emaCell = (ema > 0)
@@ -438,8 +449,39 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 	window.pwFoLoadLog = function() {
 		const box = document.getElementById("pw-fo-log-content");
 		XHR.get(actionUrl, { act: "log" }, function(x, res) {
-			if (x && x.status === 200 && res) {
-				box.textContent = (res.log && res.log.trim() !== "") ? res.log : "" + _kwlT("No Smart Optimal events recorded yet.") + "";
+			if (x && x.status === 200 && res && box) {
+				var raw = (res.log && res.log.trim() !== "") ? res.log.trim() : "";
+				if (!raw) {
+					box.textContent = "" + _kwlT("No Smart Optimal events recorded yet.") + "";
+					return;
+				}
+				var byRemark = {};
+				if (lastStatus) {
+					if (lastStatus.main_node_id && lastStatus.main_node_remark) {
+						byRemark[lastStatus.main_node_remark] = lastStatus.main_node_id;
+					}
+					(lastStatus.backups || []).forEach(function(b) {
+						if (b && b.id && b.remark) byRemark[b.remark] = b.id;
+					});
+				}
+				var curActId = (lastStatus && lastStatus.active_node_id) || "";
+				var escL = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]; }); };
+				var lines = raw.split(/\r?\n/);
+				box.innerHTML = lines.map(function(ln) {
+					var revertHtml = "";
+					if (/切换|回切|切至|Switch/i.test(ln)) {
+						var brackets = ln.match(/【([^】]+)】/g) || [];
+						for (var bi = 0; bi < brackets.length; bi++) {
+							var rmk = brackets[bi].slice(1, -1);
+							var nid = byRemark[rmk];
+							if (nid && nid !== curActId) {
+								revertHtml = ' <button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:10.5px;padding:0 6px;cursor:pointer;margin-left:6px;" data-nid="' + escL(nid) + '" data-rmk="' + escL(rmk) + '" onclick="pwFoSwitchNode(this.getAttribute(\'data-nid\'),this.getAttribute(\'data-rmk\'))">↩ ' + escL(_kwlT("Revert to")) + ' ' + escL(rmk) + '</button>';
+								break;
+							}
+						}
+					}
+					return '<div style="padding:1px 0;">' + escL(ln) + revertHtml + '</div>';
+				}).join("");
 				box.scrollTop = box.scrollHeight;
 			}
 		});
@@ -502,6 +544,187 @@ var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KW
 				pollStatus();
 				if (logOpen) window.pwFoLoadLog();
 			}, 1800);
+		});
+	};
+
+	function fmtHourSlotRange(hourEpoch) {
+		const d0 = new Date(Number(hourEpoch) * 3600 * 1000);
+		const d1 = new Date((Number(hourEpoch) + 1) * 3600 * 1000);
+		const pad = function(n) { return n < 10 ? ("0" + n) : String(n); };
+		return pad(d0.getMonth() + 1) + "-" + pad(d0.getDate()) + " " + pad(d0.getHours()) + ":00–" + pad(d1.getHours()) + ":00";
+	}
+
+	function gradeMeta(grade) {
+		if (grade === "excellent") return { cls: "is-fast", text: _kwlT("Rock Solid") };
+		if (grade === "good") return { cls: "is-fast", text: _kwlT("Stable") };
+		if (grade === "fair") return { cls: "is-mid", text: _kwlT("Jittery") };
+		if (grade === "poor") return { cls: "is-slow", text: _kwlT("Flapping / Lossy") };
+		return { cls: "", text: _kwlT("Collecting Passive Samples") };
+	}
+
+	function renderFoStabilityDrawer() {
+		const box = document.getElementById("pw-fo-stability-drawer");
+		if (!box) return;
+		if (!stabState.open || !stabState.nodeId) {
+			box.style.display = "none";
+			return;
+		}
+		box.style.display = "";
+		if (stabState.loading) {
+			box.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span style="font-size:12.5px;font-weight:600;">📊 ' + escHtml(stabState.remark || stabState.nodeId) + ' · ' + escHtml(_kwlT("Loading...")) + '</span><button type="button" class="pw-bare-btn pw-fo-link-btn" onclick="window.pwFoCloseStability()">✕</button></div>';
+			return;
+		}
+		const rep = stabState.report || {};
+		const sum = rep.summary || {};
+		const timeline = Array.isArray(rep.timeline) ? rep.timeline : [];
+		const gm = gradeMeta(sum.grade);
+		const canSwitch = !!(lastStatus && lastStatus.running && stabState.nodeId !== lastStatus.active_node_id);
+
+		let maxY = 180;
+		timeline.forEach(function(sl) {
+			const pk = Number(sl.max || sl.avg || 0);
+			if (pk > maxY) maxY = pk;
+		});
+		maxY = Math.min(1800, Math.max(120, Math.ceil(maxY * 1.12)));
+
+		const W = 520, H = 76, padB = 14, plotH = H - padB - 6;
+		const nSlots = Math.max(1, timeline.length);
+		const stepX = W / nSlots;
+		const barW = Math.max(3.5, Math.min(14, stepX * 0.68));
+		let svgBars = "";
+		let latestDesc = _kwlT("Hover or tap any hourly bar to inspect latency, peak jitter & packet availability.");
+
+		timeline.forEach(function(sl, idx) {
+			const cx = (idx + 0.5) * stepX;
+			const bx = cx - barW / 2;
+			const tot = Number(sl.total || 0);
+			const ok = Number(sl.ok || 0);
+			const avg = Number(sl.avg || 0);
+			const pk = Number(sl.max || avg || 0);
+			const slotTime = fmtHourSlotRange(sl.h);
+			let desc = slotTime + " · " + _kwlT("No passive probes in this hour");
+			if (tot === 0) {
+				svgBars += '<rect class="pw-fo-svg-slot" data-desc="' + escHtml(desc) + '" x="' + bx.toFixed(1) + '" y="' + (plotH + 1) + '" width="' + barW.toFixed(1) + '" height="3" rx="1.5" fill="rgba(128,128,128,0.22)" />';
+			} else if (ok === 0) {
+				desc = slotTime + " · " + _kwlT("Timeout") + " (0/" + tot + " OK)";
+				latestDesc = desc;
+				svgBars += '<rect class="pw-fo-svg-slot" data-desc="' + escHtml(desc) + '" x="' + bx.toFixed(1) + '" y="6" width="' + barW.toFixed(1) + '" height="' + (plotH - 2) + '" rx="2" fill="rgba(239,68,68,0.72)" />';
+			} else {
+				const ratioAvg = Math.min(1, Math.max(0.12, avg / maxY));
+				const bh = Math.max(5, ratioAvg * plotH);
+				const by = 4 + (plotH - bh);
+				const hasLoss = (ok < tot);
+				const fill = hasLoss ? "#f59e0b" : (avg < 130 ? "#22c55e" : (avg <= 280 ? "#f59e0b" : "#ef4444"));
+				const availSlot = Math.round((ok * 100) / tot);
+				desc = slotTime + " · " + _kwlT("Avg") + " " + avg + " ms" + (pk > avg ? (" · " + _kwlT("Peak") + " " + pk + " ms") : "") + " · " + ok + "/" + tot + " OK (" + availSlot + "%)";
+				latestDesc = desc;
+				if (pk > avg * 1.15) {
+					const ratioPk = Math.min(1, pk / maxY);
+					const py = 4 + (plotH - Math.max(bh, ratioPk * plotH));
+					svgBars += '<line x1="' + cx.toFixed(1) + '" y1="' + py.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + by.toFixed(1) + '" stroke="' + fill + '" stroke-width="1.4" stroke-opacity="0.62" />';
+				}
+				svgBars += '<rect class="pw-fo-svg-slot" data-desc="' + escHtml(desc) + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + fill + '" />';
+			}
+			if (idx === 0 || idx === Math.floor(nSlots / 2) || idx === nSlots - 1) {
+				const dLbl = new Date(Number(sl.h) * 3600 * 1000);
+				const hh = (dLbl.getHours() < 10 ? "0" : "") + dLbl.getHours() + ":00";
+				const anchor = idx === 0 ? "start" : (idx === nSlots - 1 ? "end" : "middle");
+				const tx = idx === 0 ? 2 : (idx === nSlots - 1 ? (W - 2) : cx);
+				svgBars += '<text x="' + tx.toFixed(1) + '" y="' + (H - 2) + '" text-anchor="' + anchor + '" font-size="9.5" fill="currentColor" opacity="0.55">' + hh + '</text>';
+			}
+		});
+
+		const totSamples = Number(sum.total || 0);
+		const kpiHtml = '<div class="pw-fo-stab-kpis">'
+			+ '<span class="pw-fo-rtt ' + gm.cls + '">' + escHtml(gm.text) + (sum.stability_score >= 0 ? (" · " + sum.stability_score) : "") + '</span>'
+			+ '<span class="pw-fo-stab-kpi"><span style="opacity:0.68;">' + escHtml(_kwlT("Availability")) + ':</span> <b>' + (totSamples > 0 ? (sum.availability + "%") : "--") + '</b>' + (totSamples > 0 ? (' <span style="opacity:0.65;">(' + (sum.ok || 0) + '/' + totSamples + ')</span>') : '') + '</span>'
+			+ '<span class="pw-fo-stab-kpi"><span style="opacity:0.68;">' + escHtml(_kwlT("Avg RTT")) + ':</span> <b>' + (sum.avg_ms > 0 ? (sum.avg_ms + " ms") : "--") + '</b></span>'
+			+ '<span class="pw-fo-stab-kpi"><span style="opacity:0.68;">' + escHtml(_kwlT("Peak Swing")) + ':</span> <b>' + (sum.ok > 0 ? ("+" + (sum.swing_ms || 0) + " ms") : "--") + '</b>' + (sum.max_ms > 0 ? (' <span style="opacity:0.65;">(' + (sum.min_ms || sum.avg_ms) + '–' + sum.max_ms + ' ms)</span>') : '') + '</span>'
+			+ '<span class="pw-fo-stab-kpi" style="opacity:0.74;">🛡 ' + escHtml(_kwlT("Passive /tmp RAM · Zero Extra Probes")) + '</span>'
+			+ '</div>';
+
+		box.innerHTML = '<div class="pw-fo-stab-head">'
+			+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:0;">'
+			+ '<span style="font-weight:700;font-size:13px;">📊 ' + escHtml(rep.remark || stabState.remark || stabState.nodeId) + '</span>'
+			+ '<span style="font-size:11.5px;opacity:0.68;">' + escHtml(_kwlT("Hourly Latency & Stability Ring")) + '</span>'
+			+ '</div>'
+			+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+			+ '<div class="pw-fo-view-tabs">'
+			+ '<button type="button" class="pw-bare-btn pw-fo-view-btn' + (stabState.hours === 24 ? ' is-on' : '') + '" onclick="window.pwFoSetStabHours(24)">24h</button>'
+			+ '<button type="button" class="pw-bare-btn pw-fo-view-btn' + (stabState.hours === 48 ? ' is-on' : '') + '" onclick="window.pwFoSetStabHours(48)">48h</button>'
+			+ '</div>'
+			+ (urltestNodeUrl ? ('<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:1px 9px;font-size:11.5px;" onclick="window.pwFoProbeStabNodeNow(this)">⚡ ' + escHtml(_kwlT("Probe Now")) + '</button>') : '')
+			+ (canSwitch ? ('<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:1px 9px;font-size:11.5px;" onclick="pwFoSwitchNode(\'' + escJsAttr(stabState.nodeId) + '\', \'' + escJsAttr(rep.remark || stabState.remark) + '\')">⇄ ' + escHtml(_kwlT("Switch Here")) + '</button>') : '')
+			+ '<button type="button" class="pw-bare-btn pw-fo-link-btn" style="font-size:14px;padding:0 5px;" onclick="window.pwFoCloseStability()">✕</button>'
+			+ '</div></div>'
+			+ kpiHtml
+			+ '<div class="pw-fo-stab-svg-wrap">'
+			+ '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:78px;display:block;overflow:visible;" onmousemove="window.pwFoHoverStabSvg(event)" onclick="window.pwFoHoverStabSvg(event)">'
+			+ svgBars
+			+ '</svg>'
+			+ '<div class="pw-fo-stab-slot-info"><span id="pw-fo-stab-slot-txt">' + escHtml(latestDesc) + '</span><span style="opacity:0.62;">' + escHtml(_kwlT("Ceiling")) + ': ' + maxY + ' ms</span></div>'
+			+ '</div>';
+	}
+
+	window.pwFoHoverStabSvg = function(ev) {
+		const t = ev && ev.target;
+		if (!t || !t.getAttribute) return;
+		const d = t.getAttribute("data-desc");
+		if (d) {
+			const el = document.getElementById("pw-fo-stab-slot-txt");
+			if (el) el.textContent = d;
+		}
+	};
+
+	window.pwFoFetchStability = function() {
+		if (!delayHistUrl || !stabState.nodeId) return;
+		stabState.loading = !stabState.report;
+		renderFoStabilityDrawer();
+		XHR.get(delayHistUrl, { id: stabState.nodeId, hours: String(stabState.hours || 24) }, function(x, res) {
+			stabState.loading = false;
+			if (x && x.status === 200 && res && res.ok) {
+				stabState.report = res;
+			}
+			renderFoStabilityDrawer();
+		});
+	};
+
+	window.pwFoOpenStability = function(nodeId, remark, ev) {
+		if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+		if (!nodeId) return;
+		if (stabState.open && stabState.nodeId === nodeId) {
+			window.pwFoCloseStability();
+			return;
+		}
+		stabState.open = true;
+		stabState.nodeId = nodeId;
+		stabState.remark = remark || nodeId;
+		stabState.report = null;
+		window.pwFoFetchStability();
+	};
+
+	window.pwFoSetStabHours = function(h) {
+		stabState.hours = (Number(h) === 48) ? 48 : 24;
+		window.pwFoFetchStability();
+	};
+
+	window.pwFoCloseStability = function() {
+		stabState.open = false;
+		renderFoStabilityDrawer();
+	};
+
+	window.pwFoProbeStabNodeNow = function(btn) {
+		if (!urltestNodeUrl || !stabState.nodeId) return;
+		if (btn) btn.disabled = true;
+		XHR.get(urltestNodeUrl, { id: stabState.nodeId }, function(x, res) {
+			if (btn) btn.disabled = false;
+			if (res && res.use_time && Number(res.use_time) > 0) {
+				if (window.pwToast) window.pwToast("⚡ " + (stabState.remark || stabState.nodeId) + ": " + Math.round(Number(res.use_time)) + " ms", "ok");
+			} else {
+				if (window.pwToast) window.pwToast("⚠ " + (stabState.remark || stabState.nodeId) + ": " + _kwlT("Timeout"), "warn");
+			}
+			window.pwFoFetchStability();
+			pollStatus();
 		});
 	};
 

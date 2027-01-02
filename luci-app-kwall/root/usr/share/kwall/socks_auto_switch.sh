@@ -193,6 +193,77 @@ scan_core_biz_errors() {
 	}' > "$tmp_biz" 2>/dev/null && mv -f "$tmp_biz" "$biz_file" 2>/dev/null || rm -f "$tmp_biz" 2>/dev/null
 }
 
+# Passive 48h Hourly Delay & Loss Ring in TMP_PATH2 (/tmp RAM, zero Flash wear, survives service reload)
+# Format: nid|hour_idx|total|ok|spikes|min_ms|sum_ms|max_ms|last_ms|last_ts
+update_delay_history_ring() {
+	local node_id="$1"
+	local rtt_ms="${2:-0}"
+	local stage="${3:-http}"
+	[ -z "$node_id" ] || [ -z "$TMP_PATH2" ] && return 0
+	[ "$stage" = "tcp" ] && return 0
+	local now_ts=$(now_epoch)
+	# Skip pre-NTP boot timestamps (< 2023-11-14) so bucket keys never corrupt
+	[ "${now_ts:-0}" -ge 1700000000 ] 2>/dev/null || return 0
+	mkdir -p "$TMP_PATH2" 2>/dev/null
+	local ring_f="${TMP_PATH2}/delay_history.tsv"
+	[ -f "$ring_f" ] || : > "$ring_f" 2>/dev/null
+	local tmp_f="${ring_f}.tmp.$$"
+	awk -F'|' -v nid="$node_id" -v ms="$rtt_ms" -v stg="$stage" -v now="$now_ts" '
+	BEGIN {
+		cur_h = int(now / 3600)
+		min_h = cur_h - 47
+		ms_n = ms + 0
+		is_ok = (stg != "fail" && ms_n > 0) ? 1 : 0
+		updated = 0
+		skip_dup = 0
+	}
+	NF >= 10 && $1 != "" {
+		h = $2 + 0
+		if (h < min_h || h > cur_h + 1) next
+		if ($1 == nid && h == cur_h) {
+			updated = 1
+			tot = $3 + 0
+			ok = $4 + 0
+			spk = $5 + 0
+			mn = $6 + 0
+			sm = $7 + 0
+			mx = $8 + 0
+			lm = $9 + 0
+			lts = $10 + 0
+			prev_ok = (lm > 0) ? 1 : 0
+			if ((now - lts) >= 0 && (now - lts) < 15 && prev_ok == is_ok && (!is_ok || (ms_n - lm < 25 && lm - ms_n < 25))) {
+				print $0
+				next
+			}
+			tot = tot + 1
+			if (is_ok) {
+				avg = (ok > 0) ? (sm / ok) : ms_n
+				spk_lim = (avg * 1.8 > 220) ? (avg * 1.8) : 220
+				if (ok >= 1 && ms_n > spk_lim && (ms_n - avg) >= 75) spk = spk + 1
+				ok = ok + 1
+				if (mn <= 0 || ms_n < mn) mn = ms_n
+				sm = sm + ms_n
+				if (ms_n > mx) mx = ms_n
+				lm = ms_n
+			} else {
+				lm = 0
+			}
+			printf "%s|%d|%d|%d|%d|%d|%d|%d|%d|%d\n", nid, cur_h, tot, ok, spk, mn, sm, mx, lm, now
+		} else {
+			print $0
+		}
+	}
+	END {
+		if (!updated) {
+			if (is_ok) {
+				printf "%s|%d|1|1|0|%d|%d|%d|%d|%d\n", nid, cur_h, ms_n, ms_n, ms_n, ms_n, now
+			} else {
+				printf "%s|%d|1|0|0|0|0|0|0|%d\n", nid, cur_h, now
+			}
+		}
+	}' "$ring_f" 2>/dev/null > "$tmp_f" && mv -f "$tmp_f" "$ring_f" 2>/dev/null || rm -f "$tmp_f" 2>/dev/null
+}
+
 # Multi-dimensional Smart Score (0-100): Paily smooth log-latency + rolling loss + spike-clamped EMA degradation + passive biz-error penalty
 update_smart_score_record() {
 	local node_id="$1"
@@ -330,6 +401,7 @@ update_rtt_record() {
 		printf '%s|%s|%s|%s|%s\n' "$node_id" "${rtt_ms:-0}" "${stage:-http}" "$ts_str" "$now_ts"
 	} > "$tmp_f" 2>/dev/null && mv -f "$tmp_f" "$rtt_file" 2>/dev/null
 	update_smart_score_record "$node_id" "$rtt_ms" "$stage"
+	[ "$id" = "socks_failover" ] && update_delay_history_ring "$node_id" "$rtt_ms" "$stage"
 	if [ "$id" = "socks_failover" ] && [ -n "$TMP_PATH2" ]; then
 		mkdir -p "$TMP_PATH2" 2>/dev/null
 		cp -f "$rtt_file" "${TMP_PATH2}/smart_optimal.rtt" 2>/dev/null || true
@@ -589,6 +661,9 @@ snapshot_penalty_files() {
 			rm -f "$bak_f" 2>/dev/null || true
 		fi
 	done
+	if [ "$id" = "socks_failover" ] && [ -n "$TMP_PATH2" ] && [ -f "${TMP_PATH2}/delay_history.tsv" ]; then
+		cp -f "${TMP_PATH2}/delay_history.tsv" "${TMP_PATH}/.wan_snap_${id}_${snap_tag}.dhist" 2>/dev/null || true
+	fi
 }
 
 restore_penalty_files() {
@@ -602,6 +677,9 @@ restore_penalty_files() {
 			rm -f "$dst_f" 2>/dev/null || true
 		fi
 	done
+	if [ "$id" = "socks_failover" ] && [ -n "$TMP_PATH2" ] && [ -f "${TMP_PATH}/.wan_snap_${id}_${snap_tag}.dhist" ]; then
+		mv -f "${TMP_PATH}/.wan_snap_${id}_${snap_tag}.dhist" "${TMP_PATH2}/delay_history.tsv" 2>/dev/null || true
+	fi
 }
 
 clear_penalty_snapshots() {

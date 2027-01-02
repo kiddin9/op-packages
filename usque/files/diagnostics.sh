@@ -31,7 +31,7 @@ to_ms() {
 # TUN 模式下 curl 仍用路由器本机 DNS，可能拿到污染地址，改为经隧道查询
 tunnel_resolve() {
 	# shellcheck disable=SC2086
-	$CURL -4 -sS --max-time 3 -H 'accept: application/dns-json' \
+	$CURL -4 -sS --connect-timeout 3 --max-time 4 -H 'accept: application/dns-json' \
 		"https://$USQUE_DNS_UPSTREAM/dns-query?name=$1&type=A" 2> /dev/null |
 		jsonfilter -e '@.Answer[@.type=1].data' 2> /dev/null | while read -r answer; do
 		if valid_ipv4 "$answer"; then
@@ -70,9 +70,10 @@ tun)
 esac
 
 (
+	# 直连 1.1.1.1 trace，避免 TUN 模式下本机 DNS 拖慢或污染
 	# shellcheck disable=SC2086
-	out=$($CURL -4 -sS -o "$TMP/warp.trace" --max-time 8 -w '%{http_code} %{time_total}' \
-		https://www.cloudflare.com/cdn-cgi/trace 2> /dev/null) || out=
+	out=$($CURL -4 -sS -o "$TMP/warp.trace" --connect-timeout 4 --max-time 5 -w '%{http_code} %{time_total}' \
+		"https://$USQUE_DNS_UPSTREAM/cdn-cgi/trace" 2> /dev/null) || out=
 	total=${out#* }
 	warp=$(sed -n 's/^warp=\([A-Za-z0-9_-]*\)$/\1/p' "$TMP/warp.trace" 2> /dev/null | head -n 1 || true)
 	case "$warp" in on | plus | off) printf '%s' "$warp" > "$TMP/warp.state" ;; *) printf 'unknown' > "$TMP/warp.state" ;; esac
@@ -83,27 +84,25 @@ esac
 	resolve=
 	if [ "$TUNNEL_DNS" = 1 ]; then
 		addr=$(tunnel_resolve www.youtube.com || true)
-		[ -z "$addr" ] || resolve="--resolve www.youtube.com:443:$addr"
+		[ -n "$addr" ] || exit 0
+		resolve="--resolve www.youtube.com:443:$addr"
 	fi
-	attempt=0
-	while [ "$attempt" -lt 2 ]; do
-		attempt=$((attempt + 1))
-		# shellcheck disable=SC2086
-		out=$($CURL $resolve -4 -sS -o /dev/null --max-time 6 -w '%{http_code} %{time_total}' https://www.youtube.com/ 2> /dev/null) || out=
-		code=${out%% *}
-		total=${out#* }
-		case "$code" in '' | 000) [ "$attempt" -lt 2 ] && sleep 1 || true ;; *)
-			printf '%s' "$code" > "$TMP/youtube.code"
-			to_ms "$total" > "$TMP/youtube.ms" 2> /dev/null || true
-			break
-			;;
-		esac
-	done
+	# 用 generate_204 代替拉整页首页，减少大包耗时
+	# shellcheck disable=SC2086
+	out=$($CURL $resolve -4 -sS -o /dev/null --connect-timeout 4 --max-time 5 -w '%{http_code} %{time_total}' \
+		https://www.youtube.com/generate_204 2> /dev/null) || out=
+	code=${out%% *}
+	total=${out#* }
+	case "$code" in '' | 000) : ;; *)
+		printf '%s' "$code" > "$TMP/youtube.code"
+		to_ms "$total" > "$TMP/youtube.ms" 2> /dev/null || true
+		;;
+	esac
 ) &
 
 (
 	# 境内站点走直连，用来判断本地网络本身是否正常，不走隧道
-	out=$(curl -4 -sS -o /dev/null --max-time 6 -w '%{http_code} %{time_total}' https://www.bytedance.com/ 2> /dev/null) || out=
+	out=$(curl -4 -I -sS -o /dev/null --connect-timeout 2 --max-time 4 -w '%{http_code} %{time_total}' https://www.bytedance.com/ 2> /dev/null) || out=
 	code=${out%% *}
 	total=${out#* }
 	case "$code" in '' | 000) : ;; *)

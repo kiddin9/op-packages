@@ -1,27 +1,26 @@
 {
 	"luci-app-tailscale": {
-		"description": "Allow user access to tailscale",
+		"description": "Grant access to Tailscale configuration and control interface",
 		"read": {
+			"uci": [ "tailscale" ],
 			"ubus": {
-				"tailscale": [
+				"luci.tailscale": [
 					"get_status",
-					"get_settings",
 					"get_subroutes",
 					"get_logs"
 				]
-			},
-			"uci": [ "tailscale" ]
+			}
 		},
 		"write": {
+			"uci": [ "tailscale" ],
 			"ubus": {
-				"tailscale": [
+				"luci.tailscale": [
 					"do_login",
 					"do_logout",
-					"restart",
-					"reload_settings"
+					"service_action",
+					"run_netcheck"
 				]
-			},
-			"uci": [ "tailscale" ]
+			}
 		}
 	}
 }

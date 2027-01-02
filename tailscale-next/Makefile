@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tailscale-next
 PKG_VERSION:=1.106.6
-PKG_RELEASE:=9
+PKG_RELEASE:=10
 
 # Architecture mapping for pre-built binaries
 ifeq ($(ARCH),x86_64)
@@ -62,7 +62,7 @@ define Package/tailscale-next
   SUBMENU:=VPN
   TITLE:=Zero config VPN (Next) - Pre-built Binary
   URL:=https://tailscale.com
-  DEPENDS:=@(x86_64||aarch64||arm||i386||mips||mipsel||riscv64) +ca-bundle +kmod-tun +iptables
+  DEPENDS:=@(x86_64||aarch64||arm||i386||mips||mipsel||riscv64) +ca-bundle +kmod-tun
   PROVIDES:=tailscale tailscaled
   CONFLICTS:=tailscale tailscaled
 endef
@@ -92,6 +92,7 @@ define Package/tailscale-next/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tailscale $(1)/usr/sbin/tailscale
 	$(INSTALL_BIN) ./files/tailscale.init $(1)/etc/init.d/tailscale
 	$(INSTALL_DATA) ./files/tailscale.conf $(1)/etc/config/tailscale
+	chmod 0600 $(1)/etc/config/tailscale
 endef
 
 $(eval $(call BuildPackage,tailscale-next))

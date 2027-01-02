@@ -99,7 +99,8 @@
 	}
 	.cb-sheet-dock.show { transform: translateX(-50%); }
 	/* hero meta becomes a tidy list: status pill on its own row, then
-	   label/value rows — no more crowding next to the badge */
+	   label/value rows — privacy button stays at the top-right corner */
+	.cb-hero-id { padding-inline-end: 38px; }
 	.cb-hero-meta { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 	.cb-hero-meta > .cb-pill { justify-self: start; margin: 0 0 12px; }
 	.cb-hero-meta .cb-meta {

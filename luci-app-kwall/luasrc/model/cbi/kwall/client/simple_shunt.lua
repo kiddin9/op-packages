@@ -154,7 +154,7 @@ o_topo.rawhtml = true
 o_topo.write = function() end
 o_topo.remove = function() end
 
-local function detect_unexempted_overlay_nics()
+local function detect_unexempted_overlay_nics(extra_exempt)
 	local function ip4_to_u32(ip)
 		local a, b, c, d = tostring(ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
 		a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
@@ -179,32 +179,60 @@ local function detect_unexempted_overlay_nics()
 	end
 
 	local exempted = {}
+	local function add_exempt_cidr(c)
+		local lo, hi = cidr_range(api.trim(tostring(c or "")))
+		if lo and hi then exempted[#exempted + 1] = { lo = lo, hi = hi } end
+	end
 	local lan_f = api.fs.access("/etc/kwall/rules/lanlist_ipv4") and "/etc/kwall/rules/lanlist_ipv4" or "/usr/share/kwall/rules/lanlist_ipv4"
 	for ln in tostring(api.fs.readfile(lan_f) or ""):gmatch("[^\r\n]+") do
-		local lo, hi = cidr_range(api.trim(ln))
-		if lo and hi then exempted[#exempted + 1] = { lo = lo, hi = hi } end
+		add_exempt_cidr(ln)
+	end
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		if r.enabled ~= "0" and r.node == "_direct" and type(r.ip_cidrs) == "table" then
+			for _, ic in ipairs(r.ip_cidrs) do add_exempt_cidr(ic) end
+		end
+	end)
+	if type(extra_exempt) == "table" then
+		for _, ec in ipairs(extra_exempt) do add_exempt_cidr(ec) end
 	end
 
 	local found = {}
+	local seen_cidr = {}
+	local function is_overlay_dev(ifname)
+		local il = tostring(ifname or ""):lower()
+		return (il:find("^zt") or il:find("^tailscale") or il:find("^ts%d") or il:find("^wg")
+			or il:find("^nebula") or il:find("^netbird") or il:find("^easytier") or il:find("^vnt")) ~= nil
+	end
+	local function check_and_push(ifname, ip, mnum, is_route)
+		if not mnum or mnum < 8 or mnum > 32 then return end
+		if not is_route and mnum == 32 then mnum = 24 end
+		local lo, hi = cidr_range(ip .. "/" .. tostring(mnum))
+		if not lo or not hi then return end
+		for _, ex in ipairs(exempted) do
+			if lo >= ex.lo and hi <= ex.hi then return end
+		end
+		local norm_cidr = u32_to_ip4(lo) .. "/" .. tostring(mnum)
+		if not seen_cidr[norm_cidr] then
+			seen_cidr[norm_cidr] = true
+			found[#found + 1] = { ifname = ifname, cidr = norm_cidr, routed = is_route and true or false }
+		end
+	end
 	local raw_if = luci.sys.exec("ip -4 -o addr show 2>/dev/null") or ""
 	for ifname, ip, mask in raw_if:gmatch("%d+:%s+([%w_%-%.]+)%s+inet%s+([%d%.]+)/(%d+)") do
-		local il = ifname:lower()
-		if il:find("^zt") or il:find("^tailscale") or il:find("^ts%d") or il:find("^wg")
-			or il:find("^nebula") or il:find("^netbird") or il:find("^easytier") or il:find("^vnt") then
-			local mnum = tonumber(mask) or 24
-			if mnum == 32 then mnum = 24 end
-			local lo, hi = cidr_range(ip .. "/" .. tostring(mnum))
-			if lo and hi then
-				local covered = false
-				for _, ex in ipairs(exempted) do
-					if lo >= ex.lo and hi <= ex.hi then
-						covered = true
-						break
-					end
-				end
-				if not covered then
-					local norm_cidr = u32_to_ip4(lo) .. "/" .. tostring(mnum)
-					found[#found + 1] = { ifname = ifname, cidr = norm_cidr }
+		if is_overlay_dev(ifname) then
+			check_and_push(ifname, ip, tonumber(mask) or 24, false)
+		end
+	end
+	local raw_rt = luci.sys.exec("ip -4 route show 2>/dev/null") or ""
+	for line in raw_rt:gmatch("[^\r\n]+") do
+		local dst, dev = line:match("^%s*(%S+).-%sdev%s+([%w_%-%.]+)")
+		if dst and dev and dst ~= "default" and is_overlay_dev(dev) then
+			local rip, rmask = dst:match("^([%d%.]+)/(%d+)$")
+			if rip and rmask then
+				local rm = tonumber(rmask)
+				-- Skip full/split default exit-node routes (0.0.0.0/0, 0.0.0.0/1, 128.0.0.0/1); capture peer LAN subnets (>= /8)
+				if rm and rm >= 8 and rm <= 30 then
+					check_and_push(dev, rip, rm, true)
 				end
 			end
 		end

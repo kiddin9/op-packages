@@ -195,10 +195,12 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 	}
 
 	function node_row_visible(el) {
+		var row = el && el.closest ? el.closest("tr") : null;
+		if (row && (row.classList.contains("pw-row-hidden") || row.classList.contains("pw-spec-row-hidden")))
+			return false;
 		if (window.pwNodeSort && typeof pwNodeSort.rowVisible === "function")
 			return pwNodeSort.rowVisible(el);
-		var row = el && el.closest ? el.closest("tr") : null;
-		return !row || !row.classList.contains("pw-row-hidden");
+		return true;
 	}
 
 	function set_select_all_state(sectionChecked) {
@@ -560,13 +562,18 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 		}
 		if (!isVirtual) {
 			items.push({
+				icon: "📊",
+				label: "" + _kwlT("48h Latency & Speed Inspector") + "",
+				onClick: function() { window.pwOpenNodeStabilityModal(nid); }
+			});
+			items.push({
 				icon: "🎮",
 				label: "" + _kwlT("True UDP Connectivity Probe") + "",
 				onClick: function() { window.pwProbeNodesUdp([nid], btn); }
 			});
 			items.push({
 				icon: "🚀",
-				label: "" + _kwlT("Speed Micro-Test (2MB)") + "",
+				label: "" + _kwlT("Speed Micro-Test (<=4MB)") + "",
 				onClick: function() { window.pwProbeNodeSpeedMicro(nid, btn); }
 			});
 			items.push({
@@ -595,8 +602,20 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 		window.pwOpenFloatingMenu(btn, "pw_nl_row_menu", items, ev);
 	};
 
+	function pwEscNl(s) {
+		return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+	}
+
+	function pwBloatGradeText(g) {
+		if (g === "steady") return _kwlT("Low Bufferbloat");
+		if (g === "moderate") return _kwlT("Moderate Load Queuing");
+		if (g === "congested") return _kwlT("High Under-Load Bufferbloat");
+		return "";
+	}
+
 	window.pwRenderRowSpeedBadge = function(row, srec, isCached) {
 		if (!row) return;
+		var nid = String(row.id || "").replace(/^cbi-kwall-/, "");
 		var mainRow = row.querySelector(".pw-remark-main");
 		if (!mainRow) return;
 		var oldPill = mainRow.querySelector(".pw-speed-pill");
@@ -609,8 +628,9 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 			mainRow.appendChild(oldPill);
 		}
 		oldPill.style.fontSize = "10.5px";
-		oldPill.style.opacity = isCached ? "0.68" : "1";
+		oldPill.style.opacity = isCached ? "0.74" : "1";
 		oldPill.style.fontVariantNumeric = "tabular-nums";
+		oldPill.onclick = null;
 		if (srec.busy) {
 			oldPill.className = "pw-pill pw-pill-slate pw-speed-pill";
 			oldPill.style.opacity = "1";
@@ -619,23 +639,55 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 		} else if (srec.ok && srec.mbps_str) {
 			var cls = srec.tier === "green" ? "pw-pill-green" : (srec.tier === "amber" ? "pw-pill-amber" : "pw-pill-red");
 			oldPill.className = "pw-pill " + cls + " pw-speed-pill";
+			var hasBloat = (typeof srec.bloat_delta_ms === "number" && srec.bloat_delta_ms >= 0);
 			var hasJit = (typeof srec.jitter_ms === "number" && srec.jitter_ms >= 0);
 			var hasMed = (typeof srec.median_ms === "number" && srec.median_ms > 0);
-			oldPill.textContent = "↓ " + srec.mbps_str + " Mbps" + (hasJit ? (" · ±" + srec.jitter_ms + "ms") : "");
-			var tipLines = [(window.pwDecodePcdata || String)("" + _kwlT("Steady-state post-handshake throughput (<=4MB / 5s micro-probe)") + "" + (isCached ? " · " + _kwlT("Cached") + "" : ""))];
+			var deltaTag = hasBloat ? (" · +" + srec.bloat_delta_ms + "ms") : (hasJit ? (" · ±" + srec.jitter_ms + "ms") : "");
+			oldPill.textContent = "↓ " + srec.mbps_str + " Mbps" + deltaTag;
+			var pvLbl = srec.provider_label || (srec.provider === "apple" ? "Apple CDN" : (srec.provider === "cachefly" ? "CacheFly" : "Cloudflare"));
+			var tipLines = [(window.pwDecodePcdata || String)("" + _kwlT("Steady-state post-handshake throughput (<=4MB / 5s micro-probe)") + " [" + pvLbl + "]" + (isCached ? " · " + _kwlT("Cached") + "" : ""))];
 			if (hasMed || hasJit) {
 				tipLines.push("" + _kwlT("4-sample median RTT") + ": " + (hasMed ? (srec.median_ms + " ms") : "--") + (hasJit ? (" · " + _kwlT("Jitter") + ": ±" + srec.jitter_ms + " ms") : ""));
 			}
+			if (typeof srec.loaded_ms === "number" && srec.loaded_ms > 0) {
+				tipLines.push("" + _kwlT("Under-Load RTT") + ": " + srec.loaded_ms + " ms (+" + (srec.bloat_delta_ms || 0) + " ms · " + pwBloatGradeText(srec.bloat_grade) + ")");
+			}
+			tipLines.push(_kwlT("Click to open 48h Latency & Speed Inspector"));
 			oldPill.title = tipLines.join("\n");
+			if (nid) {
+				oldPill.onclick = function(ev) {
+					if (ev && ev.stopPropagation) ev.stopPropagation();
+					window.pwOpenNodeStabilityModal(nid);
+				};
+			}
+		} else if (srec.error_code === "cdn_blocked") {
+			var altPv = srec.alt_provider || "apple";
+			var altName = (altPv === "apple") ? "Apple CDN" : "Cloudflare";
+			oldPill.className = "pw-pill pw-pill-amber pw-speed-pill";
+			oldPill.style.opacity = "1";
+			oldPill.textContent = "↓ " + _kwlT("CDN Blocked") + " · " + _kwlT("Try") + " " + (altPv === "apple" ? "Apple" : "CF") + " ↻";
+			oldPill.title = (srec.error || "") + " — " + _kwlT("Click to retry micro-test via") + " " + altName;
+			if (nid) {
+				oldPill.onclick = function(ev) {
+					if (ev && ev.stopPropagation) ev.stopPropagation();
+					window.pwProbeNodeSpeedMicro(nid, null, altPv);
+				};
+			}
 		} else {
 			oldPill.className = "pw-pill pw-pill-red pw-speed-pill";
 			oldPill.textContent = "↓ ✕";
-			oldPill.title = srec.error || "" + _kwlT("Throughput test timed out or blocked") + "";
+			oldPill.title = (srec.error || "" + _kwlT("Throughput test timed out or blocked") + "") + (nid ? ("\n" + _kwlT("Click to open 48h Latency & Speed Inspector")) : "");
+			if (nid) {
+				oldPill.onclick = function(ev) {
+					if (ev && ev.stopPropagation) ev.stopPropagation();
+					window.pwOpenNodeStabilityModal(nid);
+				};
+			}
 		}
 	};
 
 	var _inFlightSpeedMap = {};
-	window.pwProbeNodeSpeedMicro = function(nid, triggerBtn) {
+	window.pwProbeNodeSpeedMicro = function(nid, triggerBtn, prefProvider) {
 		if (!nid || _inFlightSpeedMap[nid]) return;
 		_inFlightSpeedMap[nid] = true;
 		window._pwNodeOverviewMeta = window._pwNodeOverviewMeta || { delays: {}, detects: {}, udps: {}, speeds: {}, security: {}, loc: {}, locked: {}, unlocks: {} };
@@ -643,8 +695,10 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 		var row = document.getElementById("cbi-kwall-" + nid);
 		if (row) window.pwRenderRowSpeedBadge(row, { busy: true }, false);
 		if (triggerBtn) triggerBtn.disabled = true;
+		if (window._pwCurStabModalNid === nid) window.pwRenderNodeStabilityModalBody();
 		var fd = new FormData();
 		fd.append("id", nid);
+		if (prefProvider) fd.append("provider", prefProvider);
 		fetch('' + __KWL_C_node_list_node_list_0.V.url_node_speed_microtest + '', { method: "POST", body: fd })
 			.then(function(r) { return r.json(); })
 			.then(function(res) {
@@ -652,10 +706,11 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 				var rEl = document.getElementById("cbi-kwall-" + nid);
 				if (rEl) window.pwRenderRowSpeedBadge(rEl, res, false);
 				if (res && res.ok) {
-					var jitSuffix = (typeof res.median_ms === "number" && res.median_ms > 0)
-						? (" · " + res.median_ms + "ms" + (typeof res.jitter_ms === "number" ? (" ±" + res.jitter_ms + "ms") : ""))
-						: ((typeof res.jitter_ms === "number") ? (" · ±" + res.jitter_ms + "ms") : "");
-					pwShowNodeToast("🚀 " + res.mbps_str + " Mbps" + jitSuffix, false);
+					var pvTag = res.provider_label ? (" [" + res.provider_label + "]") : "";
+					var bloatSuffix = (typeof res.bloat_delta_ms === "number")
+						? (" · " + (res.median_ms || "--") + "ms (+" + res.bloat_delta_ms + "ms " + _kwlT("loaded") + ")")
+						: ((typeof res.median_ms === "number" && res.median_ms > 0) ? (" · " + res.median_ms + "ms") : "");
+					pwShowNodeToast("🚀 " + res.mbps_str + " Mbps" + bloatSuffix + pvTag, false);
 				} else {
 					pwShowNodeToast("⚠ " + ((res && res.error) || "" + _kwlT("Throughput test timed out or blocked") + ""), true);
 				}
@@ -667,7 +722,201 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 			.finally(function() {
 				delete _inFlightSpeedMap[nid];
 				if (triggerBtn) triggerBtn.disabled = false;
+				if (window._pwCurStabModalNid === nid) window.pwFetchNodeStabilityModal();
 			});
+	};
+
+	// Suite #1 & #4: 48h Latency Stability & Micro-Speed Modal Inspector
+	window._pwCurStabModalNid = "";
+	window._pwCurStabModalHours = 24;
+	window._pwCurStabModalRep = null;
+	window._pwCurStabModalLoading = false;
+
+	function pwFmtNlHourRange(hEpoch) {
+		var d0 = new Date(Number(hEpoch) * 3600 * 1000);
+		var d1 = new Date((Number(hEpoch) + 1) * 3600 * 1000);
+		var p = function(n) { return n < 10 ? ("0" + n) : String(n); };
+		return p(d0.getMonth() + 1) + "-" + p(d0.getDate()) + " " + p(d0.getHours()) + ":00–" + p(d1.getHours()) + ":00";
+	}
+
+	window.pwHoverNlStabSvg = function(ev) {
+		var t = ev && ev.target;
+		if (!t || !t.getAttribute) return;
+		var d = t.getAttribute("data-desc");
+		if (d) {
+			var el = document.getElementById("pw_nstab_slot_txt");
+			if (el) el.textContent = d;
+		}
+	};
+
+	window.pwRenderNodeStabilityModalBody = function() {
+		var nid = window._pwCurStabModalNid;
+		var body = document.getElementById("pw_nstab_body");
+		var titleEl = document.getElementById("pw_nstab_title");
+		if (!body || !nid) return;
+		var nodeObj = (window._pwNodeByIdMap && window._pwNodeByIdMap[nid]) || {};
+		var rep = window._pwCurStabModalRep || {};
+		var nm = rep.remark || nodeObj.remarks || nid;
+		if (titleEl) titleEl.textContent = "📊 " + nm;
+
+		var sum = rep.summary || {};
+		var timeline = Array.isArray(rep.timeline) ? rep.timeline : [];
+		var gCls = sum.grade === "excellent" || sum.grade === "good" ? "pw-pill-green" : (sum.grade === "fair" ? "pw-pill-amber" : (sum.grade === "poor" ? "pw-pill-red" : "pw-pill-slate"));
+		var gLbl = sum.grade === "excellent" ? _kwlT("Rock Solid") : (sum.grade === "good" ? _kwlT("Stable") : (sum.grade === "fair" ? _kwlT("Jittery") : (sum.grade === "poor" ? _kwlT("Flapping / Lossy") : _kwlT("Collecting Passive Samples"))));
+
+		var maxY = 180;
+		timeline.forEach(function(sl) { var pk = Number(sl.max || sl.avg || 0); if (pk > maxY) maxY = pk; });
+		maxY = Math.min(1800, Math.max(120, Math.ceil(maxY * 1.12)));
+		var W = 510, H = 82, padB = 15, plotH = H - padB - 6;
+		var nSlots = Math.max(1, timeline.length);
+		var stepX = W / nSlots;
+		var barW = Math.max(3.5, Math.min(14, stepX * 0.68));
+		var svgBars = "";
+		var latestDesc = _kwlT("Hover or tap any hourly bar to inspect latency, peak jitter & packet availability.");
+
+		timeline.forEach(function(sl, idx) {
+			var cx = (idx + 0.5) * stepX;
+			var bx = cx - barW / 2;
+			var tot = Number(sl.total || 0), ok = Number(sl.ok || 0), avg = Number(sl.avg || 0), pk = Number(sl.max || avg || 0);
+			var slotTime = pwFmtNlHourRange(sl.h);
+			var desc = slotTime + " · " + _kwlT("No passive probes in this hour");
+			if (tot === 0) {
+				svgBars += '<rect data-desc="' + pwEscNl(desc) + '" x="' + bx.toFixed(1) + '" y="' + (plotH + 1) + '" width="' + barW.toFixed(1) + '" height="3" rx="1.5" fill="rgba(128,128,128,0.22)" />';
+			} else if (ok === 0) {
+				desc = slotTime + " · " + _kwlT("Timeout") + " (0/" + tot + " OK)";
+				latestDesc = desc;
+				svgBars += '<rect data-desc="' + pwEscNl(desc) + '" x="' + bx.toFixed(1) + '" y="6" width="' + barW.toFixed(1) + '" height="' + (plotH - 2) + '" rx="2" fill="rgba(239,68,68,0.75)" />';
+			} else {
+				var bh = Math.max(5, Math.min(1, Math.max(0.12, avg / maxY)) * plotH);
+				var by = 4 + (plotH - bh);
+				var fill = (ok < tot) ? "#f59e0b" : (avg < 130 ? "#22c55e" : (avg <= 280 ? "#f59e0b" : "#ef4444"));
+				desc = slotTime + " · " + _kwlT("Avg") + " " + avg + " ms" + (pk > avg ? (" · " + _kwlT("Peak") + " " + pk + " ms") : "") + " · " + ok + "/" + tot + " OK (" + Math.round((ok * 100) / tot) + "%)";
+				latestDesc = desc;
+				if (pk > avg * 1.15) {
+					var py = 4 + (plotH - Math.max(bh, Math.min(1, pk / maxY) * plotH));
+					svgBars += '<line x1="' + cx.toFixed(1) + '" y1="' + py.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + by.toFixed(1) + '" stroke="' + fill + '" stroke-width="1.4" stroke-opacity="0.62" />';
+				}
+				svgBars += '<rect data-desc="' + pwEscNl(desc) + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + fill + '" />';
+			}
+			if (idx === 0 || idx === Math.floor(nSlots / 2) || idx === nSlots - 1) {
+				var dLbl = new Date(Number(sl.h) * 3600 * 1000);
+				var hh = (dLbl.getHours() < 10 ? "0" : "") + dLbl.getHours() + ":00";
+				var anchor = idx === 0 ? "start" : (idx === nSlots - 1 ? "end" : "middle");
+				var tx = idx === 0 ? 2 : (idx === nSlots - 1 ? (W - 2) : cx);
+				svgBars += '<text x="' + tx.toFixed(1) + '" y="' + (H - 2) + '" text-anchor="' + anchor + '" font-size="9.5" fill="currentColor" opacity="0.55">' + hh + '</text>';
+			}
+		});
+
+		var totS = Number(sum.total || 0);
+		var chartCard = '<div class="pw-nstab-card">'
+			+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">'
+			+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+			+ '<span style="font-weight:700;">' + pwEscNl(_kwlT("Hourly Latency & Stability Ring")) + '</span>'
+			+ '<span class="pw-pill ' + gCls + '" style="font-size:11px;">' + pwEscNl(gLbl) + (sum.stability_score >= 0 ? (" · " + sum.stability_score) : "") + '</span>'
+			+ '</div>'
+			+ '<div class="pw-nstab-win-seg">'
+			+ '<button type="button" class="' + (window._pwCurStabModalHours === 24 ? 'is-on' : '') + '" onclick="window.pwSetNodeStabilityHours(24)">24h</button>'
+			+ '<button type="button" class="' + (window._pwCurStabModalHours === 48 ? 'is-on' : '') + '" onclick="window.pwSetNodeStabilityHours(48)">48h</button>'
+			+ '</div></div>'
+			+ '<div class="pw-nstab-kpis" style="margin-bottom:8px;">'
+			+ '<span class="pw-nstab-kpi"><span style="opacity:0.68;">' + pwEscNl(_kwlT("Availability")) + ':</span> <b>' + (totS > 0 ? (sum.availability + "% (" + (sum.ok || 0) + "/" + totS + ")") : "--") + '</b></span>'
+			+ '<span class="pw-nstab-kpi"><span style="opacity:0.68;">' + pwEscNl(_kwlT("Avg RTT")) + ':</span> <b>' + (sum.avg_ms > 0 ? (sum.avg_ms + " ms") : "--") + '</b></span>'
+			+ '<span class="pw-nstab-kpi"><span style="opacity:0.68;">' + pwEscNl(_kwlT("Peak Swing")) + ':</span> <b>' + (sum.ok > 0 ? ("+" + (sum.swing_ms || 0) + " ms") : "--") + '</b></span>'
+			+ '</div>'
+			+ (window._pwCurStabModalLoading && !timeline.length
+				? '<div style="padding:18px 0;text-align:center;opacity:0.7;">' + pwEscNl(_kwlT("Loading...")) + '</div>'
+				: ('<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:84px;display:block;overflow:visible;" onmousemove="window.pwHoverNlStabSvg(event)" onclick="window.pwHoverNlStabSvg(event)">' + svgBars + '</svg>'
+					+ '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;margin-top:5px;font-size:11px;opacity:0.82;"><span id="pw_nstab_slot_txt">' + pwEscNl(latestDesc) + '</span><span>' + pwEscNl(_kwlT("Ceiling")) + ': ' + maxY + ' ms</span></div>'))
+			+ '</div>';
+
+		var srec = (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.speeds && window._pwNodeOverviewMeta.speeds[nid]) || rep.speed || null;
+		var isSpdBusy = !!_inFlightSpeedMap[nid];
+		var spdBody = "";
+		if (isSpdBusy) {
+			spdBody = '<div style="opacity:0.8;">⏳ ' + pwEscNl(_kwlT("Running <=4MB / 5s steady-state throughput & 4-sample jitter micro-test...")) + '</div>';
+		} else if (srec && srec.ok && srec.mbps_str) {
+			var bCls = srec.bloat_grade === "steady" ? "pw-pill-green" : (srec.bloat_grade === "moderate" ? "pw-pill-amber" : (srec.bloat_grade === "congested" ? "pw-pill-red" : "pw-pill-slate"));
+			var pvName = srec.provider_label || (srec.provider === "apple" ? "Apple CDN" : (srec.provider === "cachefly" ? "CacheFly" : "Cloudflare"));
+			spdBody = '<div class="pw-nstab-kpis">'
+				+ '<span class="pw-pill ' + (srec.tier === "green" ? "pw-pill-green" : (srec.tier === "amber" ? "pw-pill-amber" : "pw-pill-red")) + '" style="font-size:12px;">↓ <b>' + pwEscNl(srec.mbps_str) + ' Mbps</b></span>'
+				+ '<span class="pw-nstab-kpi">CDN: <b>' + pwEscNl(pvName) + '</b></span>'
+				+ (srec.median_ms ? ('<span class="pw-nstab-kpi">' + pwEscNl(_kwlT("Idle RTT")) + ': <b>' + srec.median_ms + ' ms</b>' + (typeof srec.jitter_ms === "number" ? (' (±' + srec.jitter_ms + ' ms)') : '') + '</span>') : '')
+				+ (srec.loaded_ms ? ('<span class="pw-nstab-kpi">' + pwEscNl(_kwlT("Under-Load RTT")) + ': <b>' + srec.loaded_ms + ' ms</b> (<b>+' + (srec.bloat_delta_ms || 0) + ' ms</b>)</span>') : '')
+				+ (srec.bloat_grade ? ('<span class="pw-pill ' + bCls + '" style="font-size:11px;">' + pwEscNl(pwBloatGradeText(srec.bloat_grade)) + '</span>') : '')
+				+ '</div>';
+		} else if (srec && srec.error_code === "cdn_blocked") {
+			var altP = srec.alt_provider || "apple";
+			spdBody = '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+				+ '<span style="color:#d97706;">⚠ ' + pwEscNl(srec.error || _kwlT("CDN Blocked")) + '</span>'
+				+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:1px 9px;font-size:11.5px;" onclick="window.pwProbeModalNodeSpeed(\'' + pwEscNl(altP) + '\', this)">↻ ' + pwEscNl(_kwlT("Retry via")) + ' ' + (altP === "apple" ? "Apple CDN" : "Cloudflare") + '</button>'
+				+ '</div>';
+		} else if (srec && srec.ok === false) {
+			spdBody = '<div style="color:#dc2626;">✕ ' + pwEscNl(srec.error || _kwlT("Throughput test timed out or blocked")) + '</div>';
+		} else {
+			spdBody = '<div style="opacity:0.72;">' + pwEscNl(_kwlT("No throughput micro-test run yet. Click Auto CDN, Apple CDN, or Cloudflare below to test bounded <=4MB speed & under-load bufferbloat.")) + '</div>';
+		}
+
+		var speedCard = '<div class="pw-nstab-card">'
+			+ '<div style="font-weight:700;margin-bottom:6px;">🚀 ' + pwEscNl(_kwlT("Single-Stream Micro-Speed & Loaded Bufferbloat (<=4MB / 5s)")) + '</div>'
+			+ spdBody
+			+ '</div>';
+
+		body.innerHTML = chartCard + speedCard;
+	};
+
+	window.pwFetchNodeStabilityModal = function() {
+		var nid = window._pwCurStabModalNid;
+		var url = '' + (__KWL_C_node_list_node_list_0.V.url_node_delay_history || '') + '';
+		if (!nid || !url) return;
+		window._pwCurStabModalLoading = true;
+		window.pwRenderNodeStabilityModalBody();
+		XHR.get(url, { id: nid, hours: String(window._pwCurStabModalHours || 24) }, function(x, res) {
+			window._pwCurStabModalLoading = false;
+			if (x && x.status === 200 && res && res.ok) {
+				window._pwCurStabModalRep = res;
+			}
+			window.pwRenderNodeStabilityModalBody();
+		});
+	};
+
+	window.pwOpenNodeStabilityModal = function(nid) {
+		if (!nid) return;
+		window._pwCurStabModalNid = nid;
+		window._pwCurStabModalRep = null;
+		var mask = document.getElementById("pw_node_stability_modal_mask");
+		if (mask) mask.classList.add("is-open");
+		window.pwFetchNodeStabilityModal();
+	};
+
+	window.pwCloseNodeStabilityModal = function() {
+		window._pwCurStabModalNid = "";
+		var mask = document.getElementById("pw_node_stability_modal_mask");
+		if (mask) mask.classList.remove("is-open");
+	};
+
+	window.pwSetNodeStabilityHours = function(h) {
+		window._pwCurStabModalHours = (Number(h) === 48) ? 48 : 24;
+		window.pwFetchNodeStabilityModal();
+	};
+
+	window.pwProbeModalNodeSpeed = function(provider, btn) {
+		if (!window._pwCurStabModalNid) return;
+		window.pwProbeNodeSpeedMicro(window._pwCurStabModalNid, btn, provider || "");
+	};
+
+	window.pwProbeModalNodeDelay = function(btn) {
+		var nid = window._pwCurStabModalNid;
+		if (!nid) return;
+		if (btn) btn.disabled = true;
+		XHR.get('' + __KWL_C_node_list_node_list_0.V.url_urltest_node + '', { id: nid }, function(x, res) {
+			if (btn) btn.disabled = false;
+			if (res && res.use_time && Number(res.use_time) > 0) {
+				pwShowNodeToast("⚡ " + Math.round(Number(res.use_time)) + " ms", false);
+			} else {
+				pwShowNodeToast("⚠ " + _kwlT("Timeout"), true);
+			}
+			window.pwFetchNodeStabilityModal();
+		});
 	};
 
 	window.pwRenderRowUdpBadge = function(row, urec) {
@@ -762,6 +1011,158 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 		}
 		window.pwProbeNodesUdp(ids, btn);
 	};
+
+	// Suite #7: OOM-Safe 2-Concurrency Cancelable Single-Platform Batch Unlock Filter
+	var _pwBatchUnlockJob = null;
+	var _PW_UNLOCK_PLATFORMS = [
+		{ key: "chatgpt", icon: "🤖", label: "ChatGPT" },
+		{ key: "claude",  icon: "🧠", label: "Claude" },
+		{ key: "gemini",  icon: "✨", label: "Gemini" },
+		{ key: "netflix", icon: "🎬", label: "Netflix" },
+		{ key: "disney",  icon: "🏰", label: "Disney+" },
+		{ key: "youtube", icon: "▶",  label: "YouTube Premium" },
+		{ key: "tiktok",  icon: "🎵", label: "TikTok" },
+		{ key: "google_search", icon: "🔍", label: "Google Search" }
+	];
+
+	window.pwStopBatchUnlock = function(silent) {
+		if (_pwBatchUnlockJob) {
+			_pwBatchUnlockJob.aborted = true;
+			_pwBatchUnlockJob = null;
+		}
+		var st = document.getElementById("pw_batch_unlock_status");
+		if (st && silent) { st.style.display = "none"; st.innerHTML = ""; }
+		else if (st && !silent) {
+			st.innerHTML = '<span class="pw-pill pw-pill-slate" style="font-size:11px;">⏹ ' + pwEscNl(_kwlT("Stopped")) + '</span>';
+			setTimeout(function() { if (!_pwBatchUnlockJob && st) { st.style.display = "none"; st.innerHTML = ""; } }, 2200);
+		}
+	};
+
+	window.pwKeepOnlyUnlockedSelected = function(svcKey) {
+		var visibleContainer = document.querySelector('#cbi-kwall-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-kwall-nodes > .cbi-tabcontainer[style*="display: block"]') || document;
+		var kept = 0;
+		visibleContainer.querySelectorAll(".nodes_select:checked").forEach(function(cb) {
+			var nid = cb.getAttribute("cbid") || "";
+			var rec = window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.unlocks && window._pwNodeOverviewMeta.unlocks[nid];
+			var hit = false;
+			if (rec && Array.isArray(rec.badges)) {
+				if (!svcKey || svcKey === "all") {
+					hit = rec.badges.length > 0;
+				} else {
+					hit = rec.badges.some(function(b) { return b && (b.id === svcKey || b.key === svcKey); });
+				}
+			}
+			cb.checked = hit;
+			if (hit) kept++;
+		});
+		update_select_state();
+		if (typeof window.pwSyncBatchFloatBar === "function") window.pwSyncBatchFloatBar(kept);
+		if (window.pwToast) window.pwToast("🎯 " + _kwlT("Kept unlocked nodes selected") + ": " + kept, "ok");
+	};
+
+	window.pwRunBatchUnlockFilter = function(svcKey, svcLabel) {
+		var url = '' + (__KWL_C_node_list_node_list_0.V.url_unlock_probe || '') + '';
+		if (!url) return;
+		var visibleContainer = document.querySelector('#cbi-kwall-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-kwall-nodes > .cbi-tabcontainer[style*="display: block"]') || document;
+		var chks = visibleContainer.querySelectorAll(".nodes_select:checked");
+		var ids = [];
+		for (var i = 0; i < chks.length; i++) {
+			var nid = chks[i].getAttribute("cbid");
+			var tr = chks[i].closest("tr");
+			if (nid && (!tr || tr.getAttribute("data-pw-virtual") !== "1")) ids.push(nid);
+		}
+		if (!ids.length) {
+			if (window.pwToast) window.pwToast("" + _kwlT("Select at least one normal node first.") + "", "warn");
+			return;
+		}
+		if (_pwBatchUnlockJob) window.pwStopBatchUnlock(true);
+		var job = { aborted: false, cursor: 0, active: 0, done: 0, matched: 0, total: ids.length, svc: svcKey, label: svcLabel };
+		_pwBatchUnlockJob = job;
+		var st = document.getElementById("pw_batch_unlock_status");
+
+		function renderProg() {
+			if (!st || _pwBatchUnlockJob !== job) return;
+			st.style.display = "inline-flex";
+			if (job.done < job.total) {
+				st.innerHTML = '<span class="pw-pill pw-pill-blue" style="font-size:11px;">⏳ ' + pwEscNl(job.label) + ' ' + job.done + '/' + job.total + ' (✓' + job.matched + ')</span>'
+					+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:1px 7px;font-size:11px;" onclick="window.pwStopBatchUnlock(false)">' + pwEscNl(_kwlT("Stop")) + '</button>';
+			} else {
+				var keepBtn = (job.matched > 0 && job.matched < job.total)
+					? ('<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:1px 8px;font-size:11px;" onclick="window.pwKeepOnlyUnlockedSelected(\'' + pwEscNl(job.svc) + '\')">🎯 ' + pwEscNl(_kwlT("Keep Unlocked Only")) + ' (' + job.matched + ')</button>')
+					: '';
+				st.innerHTML = '<span class="pw-pill ' + (job.matched > 0 ? 'pw-pill-green' : 'pw-pill-amber') + '" style="font-size:11px;">✓ ' + pwEscNl(job.label) + ': ' + job.matched + '/' + job.total + '</span>' + keepBtn;
+			}
+		}
+
+		function pump() {
+			if (job.aborted || _pwBatchUnlockJob !== job) return;
+			renderProg();
+			if (job.done >= job.total) {
+				if (window.pwToast) {
+					window.pwToast("🎬 " + job.label + ": " + job.matched + " / " + job.total + " " + _kwlT("unlocked"), job.matched > 0 ? "ok" : "warn");
+				}
+				return;
+			}
+			while (job.active < 2 && job.cursor < job.total) {
+				(function(nid) {
+					job.active++;
+					var params = { node_id: nid, force: "1" };
+					if (job.svc && job.svc !== "all") params.only = job.svc;
+					XHR.get(url, params, function(x, res) {
+						job.active--;
+						job.done++;
+						if (job.aborted || _pwBatchUnlockJob !== job) return;
+						if (x && x.status === 200 && res && res.ok) {
+							window._pwNodeOverviewMeta = window._pwNodeOverviewMeta || { unlocks: {} };
+							window._pwNodeOverviewMeta.unlocks = window._pwNodeOverviewMeta.unlocks || {};
+							var rec = { ts: res.ts, badges: res.badges || [], summary: res.summary || "" };
+							window._pwNodeOverviewMeta.unlocks[nid] = rec;
+							var row = document.getElementById("cbi-kwall-" + nid);
+							if (row && typeof window.pwRenderRowUnlockBadges === "function") {
+								window.pwRenderRowUnlockBadges(row, rec);
+							}
+							var hit = (!job.svc || job.svc === "all")
+								? (rec.badges.length > 0)
+								: rec.badges.some(function(b) { return b && (b.id === job.svc || b.key === job.svc); });
+							if (hit) job.matched++;
+						}
+						pump();
+					});
+				})(ids[job.cursor++]);
+			}
+		}
+		pump();
+	};
+
+	window.pwOpenBatchUnlockMenu = function(btn, ev) {
+		if (!btn || typeof window.pwOpenFloatingMenu !== "function") return;
+		var items = _PW_UNLOCK_PLATFORMS.map(function(p) {
+			return {
+				icon: p.icon,
+				label: _kwlT("Filter") + ": " + p.label,
+				onClick: function() { window.pwRunBatchUnlockFilter(p.key, p.label); }
+			};
+		});
+		items.push({ divider: true });
+		items.push({
+			icon: "🎬",
+			label: _kwlT("Full 8-Platform Unlock Scan"),
+			onClick: function() { window.pwRunBatchUnlockFilter("all", _kwlT("All Platforms")); }
+		});
+		if (_pwBatchUnlockJob && _pwBatchUnlockJob.done < _pwBatchUnlockJob.total) {
+			items.push({
+				icon: "⏹",
+				label: _kwlT("Stop Active Unlock Scan"),
+				danger: true,
+				onClick: function() { window.pwStopBatchUnlock(false); }
+			});
+		}
+		window.pwOpenFloatingMenu(btn, "pw_nl_batch_unlock_menu", items, ev);
+	};
+
+	window.addEventListener("pagehide", function() {
+		if (_pwBatchUnlockJob) window.pwStopBatchUnlock(true);
+	});
 
 	window.pwSelectFailedNodes = function() {
 		if (typeof window.pwEnsureActiveGroupFullyMounted === "function") window.pwEnsureActiveGroupFullyMounted();
@@ -1019,9 +1420,13 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 						}
 					}
 				}
+				if ((!x || x.status != 200 || !result) && window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.delays) {
+					window._pwNodeOverviewMeta.delays[cbi_id] = { code: "failed", label: text, ts: Math.floor(Date.now() / 1000) };
+				}
 				pwSetLatencyPill(dom, text, state);
 				dom.style.opacity = "";
 				dom.dataset.busy = "0";
+				if (window.pwScheduleSpectrumRefresh) window.pwScheduleSpectrumRefresh();
 				var cbs = _inFlightUrlTestCbs[cbi_id] || [];
 				delete _inFlightUrlTestCbs[cbi_id];
 				for (var ci = 0; ci < cbs.length; ci++) {
@@ -1080,7 +1485,7 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 		if (typeof window.pwEnsureActiveGroupFullyMounted === "function") window.pwEnsureActiveGroupFullyMounted();
 		const visibleContainer = document.querySelector('#cbi-kwall-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-kwall-nodes > .cbi-tabcontainer[style*="display: block"]');
 		if (!visibleContainer) return;
-		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden"));
+		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden") && !r.classList.contains("pw-spec-row-hidden"));
 		const checkedRows = rows.filter(r => {
 			const chk = r.querySelector(".nodes_select");
 			return chk && chk.checked;
@@ -1110,6 +1515,7 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 			state.running = false;
 			setBtnText(origLabel);
 			if (window.pwHydrateNodeMetaBadges) window.pwHydrateNodeMetaBadges(visibleContainer);
+			if (window.pwScheduleSpectrumRefresh) window.pwScheduleSpectrumRefresh();
 			if (window.pwNodeSort && typeof window.pwNodeSort.refreshAll === "function") window.pwNodeSort.refreshAll();
 		};
 
@@ -1194,6 +1600,9 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 				.catch(() => {
 					chunk.forEach(it => {
 						it.dom.dataset.busy = "0";
+						if (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.delays) {
+							window._pwNodeOverviewMeta.delays[it.id] = { code: "failed", label: "" + _kwlT("Error") + "", ts: Math.floor(Date.now() / 1000) };
+						}
 						pwSetLatencyPill(it.dom, "" + _kwlT("Error") + "", "is-err");
 						state.done++;
 					});
@@ -1313,6 +1722,7 @@ const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 					dom.dataset.busy = "0";
 					var cbs = _inFlightPingCbs[inflightKey] || [];
 					delete _inFlightPingCbs[inflightKey];
+					if (window.pwScheduleSpectrumRefresh) window.pwScheduleSpectrumRefresh();
 					for (var ci = 0; ci < cbs.length; ci++) {
 						try { cbs[ci](); } catch (e) {}
 					}

@@ -4,7 +4,7 @@
 #   ./honk/honk_toolchain.sh [--src DIR] [Makefile]
 #
 # Prints HONK_SRC_URL, HONK_SRC_VERSION, BPF_LINKER_VERSION, BPF_LINKER_SHA256
-# (read from .github/ci/pins.env), and ZIG_VERSION ("latest").
+# (read from .github/ci/pins.env), and the CI-tested ZIG_VERSION.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,7 +53,7 @@ BPF_LINKER_SHA256=$(sed -n 's/^BPF_LINKER_SHA256=//p' "$PINS_FILE" | head -n 1)
   exit 1
 }
 
-ZIG_VERSION=latest
+ZIG_VERSION=0.17.1
 
 printf 'HONK_SRC_URL=%s\nHONK_SRC_VERSION=%s\nBPF_LINKER_VERSION=%s\nBPF_LINKER_SHA256=%s\nZIG_VERSION=%s\n' \
   "$URL" "$REV" "$BPF_LINKER_VERSION" "$BPF_LINKER_SHA256" "$ZIG_VERSION"

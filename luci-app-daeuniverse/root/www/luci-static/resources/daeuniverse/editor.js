@@ -30,63 +30,7 @@ function loadScript(src) {
 }
 
 function ensureEditorStyles() {
-	if (document.getElementById('daeu-editor-custom-style')) return;
-
-	var style = document.createElement('style');
-	style.id = 'daeu-editor-custom-style';
-	style.textContent = [
-		'.cbi-value.hidden { display: none !important; }',
-		'.daeu-status-field { display: inline-flex !important; align-items: center !important; justify-content: flex-start !important; gap: 16px !important; flex-wrap: wrap !important; min-height: 32px !important; }',
-		'.daeu-editor-toolbar { margin-bottom: 6px !important; margin-top: 0 !important; display: flex !important; align-items: center !important; justify-content: flex-start !important; }',
-		'.cm-format-btn { margin: 0 !important; cursor: pointer !important; }',
-		'.daeu-code-row { display: block !important; }',
-		'.daeu-code-row > .cbi-value-title { display: block !important; width: auto !important; flex: none !important; padding: 0 0 6px 0 !important; }',
-		'.daeu-code-row > .cbi-value-field { display: block !important; width: auto !important; flex: none !important; }',
-		'.daeu-editor { display: block !important; width: 100% !important; min-width: 0 !important; }',
-		'.daeu-editor > .CodeMirror { width: 100% !important; }',
-		'.daeu-editor-compact > .CodeMirror { min-height: 240px !important; }',
-		'.CodeMirror {',
-		'	border: 1px solid var(--border, #d5d9de) !important;',
-		'	border: 1px solid var(--border, light-dark(#d5d9de, #2a2f37)) !important;',
-		'	border-radius: var(--radius-base, 4px);',
-		'	height: auto;',
-		'	min-height: 480px;',
-		'	font-family: var(--font-mono, monospace);',
-		'	font-size: 13px;',
-		'	background: var(--background, var(--background-color-high, #ffffff)) !important;',
-		'	background: var(--background, var(--background-color-high, light-dark(#ffffff, #16181c))) !important;',
-		'	color: var(--foreground, var(--text, var(--text-color-highest, #1f2328))) !important;',
-		'	color: var(--foreground, var(--text, var(--text-color-highest, light-dark(#1f2328, #e6e8ea)))) !important;',
-		'	box-shadow: none;',
-		'}',
-		'.CodeMirror-gutters {',
-		'	border-right: 1px solid var(--border, light-dark(#e3e6ea, #262b33)) !important;',
-		'	background: var(--surface-raised, var(--surface-sunken, var(--background-color-low, #f7f7f7))) !important;',
-		'	background: var(--surface-raised, var(--surface-sunken, var(--background-color-low, light-dark(#f7f7f7, #111317)))) !important;',
-		'}',
-		'.CodeMirror-linenumber { color: var(--muted-foreground, var(--text-muted, #8a919b)) !important; }',
-		'.CodeMirror-linenumber { color: var(--muted-foreground, var(--text-muted, light-dark(#8a919b, #6b7686))) !important; }',
-		'.CodeMirror-cursor { border-left: 1px solid var(--foreground, var(--text, light-dark(#1f2328, #e6e8ea))) !important; }',
-		'.CodeMirror-activeline-background { background: light-dark(#f3f6f9, #1b2027) !important; }',
-		'div.CodeMirror-selected { background: light-dark(#d9e2ec, #2b3440) !important; }',
-		'.CodeMirror-focused div.CodeMirror-selected { background: light-dark(#b9cfe7, #33414f) !important; }',
-		'.cm-s-default .cm-comment { color: light-dark(#a50, #7b8794) !important; }',
-		'.cm-s-default .cm-keyword { color: light-dark(#708, #c792ea) !important; }',
-		'.cm-s-default .cm-string { color: light-dark(#a11, #7ec699) !important; }',
-		'.cm-s-default .cm-number { color: light-dark(#164, #f78c6c) !important; }',
-		'.cm-s-default .cm-def { color: light-dark(#00f, #82aaff) !important; }',
-		'.cm-s-default .cm-variable { color: light-dark(#1f2328, #e6e8ea) !important; }',
-		'.cm-s-default .cm-variable-2 { color: light-dark(#05a, #82aaff) !important; }',
-		'.cm-s-default .cm-variable-3, .cm-s-default .cm-type { color: light-dark(#085, #7fdbca) !important; }',
-		'.cm-s-default .cm-operator { color: light-dark(#1f2328, #a8b3c2) !important; }',
-		'.cm-s-default .cm-bracket { color: light-dark(#997, #8b98a9) !important; }',
-		'.cm-s-default .cm-meta, .cm-s-default .cm-qualifier { color: light-dark(#555, #8b98a9) !important; }',
-		'.cm-s-default .cm-builtin { color: light-dark(#30a, #c792ea) !important; }',
-		'.cm-s-default .cm-tag { color: light-dark(#170, #7ec699) !important; }',
-		'.cm-s-default .cm-attribute { color: light-dark(#00c, #82aaff) !important; }',
-		'.CodeMirror-foldmarker { color: light-dark(#1f2328, #e6e8ea) !important; background: light-dark(#eef2f6, #262b33) !important; }'
-	].join('\n');
-	document.head.appendChild(style);
+	loadStyle(L.resource('daeuniverse/editor.css'));
 }
 
 var _cmPromise = null;
@@ -153,6 +97,17 @@ function formatEditor(ed) {
 	return true;
 }
 
+function observeEditor(element, whenVisible, once) {
+	if (!window.IntersectionObserver) return;
+	var observer = new IntersectionObserver(function(entries) {
+		if (!element.isConnected) return observer.disconnect();
+		if (!entries.some(function(entry) { return entry.isIntersecting; })) return;
+		if (once) observer.disconnect();
+		whenVisible();
+	});
+	observer.observe(element);
+}
+
 function bindCodeMirrorToMap(m, onSaveCallback, showNotification) {
 	if (!m || m._cmHooked) return;
 	m._cmHooked = true;
@@ -169,19 +124,15 @@ function bindCodeMirrorToMap(m, onSaveCallback, showNotification) {
 					initCodeMirror(ta, onSaveCallback, showNotification);
 				} else if (window.IntersectionObserver) {
 					var row = ta.closest('.cbi-value') || ta;
-					var io = new IntersectionObserver(function(entries) {
-						if (entries[0] && entries[0].isIntersecting) {
-							io.disconnect();
-							initCodeMirror(ta, onSaveCallback, showNotification).then(function(editor) {
-								if (editor) {
-									requestAnimationFrame(function() {
-										editor.refresh();
-									});
-								}
-							});
-						}
-					});
-					io.observe(row);
+					observeEditor(row, function() {
+						initCodeMirror(ta, onSaveCallback, showNotification).then(function(editor) {
+							if (editor) {
+								requestAnimationFrame(function() {
+									editor.refresh();
+								});
+							}
+						});
+					}, true);
 				} else {
 					initCodeMirror(ta, onSaveCallback, showNotification);
 				}
@@ -189,6 +140,34 @@ function bindCodeMirrorToMap(m, onSaveCallback, showNotification) {
 			return mapNode;
 		});
 	};
+}
+
+function formatToolbar(editor, syncTextarea, showNotification) {
+	var formatBtn = E('button', {
+		'type': 'button',
+		'class': 'btn cbi-button cm-format-btn',
+		'click': function() {
+			try {
+				if (formatEditor(editor) === false) {
+					showNotification(null, E('p', _('Indentation left unchanged: multiline or incomplete string.')), 'warning');
+					return;
+				}
+				syncTextarea();
+				formatBtn.textContent = '\u2713 ' + _('Formatted');
+				formatBtn.classList.add('cbi-button-positive');
+				clearTimeout(formatBtn._resetTimer);
+				formatBtn._resetTimer = setTimeout(function() {
+					formatBtn.textContent = _('Format Code');
+					formatBtn.classList.remove('cbi-button-positive');
+				}, 1500);
+			} catch (e) {
+				console.error('Format failed:', e);
+				showNotification(null, E('p', _('Failed to format code:') + ' ' + (e.message || e)), 'error');
+			}
+		}
+	}, _('Format Code'));
+
+	return E('div', { 'class': 'daeu-editor-toolbar' }, [ formatBtn ]);
 }
 
 function initCodeMirror(textarea, onSaveCallback, showNotification) {
@@ -224,31 +203,7 @@ function initCodeMirror(textarea, onSaveCallback, showNotification) {
 
 		editor.on('change', syncTextarea);
 
-		var formatBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cm-format-btn',
-			'click': function() {
-				try {
-					if (formatEditor(editor) === false) {
-						showNotification(null, E('p', _('Indentation left unchanged: multiline or incomplete string.')), 'warning');
-						return;
-					}
-					syncTextarea();
-					formatBtn.textContent = '\u2713 ' + _('Formatted');
-					formatBtn.classList.add('cbi-button-positive');
-					clearTimeout(formatBtn._resetTimer);
-					formatBtn._resetTimer = setTimeout(function() {
-						formatBtn.textContent = _('Format Code');
-						formatBtn.classList.remove('cbi-button-positive');
-					}, 1500);
-				} catch (e) {
-					console.error('Format failed:', e);
-					showNotification(null, E('p', _('Failed to format code:') + ' ' + (e.message || e)), 'error');
-				}
-			}
-		}, _('Format Code'));
-
-		var toolbar = E('div', { 'class': 'daeu-editor-toolbar' }, [ formatBtn ]);
+		var toolbar = formatToolbar(editor, syncTextarea, showNotification);
 
 		var wrapper = editor.getWrapperElement();
 		var holderClass = (textarea.rows && parseInt(textarea.rows, 10) < 20)
@@ -266,16 +221,7 @@ function initCodeMirror(textarea, onSaveCallback, showNotification) {
 
 		editor.refresh();
 
-		if (window.IntersectionObserver) {
-			var observer = new IntersectionObserver(function(entries) {
-				for (var i = 0; i < entries.length; i++) {
-					if (entries[i].isIntersecting) {
-						editor.refresh();
-					}
-				}
-			});
-			observer.observe(wrapper);
-		}
+		observeEditor(wrapper, function() { editor.refresh(); }, false);
 
 		var mapEl = textarea.closest('.cbi-map');
 		if (mapEl) {

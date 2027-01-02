@@ -4,6 +4,27 @@
 'require uci';
 'require daeuniverse.common as daeu';
 
+function clearButton(onCleared) {
+	var btnClear = E('button', {
+		'type': 'button',
+		'class': 'btn cbi-button cbi-button-remove',
+		'click': function() {
+			btnClear.disabled = true;
+			return daeu.callClearLog().then(function(res) {
+				if (!res || res.success !== true)
+					throw new Error(daeu.msgText(res, _('Failed to clear logs')));
+				onCleared();
+				daeu.showNotification(null, E('p', _('Logs cleared successfully.')), 'info');
+			}).catch(function(err) {
+				var message = err.message || err;
+				if (message !== _('Failed to clear logs')) message = _('Failed to clear logs:') + ' ' + message;
+				daeu.showNotification(null, E('p', message), 'error');
+			}).finally(function() { btnClear.disabled = false; });
+		}
+	}, _('Clear logs'));
+	return btnClear;
+}
+
 return view.extend({
 	load: function() {
 		return uci.load('daeuniverse');
@@ -26,26 +47,12 @@ return view.extend({
 			'readonly': 'readonly'
 		});
 
-		var btnClear = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cbi-button-remove',
-			'click': function() {
-				btnClear.disabled = true;
-				daeu.callClearLog().then(function(res) {
-					if (!res || res.success !== true)
-						throw new Error(daeu.msgText(res, _('Failed to clear logs')));
-					btnClear.disabled = false;
-					logRequest++;
-					logTextarea.value = '';
-					logTextarea.scrollTop = 0;
-					scrolled = false;
-					daeu.showNotification(null, E('p', _('Logs cleared successfully.')), 'info');
-				}).catch(function(err) {
-					btnClear.disabled = false;
-					daeu.showNotification(null, E('p', _('Failed to clear logs:') + ' ' + (err.message || err)), 'error');
-				});
-			}
-		}, _('Clear logs'));
+		var btnClear = clearButton(function() {
+			logRequest++;
+			logTextarea.value = '';
+			logTextarea.scrollTop = 0;
+			scrolled = false;
+		});
 
 		var logErrorText = E('span');
 		var logError = E('div', { 'class': 'alert-message warning', 'style': 'display: none;', 'role': 'status' }, [

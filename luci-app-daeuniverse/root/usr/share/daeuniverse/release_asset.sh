@@ -1,7 +1,7 @@
 # GitHub may list rc.9 before rc.10. Compare SemVer identifiers without
 # relying on GNU sort -V (not always available on OpenWrt).
 doona_order_tags() {
-    LC_ALL=C awk '
+    LC_ALL=C awk -v mode="${1:-}" '
         function newer(a, b,    x, y, nx, ny, i, xn, yn) {
             if (b == "") return 1
             nx = split(a, x, /[.]/)
@@ -28,6 +28,7 @@ doona_order_tags() {
             if (/^[0-9.]+-rc[0-9]+([.]|$)/) sub(/-rc/, "-rc.")
             sub(/-/, ".")
             if (/(^|[.])0[0-9]+([.]|$)/) next
+            if (mode == "canonical") { print $0; next }
             if (seen[tag]++) next
             for (i = ++n; i > 1 && newer($0, versions[i-1]); i--) {
                 versions[i] = versions[i-1]; tags[i] = tags[i-1]
@@ -36,6 +37,10 @@ doona_order_tags() {
         }
         END { for (i = 1; i <= n; i++) print tags[i] }
     '
+}
+
+doona_version_key() {
+    printf '%s\n' "$1" | doona_order_tags canonical
 }
 
 doona_latest_tag() {
@@ -65,10 +70,29 @@ doona_api_urls() {
 }
 
 # These helpers run inside the resolver subshell, using its private workdir.
+# Bound all metadata requests together, including HTML fallback.
+doona_now() {
+    local seconds rest
+    if read -r seconds rest 2>/dev/null < /proc/uptime; then
+        echo "${seconds%%.*}"
+    else
+        date +%s
+    fi
+}
+
 doona_fetch() {
-    curl -fsSL --proto '=https' --proto-redir '=https' --retry 1 \
-        --connect-timeout 8 --max-time 25 --max-filesize 4194304 \
+    local remaining
+    remaining=$((deadline - $(doona_now)))
+    [ "$remaining" -gt 0 ] || { echo "Doona release lookup timed out" >&2; return 1; }
+    [ "$remaining" -le 25 ] || remaining=25
+    curl -fsSL --proto '=https' --proto-redir '=https' \
+        --connect-timeout 8 --max-time "$remaining" --max-filesize 4194304 \
         -D "$workdir/headers" -o "$workdir/page" "$prefix$1"
+}
+
+doona_select_asset() {
+    awk -F/ -v tag="$1" '$6 == tag' "$workdir/assets" > "$workdir/selected" || return 1
+    [ -s "$workdir/selected" ]
 }
 
 doona_from_api() {
@@ -82,7 +106,7 @@ doona_from_api() {
     doona_asset_paths "$asset_pattern" < "$workdir/urls" > "$workdir/assets" || return 1
     tag=$(cut -d/ -f6 "$workdir/assets" | doona_latest_tag) || return 1
     [ -n "$tag" ] || return 1
-    awk -F/ -v tag="$tag" '$6 == tag { print }' "$workdir/assets" > "$workdir/selected"
+    doona_select_asset "$tag"
 }
 
 doona_from_html() {
@@ -96,9 +120,9 @@ doona_from_html() {
     doona_order_tags < "$workdir/tags" > "$workdir/sorted" || return 1
     while IFS= read -r tag; do
         doona_fetch "https://github.com/Zakkaus/doona/releases/expanded_assets/$tag" || return 1
-        grep -oE '/Zakkaus/doona/releases/download/[^" <>]+' "$workdir/page" |
-            doona_asset_paths "$asset_pattern" | awk -F/ -v tag="$tag" '$6 == tag' > "$workdir/selected" || return 1
-        [ ! -s "$workdir/selected" ] || return 0
+        { grep -oE '/Zakkaus/doona/releases/download/[^" <>]+' "$workdir/page" || :; } |
+            doona_asset_paths "$asset_pattern" > "$workdir/assets" || return 1
+        doona_select_asset "$tag" && return 0
     done < "$workdir/sorted"
     return 1
 }
@@ -113,6 +137,7 @@ doona_release_url() (
         *) echo 'Invalid Doona edition' >&2; return 1 ;;
     esac
     case "$prefix" in ''|https://ghfast.top/|https://ghproxy.net/) ;; *) echo 'Invalid release mirror' >&2; return 1 ;; esac
+    deadline=$(($(doona_now) + 75))
     if ! doona_from_api && ! doona_from_html; then
         echo "No matching Doona release for $edition" >&2
         return 1
@@ -139,7 +164,7 @@ doona_check_update() (
     candidate=${tag_url##*/}
     installed=$(doona_installed_tag "$2") || return 1
     incoming=$(doona_installed_tag "$3") || return 1
-    if [ -n "$incoming" ] && [ "${incoming#v}" != "${candidate#v}" ]; then
+    if [ -n "$incoming" ] && [ "$(doona_version_key "$incoming")" != "$(doona_version_key "$candidate")" ]; then
         echo "Doona archive version $incoming does not match $candidate" >&2
         return 1
     fi

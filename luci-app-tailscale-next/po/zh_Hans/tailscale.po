@@ -1,95 +1,129 @@
 msgid ""
-msgstr "Content-Type: text/plain; charset=UTF-8\n"
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
 
-msgid "(Experimental) Reduce Memory Usage"
-msgstr "（实验性）减少内存占用"
+msgid "%d day ago"
+msgstr "%d 天前"
 
-msgid "Accept Routes"
+msgid "%d hr ago"
+msgstr "%d 小时前"
+
+msgid "%d min ago"
+msgstr "%d 分钟前"
+
+msgid "Accept Subnet Routes"
 msgstr "接受子网路由"
 
-msgid "Advertise Exit Node"
-msgstr "宣告出口节点"
+msgid "Accept subnet routes advertised by other nodes in your Tailnet."
+msgstr "接收并应用 Tailnet 内其他节点通告的子网路由。"
+
+msgid "Active Exit Node"
+msgstr "当前出口节点"
+
+msgid "Advanced"
+msgstr "高级设置"
 
 msgid "Advertise Subnet Routes"
 msgstr "通告子网路由"
 
+msgid "Advertise as Exit Node"
+msgstr "作为出口节点"
+
+msgid "All Levels"
+msgstr "全部级别"
+
 msgid "Allow LAN Access"
 msgstr "允许访问局域网"
 
-msgid "Allow accepting subnet routes announced by other nodes (--accept-routes)."
-msgstr "允许接收并应用其他节点通告的子网路由 (--accept-routes)。"
+msgid "Allow connecting to this router via Tailscale SSH."
+msgstr "允许通过 Tailscale SSH 连接到本路由器。"
 
-msgid "Allow connecting to this device through the native SSH function of Tailscale (--ssh)."
-msgstr "允许通过 Tailscale 原生 SSH 功能连接到此设备 (--ssh)。"
+msgid "Allow direct local LAN access when advertising this router as an exit node."
+msgstr "将本路由器作为出口节点时，允许直接访问本地局域网。"
 
-msgid "Allow user access to tailscale"
-msgstr "允许访问 Tailscale"
+msgid "Announce local subnets behind this router in CIDR notation (e.g. 192.168.10.0/24)."
+msgstr "以 CIDR 格式向 Tailnet 通告本路由器下挂子网，例如 192.168.10.0/24。"
 
-msgid "Announce subnet routes behind this device (--advertise-routes). Select from the detected subnets below or enter custom routes (comma-separated)."
-msgstr "向 Tailnet 通告本设备后方的子网路由 (--advertise-routes)。从下方检测到的子网中选择或手动输入自定义路由（逗号分隔）。"
+msgid "Apply source NAT to Tailscale tunnel and subnet traffic. Disable to preserve original peer source IPs on LAN."
+msgstr "对 Tailscale 隧道与子网流量启用源地址转换。关闭后局域网内将保留对端真实源 IP。"
 
-msgid "Are you sure you want to log out?"
-msgstr "确定要退出登录吗？"
+msgid "Auto Refresh"
+msgstr "自动刷新"
 
-msgid "Are you sure you want to restart Tailscale service?"
-msgstr "确定要重启 Tailscale 服务吗？"
+msgid "Basic"
+msgstr "基本设置"
+
+msgid "Block all inbound connections from the Tailscale network."
+msgstr "阻止来自 Tailscale 网络的所有主动入站连接。"
 
 msgid "Cancel"
 msgstr "取消"
 
+msgid "Choose whether this router acts as an exit node or routes outbound traffic through another exit node."
+msgstr "选择本路由器作为出口节点，或通过其他出口节点转发全部出站流量。"
+
+msgid "Click the button below to open the Tailscale authentication page in a new tab."
+msgstr "点击下方按钮在新标签页打开 Tailscale 认证页面。"
+
 msgid "Client Connectivity"
 msgstr "客户端连通性"
 
-msgid "Collecting data ..."
-msgstr "正在收集数据..."
+msgid "Close"
+msgstr "关闭"
 
-msgid "Confirm Logout"
-msgstr "确认退出登录"
+msgid "Configure Tailscale service, subnet routing, exit node role, DNS handling, and daemon options."
+msgstr "配置 Tailscale 服务、子网路由、出口节点角色、DNS 策略与守护进程参数。"
 
-msgid "Connection Info"
-msgstr "连接信息"
+msgid "Connection"
+msgstr "连接方式"
+
+msgid "Connectivity check completed."
+msgstr "连通性检测已完成。"
+
+msgid "Connectivity check failed."
+msgstr "连通性检测失败。"
+
+msgid "Continue"
+msgstr "继续"
 
 msgid "Control Server"
 msgstr "控制服务器"
 
-msgid "Controls how Tailscale DNS is handled (--accept-dns)."
-msgstr "控制 Tailscale DNS 的处理方式 (--accept-dns)。"
-
-msgid "Could not open a new tab. Please check if your browser or an extension blocked the pop-up."
-msgstr "无法打开新标签页，请检查浏览器或扩展程序是否拦截了弹出窗口。"
+msgid "Current Status"
+msgstr "当前状态"
 
 msgid "Custom Control Server"
 msgstr "自定义控制服务器"
 
-msgid "Custom Server (%s)"
-msgstr "自定义服务器 (%s)"
-
-msgid "Custom Server Auth Key"
-msgstr "自定义服务器预认证密钥"
-
 msgid "DNS Mode"
 msgstr "DNS 模式"
 
-msgid "Declare this device as an exit node, allowing other nodes to route all traffic through it (--advertise-exit-node)."
-msgstr "将此设备声明为出口节点，允许其他节点通过它路由所有流量 (--advertise-exit-node)。"
-
-msgid "Devices List"
-msgstr "设备列表"
+msgid "Device Hostname"
+msgstr "设备主机名"
 
 msgid "Disabled"
 msgstr "已禁用"
 
-msgid "Disabled: system DNS only."
-msgstr "禁用：仅使用系统 DNS。"
+msgid "Disabled uses system DNS only. MagicDNS overrides resolv.conf. OpenWrt Forward routes ts.net queries via dnsmasq."
+msgstr "已禁用仅使用系统 DNS；MagicDNS 会覆盖 resolv.conf；OpenWrt 转发通过 dnsmasq 转发 ts.net 域名查询。"
+
+msgid "Disconnecting from Tailnet, please wait..."
+msgstr "正在断开 Tailnet 连接，请稍候..."
 
 msgid "Enable Peer Relay"
 msgstr "启用节点中继"
 
+msgid "Enable Service"
+msgstr "启用服务"
+
+msgid "Enable System Logging"
+msgstr "启用系统日志"
+
 msgid "Enable Tailscale SSH"
 msgstr "启用 Tailscale SSH"
-
-msgid "Enable Tailscale Service"
-msgstr "启用 Tailscale 服务"
 
 msgid "Enable Tunnel Traffic SNAT"
 msgstr "开启隧道流量 SNAT"
@@ -97,53 +131,41 @@ msgstr "开启隧道流量 SNAT"
 msgid "Enable Web Interface"
 msgstr "启用 Web 管理界面"
 
-msgid "Enable or disable the Tailscale background service (/etc/init.d/tailscale)."
-msgstr "启用或禁用 Tailscale 后台守护进程 (/etc/init.d/tailscale)。"
-
-msgid "Enable this device as a Peer Relay server (--peer-relay). Requires a public IP and an UDP port open on the router."
-msgstr "将此设备作为节点中继服务器 (--peer-relay)。需要公网 IP 并在路由器上开放 UDP 端口。"
+msgid "Enable or disable the Tailscale background daemon."
+msgstr "启用或禁用 Tailscale 后台守护进程。"
 
 msgid "Enabled"
 msgstr "已启用"
 
-msgid "Enabling this option can reduce memory usage, but it may sacrifice some performance (set GOGC=10)."
-msgstr "启用此选项可以减少内存占用，但可能会牺牲部分性能（设置 GOGC=10）。"
-
-msgid "Error"
-msgstr "错误"
-
 msgid "Exit Node"
 msgstr "出口节点"
 
-msgid "Expose a local web interface on port 5252 for managing this node over Tailscale (--webclient)."
-msgstr "在 5252 端口开放本地 Web 管理界面，以便通过 Tailscale 管理此节点 (--webclient)。"
+msgid "Exit Node Role"
+msgstr "出口节点角色"
 
-msgid "Failed to get login URL. You may close this tab."
-msgstr "获取登录 URL 失败，您可以关闭此标签页。"
+msgid "Expose the built-in Tailscale web management interface on port 5252."
+msgstr "在 5252 端口开放 Tailscale 内置 Web 管理界面。"
 
 msgid "Failed to get login URL: %s"
-msgstr "获取登录 URL 失败：%s"
+msgstr "获取登录链接失败：%s"
 
-msgid "Failed to get login URL: Invalid response from server."
-msgstr "获取登录 URL 失败：服务器响应无效。"
+msgid "Failed to restart service."
+msgstr "重启服务失败。"
 
-msgid "Failed to load devices: %s"
-msgstr "加载设备列表失败：%s"
+msgid "Forward tailscaled output to OpenWrt system log."
+msgstr "将 tailscaled 运行输出转发至 OpenWrt 系统日志。"
 
-msgid "Failed to load logs: %s"
-msgstr "加载日志失败：%s"
+msgid "Grant access to Tailscale configuration and control interface"
+msgstr "授予访问 Tailscale 配置与控制接口的权限"
 
-msgid "Failed to restart: %s"
-msgstr "重启失败：%s"
-
-msgid "General Settings"
-msgstr "常规设置"
+msgid "Hairpinning"
+msgstr "回环穿透"
 
 msgid "Hostname"
 msgstr "主机名"
 
-msgid "Invalid Date"
-msgstr "无效日期"
+msgid "Invalid authentication key format."
+msgstr "预认证密钥格式无效。"
 
 msgid "Just now"
 msgstr "刚刚"
@@ -151,8 +173,29 @@ msgstr "刚刚"
 msgid "Last Seen"
 msgstr "最后活跃"
 
-msgid "Logging out..."
-msgstr "正在退出登录..."
+msgid "Leave fields blank for official Tailscale browser login, or specify a custom server and auth key."
+msgstr "留空可直接发起官方浏览器登录，或填写自定义控制服务器与预认证密钥。"
+
+msgid "Level"
+msgstr "级别"
+
+msgid "Lines"
+msgstr "行数"
+
+msgid "Listen Port"
+msgstr "监听端口"
+
+msgid "Loading logs..."
+msgstr "正在加载日志..."
+
+msgid "Log out and disconnect this device from your Tailnet?"
+msgstr "确认退出登录并断开本设备与 Tailnet 的连接？"
+
+msgid "Logged out successfully."
+msgstr "已退出登录。"
+
+msgid "Logging Out"
+msgstr "正在退出登录"
 
 msgid "Login"
 msgstr "登录"
@@ -164,34 +207,40 @@ msgid "Logout failed: %s"
 msgstr "退出登录失败：%s"
 
 msgid "Logs"
-msgstr "运行日志"
+msgstr "日志"
 
-msgid "MagicDNS: Tailscale overrides resolv.conf."
-msgstr "MagicDNS：Tailscale 将根据设置覆写系统 resolv.conf 配置。"
+msgid "Must be a valid http or https URL."
+msgstr "请输入有效的 http 或 https 地址。"
 
-msgid "N/A"
-msgstr "不适用"
-
-msgid "NOT INSTALLED"
-msgstr "未安装"
-
-msgid "NOT LOGGED IN"
-msgstr "未登录"
-
-msgid "NOT RUNNING"
-msgstr "未运行"
+msgid "NAT Mapping Varies"
+msgstr "NAT 映射变化"
 
 msgid "Nearest Relay"
 msgstr "最近中继节点"
 
-msgid "No peer devices found."
-msgstr "未发现对等设备。"
+msgid "Network Capabilities"
+msgstr "网络能力"
 
-msgid "No tailscale-related logs found."
-msgstr "未找到 Tailscale 相关日志。"
+msgid "No"
+msgstr "否"
+
+msgid "No connectivity check data yet. Click Run Connectivity Check to probe NAT and DERP latency."
+msgstr "暂无连通性检测结果，点击上方按钮即可探测 NAT 类型与 DERP 延迟。"
+
+msgid "No log entries found."
+msgstr "暂无日志记录。"
+
+msgid "No peer devices found."
+msgstr "暂无对等设备。"
 
 msgid "None"
 msgstr "无"
+
+msgid "Not Installed"
+msgstr "未安装"
+
+msgid "Not Logged In"
+msgstr "未登录"
 
 msgid "Now"
 msgstr "当前在线"
@@ -199,8 +248,8 @@ msgstr "当前在线"
 msgid "OS"
 msgstr "操作系统"
 
-msgid "Official Server (Tailscale SaaS)"
-msgstr "官方服务器 (Tailscale SaaS)"
+msgid "Official Server"
+msgstr "官方服务器"
 
 msgid "Offline"
 msgstr "离线"
@@ -208,68 +257,107 @@ msgstr "离线"
 msgid "Online"
 msgstr "在线"
 
+msgid "Open Login Page"
+msgstr "打开登录页面"
+
 msgid "OpenWrt Forward"
 msgstr "OpenWrt 转发"
 
-msgid "OpenWrt Forward: MagicDNS via dnsmasq forwarding.(Only support ts.net)"
-msgstr "OpenWrt 转发：通过 dnsmasq 转发 MagicDNS（仅支持 ts.net 域名）。"
+msgid "Operate this router as a Peer Relay server (requires Tailscale 1.90.5+ and an open UDP port)."
+msgstr "将本路由器作为节点中继服务器运行，需 Tailscale 1.90.5 及以上版本并放行对应 UDP 端口。"
 
-msgid "Optional: Specify a custom control server URL (e.g., a Headscale instance, --login-server). Leave blank for default Tailscale control plane."
-msgstr "可选：指定自定义控制服务器地址（例如 Headscale 实例，--login-server）。留空则使用 Tailscale 官方服务器。"
+msgid "Optional Headscale or custom control server URL. Leave blank for official Tailscale servers."
+msgstr "可选的 Headscale 或自定义控制服务器地址，留空则使用官方服务器。"
 
-msgid "Optional: Specify an authentication key for the custom control server (--auth-key). Leave blank if not required."
-msgstr "可选：指定自定义控制服务器的预认证密钥（--auth-key）。留空则无需认证密钥。"
+msgid "Optional auth key for headless login against official or custom control servers."
+msgstr "可选的预认证密钥，用于官方或自定义控制服务器的无交互登录。"
+
+msgid "Optional custom node hostname shown in your Tailnet."
+msgstr "可选的自定义节点主机名，用于 Tailnet 内展示。"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Overview of the Tailscale service state, connected peers, and network connectivity."
+msgstr "查看 Tailscale 服务运行状态、已连接对等设备与网络连通性。"
+
+msgid "Path inside /etc/tailscale, /var/lib/tailscale, /tmp, or /mnt for persistent node state."
+msgstr "持久化节点状态文件路径，需位于 /etc/tailscale、/var/lib/tailscale、/tmp 或 /mnt 目录下。"
+
+msgid "Peer Devices"
+msgstr "对等设备"
 
 msgid "Peer Relay Port"
 msgstr "节点中继端口"
 
-msgid "Please wait while the service is restarting..."
-msgstr "服务正在重启，请稍候..."
-
-msgid "Please wait."
-msgstr "请稍候。"
+msgid "Pre-Authentication Key"
+msgstr "预认证密钥"
 
 msgid "Public Endpoints"
 msgstr "公网端点"
 
-msgid "RUNNING"
-msgstr "运行中"
-
 msgid "RX"
 msgstr "接收流量"
 
-msgid "Refresh"
-msgstr "刷新"
+msgid "Reduce Memory Usage"
+msgstr "降低内存占用"
 
-msgid "Requesting Login URL..."
-msgstr "正在获取登录链接..."
+msgid "Refresh Logs"
+msgstr "刷新日志"
 
-msgid "Requesting Tailscale login URL... Please wait."
+msgid "Request failed: %s"
+msgstr "请求失败：%s"
+
+msgid "Requesting Tailscale login URL, please wait..."
 msgstr "正在请求 Tailscale 登录链接，请稍候..."
 
 msgid "Restart"
 msgstr "重启"
 
-msgid "Restart Service"
-msgstr "重启服务"
+msgid "Restarting service, please wait..."
+msgstr "正在重启服务，请稍候..."
 
-msgid "Restarting Tailscale..."
-msgstr "正在重启 Tailscale..."
+msgid "Run Connectivity Check"
+msgstr "执行连通性检测"
 
-msgid "Select an exit node from the list (--exit-node). If enabled, Allow LAN Access is enabled implicitly."
-msgstr "从列表中选择出口节点 (--exit-node)。如果启用，将隐式允许访问本地局域网。"
+msgid "Running"
+msgstr "运行中"
+
+msgid "Running (Unmanaged)"
+msgstr "运行中（未托管）"
+
+msgid "Running connectivity check..."
+msgstr "正在执行连通性检测..."
+
+msgid "Select a Tailnet exit node to route all outbound traffic through."
+msgstr "选择一个 Tailnet 出口节点转发全部出站流量。"
 
 msgid "Service Status"
 msgstr "服务状态"
 
+msgid "Service restarted successfully."
+msgstr "服务重启成功。"
+
+msgid "Set GOGC=50 and GOMEMLIMIT=64MiB to limit daemon memory footprint on routers."
+msgstr "通过 GOGC=50 与 GOMEMLIMIT=64MiB 限制路由器上的守护进程内存占用。"
+
+msgid "Settings"
+msgstr "设置"
+
 msgid "Shields Up"
 msgstr "防护模式"
 
-msgid "Status"
-msgstr "状态概览"
+msgid "State File Path"
+msgstr "状态文件路径"
 
-msgid "Successfully logged out."
-msgstr "已成功退出登录。"
+msgid "State file path must reside under /etc/tailscale, /var/lib/tailscale, /tmp, or /mnt."
+msgstr "状态文件路径必须位于 /etc/tailscale、/var/lib/tailscale、/tmp 或 /mnt 目录下。"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Stopped"
+msgstr "已停止"
 
 msgid "TUN Mode"
 msgstr "TUN 模式"
@@ -293,61 +381,37 @@ msgid "Tailscale IPv6"
 msgstr "Tailscale IPv6"
 
 msgid "Tailscale Login"
-msgstr "Tailscale 登录认证"
-
-msgid "Tailscale is a mesh VPN solution that makes it easy to connect your devices securely. This configuration page allows you to manage Tailscale settings on your OpenWrt device."
-msgstr "Tailscale 是一种网状 Mesh VPN 解决方案，可让您安全轻松地连接各类设备。此页面用于管理 OpenWrt 上的 Tailscale 服务配置。"
-
-msgid "Tailscale is not installed."
-msgstr "Tailscale 未安装。"
-
-msgid "Tailscale is not logged in. Please log in to view devices."
-msgstr "Tailscale 未登录。请先登录以查看设备列表。"
-
-msgid "Tailscale is not running."
-msgstr "Tailscale 未运行。"
-
-msgid "This can take up to 30 seconds."
-msgstr "此过程最长可能需要 30 秒。"
-
-msgid "This will disconnect this device from your Tailnet and require you to re-authenticate."
-msgstr "这将断开本设备与 Tailnet 的连接，并且需要重新进行身份验证。"
-
-msgid "UDP port for the Peer Relay service (--peer-relay-port). Open this port on your router firewall/NAT."
-msgstr "节点中继服务的 UDP 端口 (--peer-relay-port)。请确保在路由器防火墙中放行此端口。"
-
-msgid "Unknown error"
-msgstr "未知错误"
-
-msgid "Use OpenWrt system firewall to manage NAT for Tailscale tunnel and subnet traffic. Disabling this option disables source address masquerading to preserve real source IPs of remote peers and subnets in the local network."
-msgstr "由 OpenWrt 系统防火墙统一接管 Tailscale 隧道及对端子网流量的地址转换。禁用此项将禁用源地址伪装，在局域网中保留对端节点和子网的真实源 IP。"
-
-msgid "Version"
-msgstr "版本信息"
-
-msgid "When enabled, blocks all inbound connections from the Tailscale network (--shields-up)."
-msgstr "启用后，阻止所有来自 Tailscale 网络的主动入站连接 (--shields-up)。"
-
-msgid "When using or advertising the exit node, allow access to the local LAN (--exit-node-allow-lan-access)."
-msgstr "在使用或宣告出口节点时，允许访问本地局域网设备 (--exit-node-allow-lan-access)。"
-
-msgid "ago"
-msgstr "前"
+msgstr "Tailscale 登录"
 
 msgid "Tailscale logged in successfully."
-msgstr "Tailscale 已成功登录。"
+msgstr "Tailscale 登录成功。"
 
 msgid "The login page has been opened in a new tab. Complete authentication there; this page will update automatically."
 msgstr "登录页面已在新标签页打开，完成授权后本页面将自动更新状态。"
 
-msgid "Click the button below to open the Tailscale authentication page in a new tab."
-msgstr "请点击下方按钮在新标签页打开 Tailscale 授权页面。"
+msgid "The tailscaled binary (/usr/sbin/tailscaled) is not installed. Please install the tailscale-next package first."
+msgstr "未检测到 tailscaled 二进制文件（/usr/sbin/tailscaled），请先安装 tailscale-next 软件包。"
 
-msgid "Open Login Page"
-msgstr "打开登录页面"
+msgid "Timed out waiting for login URL. Please check system logs."
+msgstr "等待登录链接超时，请检查系统日志。"
 
-msgid "Close"
-msgstr "关闭"
+msgid "UDP port for Peer Relay traffic."
+msgstr "节点中继服务监听的 UDP 端口。"
 
-msgid "Invalid response from server."
-msgstr "服务器返回了无效响应。"
+msgid "UDP port used by tailscaled for WireGuard traffic."
+msgstr "tailscaled 用于 WireGuard 传输的 UDP 端口。"
+
+msgid "Unknown error"
+msgstr "未知错误"
+
+msgid "Use Another Exit Node"
+msgstr "使用其他出口节点"
+
+msgid "Version"
+msgstr "版本"
+
+msgid "View Tailscale runtime logs from the system log."
+msgstr "查看系统日志中的 Tailscale 运行记录。"
+
+msgid "Yes"
+msgstr "是"

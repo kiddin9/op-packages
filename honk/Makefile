@@ -8,7 +8,7 @@ ifeq ($(DUMP)$(filter clean,$(MAKECMDGOALS)),)
 else
   PKG_VERSION:=0.0.0
 endif
-PKG_RELEASE:=54
+PKG_RELEASE:=55
 
 PKG_LICENSE:=AGPL-3.0-only
 PKG_MAINTAINER:=QiuSimons <https://github.com/QiuSimons>

@@ -1,14 +1,13 @@
 'use strict';
 
-import { readfile, writefile, lstat, realpath, glob, mkdir, chmod, lsdir, unlink, rmdir } from 'fs';
-import { commit_files, make_private_directory } from 'daeuniverse_files';
+import { readfile, lstat, realpath, glob } from 'fs';
+import { commit_files } from 'daeuniverse_files';
+import { backup } from 'daeuniverse_backup';
 import { get_uci_core, get_core_config_file, get_running_core } from 'daeuniverse_runtime';
 
 const ROOT = "/etc/daeuniverse/honk";
 const MAIN = ROOT + "/config.dae";
 const API = ROOT + "/config.d/api.dae";
-const MAX_BACKUPS = 3;
-const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
 const SPLIT_FILES = [ "dns", "node", "route" ];
 const TARGETS = { dns: "dns", node: "node", subscription: "node", group: "node", routing: "route" };
 
@@ -254,90 +253,56 @@ function check_snapshot(s) {
 			fail("configuration_changed", "A configuration file changed before conversion: " + path);
 	}
 };
-function checked_write(path, text) {
-	let n = writefile(path, text);
-	if (n == null || n != length(text) || !chmod(path, 0600) || readfile(path) != text)
-		fail("backup_failed", "Unable to write and verify a private layout backup");
-};
-function backup_inventory(dir) {
-	let directory = lstat(dir);
-	if (directory?.type != "directory" || realpath(dir) != dir)
-		fail("unsafe_backup", "Unsafe layout backup directory; inspect manually: " + dir);
-	let names = lsdir(dir), bytes = 0, sequence = 0, modified = directory.mtime;
-	if (!names) fail("unsafe_backup", "Unable to inspect layout backup: " + dir);
-	for (let _, name in names) {
-		let info = lstat(dir + "/" + name);
-		if (info?.type != "file" || realpath(dir + "/" + name) != dir + "/" + name)
-			fail("unsafe_backup", "Unexpected layout backup contents; inspect manually: " + dir);
-		bytes += info.size;
-		if (name == "manifest.json") modified = info.mtime;
-		if (name == "manifest.json" && info.size <= 65536) {
-			try {
-				let manifest = json(readfile(dir + "/" + name));
-				if (type(manifest?.sequence) == "int" && manifest.sequence > 0)
-					sequence = manifest.sequence;
-			} catch (e) {}
+
+// Plan output first. The snapshot is checked again inside the commit lock.
+function build_layout(s, mode) {
+	let output = {}, main = "", api = "", extracted = false;
+	for (let _, doc in s.docs) {
+		let keep_api = "";
+		for (let _, block in doc.parsed.blocks) {
+			if (block.name == "include") { main = append_section(main, include_paths(block).trivia); continue; }
+			let parts = native_parts(block), raw = block.raw;
+			if (parts.count) {
+				if (doc.path == API && parts.only_api) { keep_api = append(keep_api, block.raw); continue; }
+				api = append(api, parts.api); extracted = true; raw = parts.rest;
+			}
+			let target = mode == "split" ? TARGETS[block.name] : null;
+			if (target) {
+				let path = ROOT + "/config.d/" + target + ".dae";
+				output[path] = append_section(output[path] || "", raw);
+			} else main = append_section(main, raw);
+		}
+		if (doc.path == API) api = append(keep_api, api) + doc.parsed.tail;
+		else main = append_section(main, doc.parsed.tail);
+		if (doc.path != MAIN && doc.path != API) output[doc.path] = output[doc.path] || "";
+	}
+	let refs = [];
+	if (s.active[API] || extracted) { output[API] = api; push(refs, "config.d/api.dae"); }
+	for (let name in SPLIT_FILES) {
+		let path = ROOT + "/config.d/" + name + ".dae";
+		if (mode == "split") {
+			output[path] = output[path] || "";
+			push(refs, "config.d/" + name + ".dae");
 		}
 	}
-	return { dir: dir, names: names, bytes: bytes, modified: modified, sequence: sequence };
+	if (length(refs)) main = "include {\n  " + join("\n  ", refs) + "\n}\n" + main;
+	output[MAIN] = main + (length(main) && substr(main, -1) != "\n" ? "\n" : "");
+	return output;
 };
-// Check directory contents before deleting backup files.
-function remove_backup(dir, allowed) {
-	let names = lsdir(dir);
-	if (realpath(dir) != dir || lstat(dir)?.type != "directory" || !names)
-		fail("backup_cleanup_failed", "Unable to safely clean layout backup: " + dir);
-	for (let _, name in names)
-		if (index(allowed, name) < 0 || lstat(dir + "/" + name)?.type != "file" || realpath(dir + "/" + name) != dir + "/" + name)
-			fail("backup_cleanup_failed", "Unexpected contents prevent layout backup cleanup: " + dir);
-	for (let _, name in names)
-		if (!unlink(dir + "/" + name)) fail("backup_cleanup_failed", "Unable to remove layout backup file: " + dir + "/" + name);
-	if (!rmdir(dir)) fail("backup_cleanup_failed", "Unable to remove layout backup directory: " + dir);
-};
-function backup(s, mode, changes) {
-	let base = ROOT + "/.layout-backups", info = lstat(base);
-	if (!info && !mkdir(base, 0700)) fail("backup_failed", "Unable to create the layout backup directory");
-	if (realpath(base) != base || lstat(base)?.type != "directory" || !chmod(base, 0700))
-		fail("backup_failed", "Layout backup directory must be a private local directory");
-	let names = lsdir(base), existing = [], sequence = 0;
-	if (!names) fail("unsafe_backup", "Unable to inspect layout backups: " + base);
-	for (let _, name in names) {
-		if (!match(name, /^conversion-[A-Za-z0-9]{6}$/))
-			fail("unsafe_backup", "Unexpected layout backup entry; inspect manually: " + base + "/" + name);
-		let item = backup_inventory(base + "/" + name);
-		push(existing, item); sequence = max(sequence, item.sequence);
+
+function layout_changes(s, output) {
+	let changes = [];
+	for (let path, text in output) {
+		if (path != API) text = output[path] = indent_sections(text);
+		if (!s.active[path] && !(path in s.original)) s.original[path] = read_source(path, true);
+		if (!s.active[path] && s.original[path] != null && length(s.original[path]))
+			fail("unreferenced_output", "An unreferenced output is nonempty; move or reconcile it before conversion: " + path);
+		if (s.original[path] != text) push(changes, { path: path, content: text,
+			expected: s.original[path], expected_missing: s.original[path] == null });
 	}
-	let dir = make_private_directory(base + "/conversion-XXXXXX"), created = [];
-	if (!dir) fail("backup_failed", "Unable to create a private conversion backup");
-	try {
-		if (!chmod(dir, 0700)) fail("backup_failed", "Unable to secure the conversion backup: " + dir);
-		let manifest = { version: 1, sequence: sequence + 1, mode: mode, entry: MAIN, files: [], changed: map(changes, c => c.path) };
-		let i = 0;
-		for (let path, text in s.original) {
-			let name = text == null ? null : "original-" + i++;
-			if (name) { push(created, name); checked_write(dir + "/" + name, text); }
-			push(manifest.files, { path: path, existed: text != null, backup: name });
-		}
-		push(created, "manifest.json");
-		checked_write(dir + "/manifest.json", sprintf("%J\n", manifest));
-		// Flush the new backup before deleting old copies.
-		if (system("sync") != 0) fail("backup_failed", "Unable to flush the persistent layout backup: " + dir);
-		let current = backup_inventory(dir), count = length(existing) + 1, bytes = current.bytes;
-		if (current.bytes > MAX_BACKUP_BYTES)
-			fail("backup_limit", "The current layout backup exceeds the 16 MiB size limit");
-		for (let _, item in existing) bytes += item.bytes;
-		sort(existing, (a, b) => a.sequence - b.sequence || a.modified - b.modified || (a.dir < b.dir ? -1 : 1));
-		for (let _, item in existing) {
-			if (count <= MAX_BACKUPS && bytes <= MAX_BACKUP_BYTES) break;
-			let checked = backup_inventory(item.dir);
-			remove_backup(item.dir, checked.names);
-			count--; bytes -= item.bytes;
-		}
-		return dir;
-	} catch (e) {
-		remove_backup(dir, created);
-		die(e.message);
-	}
+	return changes;
 };
+
 export function convert_honk_layout(mode) {
 	let backup_dir = "";
 	try {
@@ -346,53 +311,11 @@ export function convert_honk_layout(mode) {
 		if (state.layout == desired)
 			return { success: true, layout: desired, changed: false, backup_dir: "",
 				files: map(s.docs, d => d.path), requires_reload: false };
-		let output = {}, main = "", api = "", extracted = false;
-		for (let _, doc in s.docs) {
-			let keep_api = "";
-			for (let _, block in doc.parsed.blocks) {
-				if (block.name == "include") { main = append_section(main, include_paths(block).trivia); continue; }
-				let parts = native_parts(block), raw = block.raw;
-				if (parts.count) {
-					if (doc.path == API && parts.only_api) { keep_api = append(keep_api, block.raw); continue; }
-					api = append(api, parts.api); extracted = true; raw = parts.rest;
-				}
-				let target = mode == "split" ? TARGETS[block.name] : null;
-				if (target) {
-					let path = ROOT + "/config.d/" + target + ".dae";
-					output[path] = append_section(output[path] || "", raw);
-				} else main = append_section(main, raw);
-			}
-			if (doc.path == API) api = append(keep_api, api) + doc.parsed.tail;
-			else main = append_section(main, doc.parsed.tail);
-			if (doc.path != MAIN && doc.path != API) output[doc.path] = output[doc.path] || "";
-		}
-		if (extracted && !s.active[API]) {
-			let existing = read_source(API, true); s.original[API] = existing;
-			if (existing != null && length(existing)) fail("unreferenced_output", "The unreferenced API output is nonempty; move or reconcile it before conversion");
-		}
-		let refs = [];
-		if (s.active[API] || extracted) { output[API] = api; push(refs, "config.d/api.dae"); }
-		for (let name in SPLIT_FILES) {
-			let path = ROOT + "/config.d/" + name + ".dae";
-			if (mode == "split") {
-				output[path] = output[path] || "";
-				push(refs, "config.d/" + name + ".dae");
-			}
-		}
-		if (length(refs)) main = "include {\n  " + join("\n  ", refs) + "\n}\n" + main;
-		output[MAIN] = main + (length(main) && substr(main, -1) != "\n" ? "\n" : "");
-		let changes = [];
-		for (let path, text in output) {
-			if (path != API) text = output[path] = indent_sections(text);
-			if (!s.active[path] && !(path in s.original)) s.original[path] = read_source(path, true);
-			if (!s.active[path] && s.original[path] != null && length(s.original[path]))
-				fail("unreferenced_output", "An unreferenced output is nonempty; move or reconcile it before conversion: " + path);
-			if (s.original[path] != text) push(changes, { path: path, content: text,
-				expected: s.original[path], expected_missing: s.original[path] == null });
-		}
+		let output = build_layout(s, mode);
+		let changes = layout_changes(s, output);
 		if (length(changes)) commit_files(changes, function() {
 			check_snapshot(s);
-			backup_dir = backup(s, mode, changes);
+			backup_dir = backup(ROOT, MAIN, s, mode, changes);
 			check_snapshot(s);
 		}, null, { allow_create: true });
 		return { success: true, layout: desired, changed: length(changes) > 0, backup_dir: backup_dir,

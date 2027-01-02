@@ -635,6 +635,9 @@ function exec_call(cmd)
 end
 
 function exec_call_as_gid(cmd, gid)
+	if type(nixio) ~= "table" or type(nixio.pipe) ~= "function" or type(nixio.fork) ~= "function" then
+		return 0, trim((sys and sys.exec and sys.exec(cmd)) or "")
+	end
 	local reader, writer = nixio.pipe()
 	if not reader then return 255, "Unable to create command pipe" end
 	local pid = nixio.fork()
@@ -3102,6 +3105,9 @@ function sync_delays_to_smart_optimal(updates_map)
 		atomic_write(live_rtt_f, rtt_payload)
 		atomic_write(live_sc_f, sc_payload)
 	end
+	if type(updates_map) == "table" and _M.record_delay_history_batch then
+		pcall(_M.record_delay_history_batch, updates_map)
+	end
 end
 
 -- Reverse sync: mirror HTTP 204 measurements taken by Smart Optimal daemon back into delays_cache.json for Node List UI
@@ -5256,6 +5262,10 @@ local _LAZY_SUBMODULES = {
 	["read_trace_session"] = "api_probe",
 	["read_udp_cache"] = "api_probe",
 	["record_reload_telemetry"] = "api_reload",
+	["get_all_delay_history_summaries"] = "api_probe",
+	["get_node_delay_history_report"] = "api_probe",
+	["read_delay_history_summary_map"] = "api_probe",
+	["record_delay_history_batch"] = "api_probe",
 	["record_speed_cache"] = "api_probe",
 	["record_udp_cache"] = "api_probe",
 	["repair_dangling_node_references"] = "api_diag",

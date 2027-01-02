@@ -9497,3 +9497,702 @@ msgstr "该用户已被 WireGuard 服务端实例「%s」授权引用，允许�
 
 msgid "Please enter a valid MAC address, IPv4/IPv6 address, or CIDR subnet."
 msgstr "请输入有效的 MAC 地址、IPv4/IPv6 地址或 CIDR 网段。"
+
+msgid ".%s Real-IP Suffix"
+msgstr ".%s 真实 IP 后缀豁免"
+
+msgid "2. Ingress & ACL"
+msgstr "2. 入口劫持与访问控制"
+
+msgid "3. DNS & FakeIP"
+msgstr "3. DNS 解析与 FakeIP"
+
+msgid "4. Route Match"
+msgstr "4. 分流规则命中"
+
+msgid "48h Latency & Speed Inspector"
+msgstr "48 小时延迟稳态与微测速透视"
+
+msgid "48h Latency Stability & Micro-Speed Inspector"
+msgstr "48 小时延迟稳态与微测速透视"
+
+msgid "5. Outbound Handshake"
+msgstr "5. 出站连通握手"
+
+msgid "All LAN Devices (Router View)"
+msgstr "全部局域网设备（路由器全局视角）"
+
+msgid "All Platforms"
+msgstr "全部平台"
+
+msgid "All Transparent Ingresses Disabled"
+msgstr "透明代理入口已全部关闭"
+
+msgid "All traffic from matched source/port"
+msgstr "匹配源设备或端口的全部流量"
+
+msgid "Auto external probe mode restored"
+msgstr "已恢复概览页自动外网探测"
+
+msgid "Availability"
+msgstr "可用率"
+
+msgid "Avg"
+msgstr "均值"
+
+msgid "Avg RTT"
+msgstr "平均延迟"
+
+msgid "Batch Unlock"
+msgstr "批量解锁筛选"
+
+msgid "Built-in Real-IP Filter"
+msgstr "内置真实 IP 过滤列表"
+
+msgid "Bypassed FakeIP"
+msgstr "已绕过 FakeIP"
+
+msgid "CDN Blocked"
+msgstr "测速源受阻"
+
+msgid "Ceiling"
+msgstr "量程上限"
+
+msgid "Click to inspect 48h latency & stability"
+msgstr "点击查看 48 小时延迟波动与可用率"
+
+msgid "Click to open 48h Latency & Speed Inspector"
+msgstr "点击打开 48 小时延迟稳态与微测速透视"
+
+msgid "Click to probe exit IP"
+msgstr "点击按需探测出口 IP"
+
+msgid "Click to retry micro-test via"
+msgstr "点击切换测速源重试："
+
+msgid "Client Proxy Disabled (LAN Direct)"
+msgstr "局域网透明代理已关闭（LAN 直连）"
+
+msgid "Collecting Passive Samples"
+msgstr "被动采样积累中"
+
+msgid "Configured redir ports"
+msgstr "当前转发端口范围"
+
+msgid "Custom JSON Override Active"
+msgstr "自定义 JSON 覆写生效中"
+
+msgid "Custom Sing-Box JSON Merge-Patch is enabled; click to inspect final merged runtime configuration"
+msgstr "已启用自定义 Sing-Box JSON 合并补丁；点击可核对最终合并后的运行配置"
+
+msgid "Destination Port (1-65535)"
+msgstr "目标端口（1-65535）"
+
+msgid "Device-scoped rule (pick LAN device above to match)"
+msgstr "指定设备专属规则（在上方选择对应局域网设备后参与匹配）"
+
+msgid "Diagnose Target IP"
+msgstr "诊断目标真实 IP"
+
+msgid "Diagnose with this connection's device, protocol & port"
+msgstr "携带此连接的源设备、协议与端口执行全链路诊断"
+
+msgid "Direct Bypass"
+msgstr "内核直连豁免"
+
+msgid "Exempted"
+msgstr "端口豁免直连"
+
+msgid "Explicit Socks/HTTP Only"
+msgstr "仅显式 Socks/HTTP 代理可用"
+
+msgid "FakeIP addresses (198.18.0.0/15 / fc00::/7) are ephemeral virtual placeholders and never exist in .srs rule-sets — look up the sniffed domain instead."
+msgstr "FakeIP 地址（198.18.0.0/15 / fc00::/7）是内核态临时虚拟占位地址，不会出现在 .srs 规则集中——请直接反查嗅探到的真实域名。"
+
+msgid "Filter"
+msgstr "按平台筛选"
+
+msgid "Flapping / Lossy"
+msgstr "波动丢包明显"
+
+msgid "Full 8-Platform Unlock Scan"
+msgstr "全量 8 平台解锁探测"
+
+msgid "High Under-Load Bufferbloat"
+msgstr "满载排队膨胀偏高"
+
+msgid "Hourly Latency & Stability Ring"
+msgstr "每小时被动延迟与稳态环"
+
+msgid "Hover or tap any hourly bar to inspect latency, peak jitter & packet availability."
+msgstr "悬停或点击任意小时柱可查看该时段平均延迟、峰值抖动与探测可用率。"
+
+msgid "Idle RTT"
+msgstr "空载延迟"
+
+msgid "Jittery"
+msgstr "存在抖动"
+
+msgid "Keep Unlocked Only"
+msgstr "仅保留已解锁节点"
+
+msgid "Kept unlocked nodes selected"
+msgstr "已仅保留解锁成功的选中节点"
+
+msgid "LAN Device ACL (Kernel Direct Bypass)"
+msgstr "局域网设备访问控制（内核直连绕过）"
+
+msgid "LAN Device No-FakeIP"
+msgstr "局域网设备禁用 FakeIP"
+
+msgid "LAN Device Port Exemption"
+msgstr "局域网设备端口豁免直连"
+
+msgid "LAN Transparent Proxy Off"
+msgstr "局域网透明代理已关闭"
+
+msgid "Low Bufferbloat"
+msgstr "满载低膨胀"
+
+msgid "Manual Probe Mode: pause automatic external GeoIP & latency probes on page load (click IP capsule or Latency Test to probe on demand)"
+msgstr "手动探测模式：打开概览页时暂停自动请求外部 GeoIP 与连通性探测（点击 IP 胶囊或“延迟测试”按需触发）"
+
+msgid "Manual probe mode enabled (auto external GeoIP & latency probes paused on page load)"
+msgstr "已开启手动探测模式（进入概览页不再自动触发外网 IP 与连通性探测）"
+
+msgid "Matched"
+msgstr "命中"
+
+msgid "Moderate Load Queuing"
+msgstr "满载轻度排队"
+
+msgid "No passive probes in this hour"
+msgstr "该小时无被动探测样本"
+
+msgid "No throughput micro-test run yet. Click Auto CDN, Apple CDN, or Cloudflare below to test bounded <=4MB speed & under-load bufferbloat."
+msgstr "尚未执行单流微测速。点击下方自动测速源、Apple CDN 或 Cloudflare 即可执行 <=4MB 轻量吞吐与满载膨胀测试。"
+
+msgid "Node tunnel is alive (%dms), but speedtest CDN was blocked or throttled"
+msgstr "节点隧道握手正常（%dms），但测速 CDN 源被目标出口拦截或限流"
+
+msgid "Outbound Disables UDP Relay"
+msgstr "目标节点不支持 UDP 转发"
+
+msgid "Passive /tmp RAM · Zero Extra Probes"
+msgstr "/tmp 纯内存被动聚合 · 零额外发包"
+
+msgid "Peak"
+msgstr "峰值"
+
+msgid "Peak Swing"
+msgstr "峰值摆幅"
+
+msgid "Peak latency swing over 48h"
+msgstr "48 小时内延迟峰值摆幅"
+
+msgid "Port Not in Redir Scope"
+msgstr "端口不在透明转发范围内"
+
+msgid "Probe Now"
+msgstr "立即测延"
+
+msgid "Proxy handshake unreachable; verify node connectivity first"
+msgstr "代理解析或握手不可达，请先确认节点基础连通性"
+
+msgid "QUIC Fast-Reject (Browser Auto-Fallbacks to TCP 443)"
+msgstr "QUIC 快速拒绝（浏览器将自动平滑回退至 TCP 443）"
+
+msgid "QUIC Fast-Reject -> HTTPS TCP :443 Fallback"
+msgstr "QUIC 快速拒绝 -> 自动回退 HTTPS TCP :443"
+
+msgid "QUIC Rejected → Auto TCP 443"
+msgstr "QUIC 已阻断 → 回退 TCP 443"
+
+msgid "Retry via"
+msgstr "切换测速源重试："
+
+msgid "Rock Solid"
+msgstr "极稳"
+
+msgid "Rule Evaluation Step Trace"
+msgstr "分流规则逐步匹配轨迹"
+
+msgid "Simulate Flow"
+msgstr "模拟五元组流量"
+
+msgid "Simulate HTTP/3 QUIC (UDP Port 443) to verify Disable Proxy QUIC & UDP routing rules"
+msgstr "模拟 HTTP/3 QUIC（UDP 443 端口），用于检验“禁用代理 QUIC”开关与 UDP 分流策略"
+
+msgid "Simulation Path"
+msgstr "模拟路径"
+
+msgid "Single-Stream Micro-Speed & Loaded Bufferbloat (<=4MB / 5s)"
+msgstr "单流轻量微测速与满载缓冲膨胀（<=4MB / 5s）"
+
+msgid "Skipped: %s-only rule"
+msgstr "跳过：仅匹配 %s 协议"
+
+msgid "Skipped: port %d not in [%s]"
+msgstr "跳过：目标端口 %d 不在 [%s] 内"
+
+msgid "Skipped: requires sniffed protocol [%s]"
+msgstr "跳过：需嗅探协议匹配 [%s]"
+
+msgid "Skipped: source %s not in [%s]"
+msgstr "跳过：源设备 %s 不在 [%s] 内"
+
+msgid "Speed Micro-Test (<=4MB)"
+msgstr "轻量微测速（<=4MB）"
+
+msgid "Speed Micro-Test (Auto CDN)"
+msgstr "轻量微测速（自动 CDN）"
+
+msgid "Stable"
+msgstr "稳定"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Stop Active Unlock Scan"
+msgstr "停止当前解锁扫描"
+
+msgid "Switch Here"
+msgstr "热切至此节点"
+
+msgid "Target Outbound Disables UDP Relay"
+msgstr "目标出站节点已禁用 UDP 转发"
+
+msgid "Target is a synthetic FakeIP (198.18.0.0/15 / fc00::/7) without a sniffed domain; diagnose by real domain name for accurate rule matching."
+msgstr "目标为未携带嗅探域名的合成 FakeIP（198.18.0.0/15 / fc00::/7）；建议直接输入真实域名以获得准确的分流诊断。"
+
+msgid "Try"
+msgstr "试"
+
+msgid "UDP Simulation (HTTPS Probe Skipped)"
+msgstr "UDP 模拟模式（已跳过 HTTPS 握手探测）"
+
+msgid "Under-Load RTT"
+msgstr "满载延迟"
+
+msgid "Unredirected"
+msgstr "未劫持直通"
+
+msgid "Virtual FakeIP placeholder mapped inside Sing-Box; not a real public server IP"
+msgstr "Sing-Box 内部映射的虚拟 FakeIP 占位地址，并非真实公网服务器 IP"
+
+msgid "loaded"
+msgstr "满载"
+
+msgid "steps"
+msgstr "步"
+
+msgid "unlocked"
+msgstr "已解锁"
+
+msgid "%d automatic policy group(s) configured; probes pause automatically when LAN is idle."
+msgstr "已配置 %d 个自动测速策略组；局域网空闲时自动暂停后台探活。"
+
+msgid "+ Domestic NTP Sync"
+msgstr "+ 国内高可靠 NTP 校时"
+
+msgid "+ Extra SOCKS5 Outbound"
+msgstr "+ 附加下游 SOCKS5 出站"
+
+msgid "+ Prepend Custom Route"
+msgstr "+ 置顶自定义分流规则"
+
+msgid "+ Strict DoH DNS Rule"
+msgstr "+ 置顶内网/专用 DNS 规则"
+
+msgid "Active Flows"
+msgstr "活跃并发流"
+
+msgid "Activity & Purpose"
+msgstr "后台联网项目与用途"
+
+msgid "Aggregate live flows into fixed-height bandwidth share radar rows"
+msgstr "将活跃并发流聚合为定高无抖动的实时带宽占比雷达行"
+
+msgid "Background Outbound Network Transparency Ledger"
+msgstr "后台联网行为透明清单"
+
+msgid "Bandwidth Radar"
+msgstr "带宽雷达"
+
+msgid "Base JSON Merge-Patch Object"
+msgstr "基础 JSON 覆写对象"
+
+msgid "Block / Reject"
+msgstr "拦截 / 拒绝"
+
+msgid "By Device"
+msgstr "按设备"
+
+msgid "By Domain"
+msgstr "按域名"
+
+msgid "By Outbound"
+msgstr "按出站"
+
+msgid "Clear Tier Filter"
+msgstr "清除档位筛选"
+
+msgid "Click row to inspect full connection metadata in workbench panel"
+msgstr "点击行在停靠工作台面板中检视完整连接五元组与链路详情"
+
+msgid "Click to extract outbound node / domain actions"
+msgstr "点击展开关联出站节点测速与目标域名诊断快捷操作"
+
+msgid "Click to filter"
+msgstr "点击按此档位筛选"
+
+msgid "Close Group"
+msgstr "断开整组"
+
+msgid "Closed selected flow group"
+msgstr "已断开所选连接组"
+
+msgid "Compiled Match Order (#000..#N)"
+msgstr "编译后匹配顺序 (#000..#N)"
+
+msgid "Config Source"
+msgstr "配置来源"
+
+msgid "Configure"
+msgstr "前往设置"
+
+msgid "Configured Proxy Entry IP:Port (DIRECT_GID)"
+msgstr "已配置节点入口 IP:端口（物理 WAN 直连免劫持）"
+
+msgid "Control"
+msgstr "关联控制项"
+
+msgid "Core Pipeline"
+msgstr "内核基础管线"
+
+msgid "Corrupt or uncached rule-set file(s) were isolated to an empty stub so Sing-Box booted without dropping LAN:"
+msgstr "检测到损坏或未缓存的规则集文件，已自动隔离为空规则桩以保障核心不断网启动："
+
+msgid "Custom Pin List"
+msgstr "自定义快捷黑白名单"
+
+msgid "Default Proxy Outbound"
+msgstr "默认代理出站"
+
+msgid "Diagnose Target"
+msgstr "带入分流诊断"
+
+msgid "Domestic & LAN Base"
+msgstr "国内与内网基础分流"
+
+msgid "Dual-Stack Protected (IPv6 Routed via Proxy)"
+msgstr "双栈受保护（IPv6 已接管经代理隧道出站）"
+
+msgid "Each subscription feed independently selects Direct WAN or Proxy Tunnel download path."
+msgstr "每个订阅源均独立配置经由物理 WAN 直连或代理隧道拉取。"
+
+msgid "Effective Action / Outbound"
+msgstr "生效动作 / 目标出站"
+
+msgid "Enable at least one override snippet or enter a JSON object to preview."
+msgstr "请先启用至少一个覆写片段或输入基础 JSON 对象后再预览。"
+
+msgid "Every %ds Background Health Loop"
+msgstr "每 %d 秒后台连通性守护巡检"
+
+msgid "Every 3m while Group Has Active Traffic (Idle-Paused after 30m)"
+msgstr "有流量时每 3 分钟探活（空闲 30 分钟自动休眠）"
+
+msgid "Exit Path"
+msgstr "经由出口路径"
+
+msgid "Exit Region Change"
+msgstr "出口地区变更"
+
+msgid "Fast (<180ms)"
+msgstr "极佳 (<180ms)"
+
+msgid "Forwarding"
+msgstr "转发与端口控制"
+
+msgid "Group Traffic"
+msgstr "整组累计流量"
+
+msgid "Guards primary outbound against silent tunnel blackholes and feeds 48h /tmp stability sparkline."
+msgstr "守护主力出站免受静默黑洞断流影响，并被动写入 48 小时内存稳态趋势环。"
+
+msgid "IPv6 Direct Bypass Detected (Matches Physical WAN IPv6)"
+msgstr "检测到 IPv6 旁路直连暴露（与物理宽带 WAN IPv6 一致）"
+
+msgid "IPv6 Disabled on Outbound (Safe)"
+msgstr "代理出口未开启 IPv6（安全回落 IPv4 隧道）"
+
+msgid "Includes Layer-0 nftables kernel bypass & Layer-1 Sing-Box route.rules"
+msgstr "合并展示 Layer-0 nftables 内核前置旁路与 Layer-1 Sing-Box 路由规则真实顺序"
+
+msgid "JSON schema check passed."
+msgstr "JSON 结构校验通过。"
+
+msgid "Kernel Bypass"
+msgstr "内核前置直连"
+
+msgid "Leaf Nodes"
+msgstr "真实叶子节点"
+
+msgid "Live Download"
+msgstr "实时下行速率"
+
+msgid "Live Speed"
+msgstr "实时上下行速率"
+
+msgid "Live Upload"
+msgstr "实时上行速率"
+
+msgid "Mainland China Destination IP Hardware Offload"
+msgstr "中国大陆目标 IP 内核直连硬件加速卸载"
+
+msgid "Manual Click Only"
+msgstr "仅手动点击触发"
+
+msgid "Manual Only"
+msgstr "仅手动触发"
+
+msgid "Manual Sync Only"
+msgstr "仅手动更新"
+
+msgid "Match Condition"
+msgstr "匹配条件摘要"
+
+msgid "Merged Sing-Box Config Diff Preview (/tmp Dry-Run · Secrets Redacted)"
+msgstr "Sing-Box 合并配置差异预览（/tmp 内存干跑 · 敏感凭证已脱敏）"
+
+msgid "Merged output is identical to GUI-generated config (0 effective line changes)."
+msgstr "合并结果与界面生成的默认配置完全一致（0 行有效变更）。"
+
+msgid "Modified Sections"
+msgstr "受影响顶层配置段"
+
+msgid "Modular Override Snippets"
+msgstr "模块化 JSON 覆写片段链"
+
+msgid "Modular Override Snippets must serialize as a valid JSON array."
+msgstr "模块化覆写片段必须序列化为合法的 JSON 数组。"
+
+msgid "Move Down"
+msgstr "下移"
+
+msgid "Move Up"
+msgstr "上移"
+
+msgid "New Snippet"
+msgstr "新建覆写片段"
+
+msgid "No Global IPv6 Assigned on WAN (Zero IPv6 Leak Risk)"
+msgstr "物理宽带未分配全局 IPv6 地址（无 IPv6 旁路泄漏风险）"
+
+msgid "No IPv6 Connectivity"
+msgstr "无 IPv6 连通性"
+
+msgid "No matching rules found."
+msgstr "未找到匹配的编译规则。"
+
+msgid "Node List Auto TCPing"
+msgstr "节点列表自动 TCPing 测速"
+
+msgid "Normal (180-420ms)"
+msgstr "正常 (180-420ms)"
+
+msgid "Off"
+msgstr "已关闭"
+
+msgid "On Node List Open (Cached 2.5m)"
+msgstr "打开节点列表时触发（缓存 2.5 分钟）"
+
+msgid "On Overview Open (Pausable via Manual Probe Mode)"
+msgstr "打开概览页时触发（支持切换为手动探测模式）"
+
+msgid "On Page Open"
+msgstr "打开页面时"
+
+msgid "Optional base JSON object applied after modular snippets (e.g. {\"ntp\":{\"enabled\":true,\"server\":\"ntp.aliyun.com\"}}). Outbounds/endpoints/rule_sets arrays merge cleanly by tag."
+msgstr "在模块化片段之后合并的基础 JSON 对象（例如 {\"ntp\":{\"enabled\":true,\"server\":\"ntp.aliyun.com\"}}）；outbounds/endpoints/rule_set 数组均按 tag 无损智能合并。"
+
+msgid "Order"
+msgstr "优先级"
+
+msgid "Overview Exit GeoIP & Site Latency"
+msgstr "首页出口 GeoIP 与四站点连通性探测"
+
+msgid "Paste a JSON object or enable at least one override snippet first."
+msgstr "请先粘贴 JSON 对象或勾选启用至少一个覆写片段。"
+
+msgid "Paused (Saved)"
+msgstr "已暂存停用"
+
+msgid "Paused on Load (Manual Click Only)"
+msgstr "加载时已暂停（仅手动点击探测）"
+
+msgid "Per-Feed / Hybrid"
+msgstr "按源独立配置 / 混合路径"
+
+msgid "Physical WAN Direct"
+msgstr "物理 WAN 直连"
+
+msgid "Physical WAN IPv4"
+msgstr "物理宽带 WAN IPv4"
+
+msgid "Physical WAN IPv6"
+msgstr "物理宽带 WAN IPv6"
+
+msgid "Physical WAN ↔ Proxy Dual-Stack (IPv4 / IPv6) Matrix"
+msgstr "物理宽带 WAN ↔ 代理隧道双栈（IPv4 / IPv6）同屏对照"
+
+msgid "Plane"
+msgstr "执行层"
+
+msgid "Post-switch 204 check timed out; auto-reverted to"
+msgstr "切流后隧道 204 连通性复测超时，已零断流自动回退至原节点"
+
+msgid "Preview Merged Diff"
+msgstr "预览合并 Diff 与校验"
+
+msgid "Probing dual-stack direct WAN & proxy exit in parallel..."
+msgstr "正在并行探测双栈物理 WAN 与代理隧道真实出口..."
+
+msgid "Proxy Exit IPv4"
+msgstr "代理隧道出口 IPv4"
+
+msgid "Proxy Exit IPv6"
+msgstr "代理隧道出口 IPv6"
+
+msgid "Proxy IPv6 Blocked · Safe IPv4 Tunnel Fallback (Zero Leak)"
+msgstr "代理侧已阻断 IPv6 · 安全回落 IPv4 隧道（零泄漏）"
+
+msgid "Proxy Stopped"
+msgstr "代理未运行"
+
+msgid "Proxy Tunnel"
+msgstr "代理隧道"
+
+msgid "Quick Attribution"
+msgstr "报错归因快捷排障"
+
+msgid "Re-pull & Repair via Proxy"
+msgstr "经代理重拉并修复"
+
+msgid "Read-Only Audit · Native Controls Linked"
+msgstr "只读透明审计 · 直连原配置开关"
+
+msgid "Recipients / Targets"
+msgstr "请求目标 / 接收方"
+
+msgid "Redacted JSON Source"
+msgstr "脱敏 JSON 源码"
+
+msgid "Refreshed %d rule-set(s); %d remote feed(s) still unreachable."
+msgstr "已刷新修复 %d 个规则集；仍有 %d 个远程规则源暂不可达。"
+
+msgid "Reject / Drop"
+msgstr "拒绝 / 丢弃"
+
+msgid "Reject UDP"
+msgstr "快速拒绝 UDP"
+
+msgid "Revert to"
+msgstr "回切至"
+
+msgid "Rule-Set Empty Stub Guard Active"
+msgstr "规则集安全空桩降级保护生效中"
+
+msgid "Rule-sets refreshed"
+msgstr "规则集已刷新修复"
+
+msgid "Rule-sets refreshed and verified via active tunnel; reloading config."
+msgstr "规则集已通过当前活跃隧道重新拉取并通过完整性校验，正在热重载配置。"
+
+msgid "Same-Region Standby Matched"
+msgstr "已优先匹配同地区健康节点"
+
+msgid "Scheduled Cron (%d/%d Feeds Auto-Enabled)"
+msgstr "定时任务（%d/%d 个订阅源已开自动同步）"
+
+msgid "Scheduled Cron (HTTP ETag 304 Conditional)"
+msgstr "定时任务（HTTP ETag 304 零擦写条件拉取）"
+
+msgid "Scheduled Rule-Set & Geo Cache Sync"
+msgstr "定时分流规则集与 Geo 缓存同步"
+
+msgid "Scheduled Subscription Node Sync"
+msgstr "定时机场订阅节点同步"
+
+msgid "Showing first 240 context diff lines"
+msgstr "仅展示前 240 行差异上下文"
+
+msgid "Sing-Box URLTest / Fallback Group Probe"
+msgstr "Sing-Box 自动测速 / 故障转移组后台探活"
+
+msgid "Sing-Box rejected this merged JSON configuration."
+msgstr "Sing-Box 核心校验拒绝了合并后的 JSON 配置。"
+
+msgid "Slow (>420ms)"
+msgstr "偏慢 (>420ms)"
+
+msgid "Smart Optimal / Failover Watchdog"
+msgstr "智能优选 / 故障自愈后台守护"
+
+msgid "Sniff / DNS"
+msgstr "协议嗅探 / DNS"
+
+msgid "Snippet '%s' has invalid JSON syntax."
+msgstr "覆写片段「%s」存在无效的 JSON 语法。"
+
+msgid "Snippet '%s' must be a valid JSON object ({ ... })."
+msgstr "覆写片段「%s」必须是合法的 JSON 对象（{ ... }）。"
+
+msgid "Snippet name"
+msgstr "覆写片段名称"
+
+msgid "Standby"
+msgstr "待命休眠"
+
+msgid "Test This Node"
+msgstr "测此节点延迟"
+
+msgid "Tests entry server TCP reachability directly from WAN without leaking domains."
+msgstr "经物理 WAN 直接测试节点入口服务器 TCP 可达性，不泄露任何访问域名。"
+
+msgid "Timeout / Failed"
+msgstr "超时 / 失败"
+
+msgid "Toggleable named JSON Merge-Patch steps folded in top-to-bottom order. Unchecking a snippet keeps it saved without applying it."
+msgstr "按自上而下顺序折叠合并的可独立勾选 JSON 覆写片段；取消勾选可在不丢失代码的前提下暂停生效。"
+
+msgid "Top Active Member Flows"
+msgstr "组内高流量活跃连接"
+
+msgid "Total Bytes"
+msgstr "累计总流量"
+
+msgid "Trigger Cadence"
+msgstr "触发时机与频率"
+
+msgid "Unmatched Fallback"
+msgstr "未命中兜底出口"
+
+msgid "Untested"
+msgstr "未测试"
+
+msgid "User-Configured Airport Subscription URLs"
+msgstr "用户配置的各订阅源地址"
+
+msgid "Uses ETag/If-Modified-Since in /tmp to skip flash writes when upstream files are unchanged."
+msgstr "在 /tmp 内存维护 ETag 条件头，上游文件未变时返回 304 跳过闪存擦写。"
+
+msgid "WAN IPv6 Not Enabled"
+msgstr "宽带未启用 IPv6"
+
+msgid "Zero background traffic when LuCI is closed; click ⏸ on Overview to require manual click."
+msgstr "关闭管理网页后零后台请求；点击首页 ⏸ 按钮可切换为纯手动点击探测。"
+
+msgid "additional low-rate groups folded"
+msgstr "个低速率分组已折叠"

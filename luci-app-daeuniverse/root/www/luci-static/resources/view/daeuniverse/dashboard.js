@@ -4,6 +4,312 @@
 'require uci';
 'require daeuniverse.common as daeu';
 'require daeuniverse.dashprofiles as dash';
+'require daeuniverse.dashboardframe as frames';
+'require daeuniverse.dashboarddownload as downloads';
+
+function createDashboardSelect(dashType) {
+	var sel = E('select', {
+		'class': 'cbi-input-select',
+		'aria-label': _('Dashboard Type'),
+		'change': function(ev) {
+			var newType = ev.target.value;
+			sel.disabled = true;
+			daeu.switchDashboardAndWait(newType).then(function(res) {
+				if (res && res.pending) {
+					daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
+				}
+
+				return daeu.refreshTabVisibility().then(function() {
+					window.location.reload();
+				});
+			}).catch(function(err) {
+				if (err.saved) {
+					ui.showModal(_('Failed to restart service'), [
+						E('p', {}, err.message),
+						E('button', { 'class': 'btn', 'click': function() { window.location.reload(); } }, _('Close'))
+					]);
+					return;
+				}
+				sel.value = dashType;
+				sel.disabled = false;
+				daeu.showNotification(null, E('p', _('Failed to switch dashboard:') + ' ' + (err.message || err)), 'error');
+			});
+		}
+	});
+	var optNone = E('option', { 'value': 'none' }, _('None'));
+	if (dashType === 'none') optNone.selected = true;
+	sel.appendChild(optNone);
+	dash.order.forEach(function(k) {
+		var opt = E('option', { 'value': k }, dash.profiles[k].label());
+		if (k === dashType) opt.selected = true;
+		sel.appendChild(opt);
+	});
+	return sel;
+}
+
+function unconfiguredPanel(dashType, activeCore, profile, loadInfo) {
+	var apiPathHint = (activeCore === 'dae')
+		? '/etc/daeuniverse/dae/api.dae'
+		: '/etc/daeuniverse/honk/config.d/api.dae';
+	var quickEnableMsg = E('span', { 'style': 'margin-left: 8px;' });
+	var enableBtnText = _('One-click Enable Default Native API');
+	var btnQuickEnable = E('button', {
+		'type': 'button',
+		'class': 'cbi-button cbi-button-apply',
+		'click': function() {
+			btnQuickEnable.disabled = true;
+			btnQuickEnable.innerText = _('Enabling Native API and restarting service...');
+			daeu.switchDashboardAndWait(dashType).then(function(res) {
+				btnQuickEnable.disabled = false;
+				btnQuickEnable.innerText = enableBtnText;
+				quickEnableMsg.innerText = (res && res.pending)
+					? _('Saved, but the panel files are not installed yet — download the panel first.')
+					: _('Successfully enabled! Restarting service and initializing dashboard...');
+				loadInfo(true);
+			}).catch(function(err) {
+				btnQuickEnable.disabled = false;
+				btnQuickEnable.innerText = enableBtnText;
+				daeu.showNotification(null, E('p', _('Failed to enable:') + ' ' + (err.message || err)), 'error');
+			});
+		}
+	}, enableBtnText);
+
+	var unconfWarn = (activeCore === 'dae')
+		? _('Please configure api { ... } block in API Settings, and ensure enabled, listen, secret and ui are configured.')
+		: _('Please configure experimental.native_api block in API Settings, and ensure listen and ui are configured.');
+
+	var stateUnconfigured = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
+		E('h3', {}, _('Dashboard / Native API Unconfigured')),
+		E('div', { 'class': 'cbi-section-descr' },
+			_('The active core has not enabled Native API in its configuration file. Dashboard requires native API listener and dashboard UI path.')
+		),
+		E('div', { 'class': 'alert-message warning', 'style': 'margin: 12px 0;' }, unconfWarn),
+		E('div', { 'style': 'margin-top: 10px;' }, [
+			E('label', { 'class': 'cbi-value-title' }, E('strong', {}, _('Example Configuration (%s):').format(apiPathHint))),
+			E('pre', { 'style': 'padding: 10px; margin-top: 6px; border: 1px solid var(--border-color-medium, #ccc); border-radius: 4px;' },
+				dash.exampleConfig(profile, activeCore)
+			)
+		]),
+		E('div', { 'style': 'margin-top: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;' }, [
+			createDashboardSelect(dashType),
+			E('a', { 'href': L.url('admin/services/daeuniverse/api'), 'class': 'cbi-button' }, _('Configure in API Settings')),
+			btnQuickEnable,
+			quickEnableMsg
+		])
+	]);
+	return stateUnconfigured;
+}
+
+function disabledPanel(dashType) {
+	var selectDashboardNone = createDashboardSelect(dashType);
+	var stateNone = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
+		E('h3', {}, _('Dashboard Disabled')),
+		E('div', { 'class': 'cbi-section-descr' },
+			_('Dashboard type is currently set to "None". Web dashboard and API listener are disabled.')
+		),
+		E('table', { 'class': 'table', 'style': 'margin: 14px 0;' }, [
+			E('tr', {}, [
+				E('th', { 'style': 'width: 25%; vertical-align: middle;' }, _('Dashboard Type')),
+				E('td', {}, selectDashboardNone)
+			])
+		])
+	]);
+	return stateNone;
+}
+
+function missingPanel(dashType, profile, finish) {
+	var metaUiDir = E('td', {}, profile.defaultDir);
+	var metaController = E('td', {}, dash.defaults.host + ':' + dash.defaults.port);
+	var metaSecret = E('td', {}, _('(Not set)'));
+	var download = downloads.create(dashType, profile, false, finish);
+	var selectDashboardMissing = createDashboardSelect(dashType);
+	var stateMissingUi = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
+		E('h3', {}, _('%s UI Files Not Found').format(profile.name)),
+		E('div', { 'class': 'cbi-section-descr' },
+			_('Native API is configured, but dashboard files are missing in the UI directory. You can download and deploy it directly.')
+		),
+		E('table', { 'class': 'table', 'style': 'margin: 14px 0;' }, [
+			E('tr', {}, [ E('th', { 'style': 'width: 25%;' }, _('Target Dashboard')), E('td', {}, selectDashboardMissing) ]),
+			E('tr', {}, [ E('th', {}, _('Target Directory (ui)')), metaUiDir ]),
+			E('tr', {}, [ E('th', {}, _('Listen Address & Port')), metaController ]),
+			E('tr', {}, [ E('th', {}, _('API Secret')), metaSecret ])
+		]),
+		E('div', { 'style': 'margin: 16px 0;' }, [
+			E('label', { 'style': 'font-weight: bold; display: block; margin-bottom: 8px;' },
+				_('Download Source:')
+			),
+			download.sources,
+			download.custom
+		]),
+		download.progress,
+		E('div', { 'style': 'margin-top: 16px;' }, [ download.button ])
+	]);
+	return {
+		node: stateMissingUi,
+		update: function(data) {
+				metaUiDir.innerText = data.external_ui || profile.defaultDir;
+				metaController.innerText = data.external_controller || (dash.defaults.host + ':' + profile.defaultPort);
+				metaSecret.innerText = data.secret ? data.secret : _('Not configured (Empty)');
+		}
+	};
+}
+
+function updateButton(dashType, profile, finish) {
+	var updateTargetLabel = E('code', {
+		'style': 'background: var(--surface-sunken, var(--background-color-low, rgba(128, 128, 128, 0.12))); padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono, monospace); font-weight: bold;'
+	}, profile.defaultDir);
+
+	var update = downloads.create(dashType, profile, true, finish);
+
+	var btnUpdateDashboard = E('button', {
+		'type': 'button',
+		'class': 'btn cbi-button',
+		'title': _('Update to latest') + ' ' + profile.name,
+		'click': function() {
+			update.reset();
+
+			ui.showModal(_('Update Dashboard') + ' - ' + profile.name, [
+				E('p', { 'class': 'cbi-section-descr' }, [
+					_('The latest version (%s) will be downloaded and deployed to:').format(profile.pkgName),
+					' ',
+					updateTargetLabel
+				]),
+				E('div', { 'class': 'alert-message info', 'style': 'margin: 8px 0;' },
+					_('If an old PWA still opens, close its tabs and clear this dashboard site\'s data in your browser settings.')
+				),
+				E('div', { 'class': 'cbi-value' }, [
+					E('label', { 'class': 'cbi-value-title' }, _('Select download source')),
+					E('div', { 'class': 'cbi-value-field' }, [ update.sources ])
+				]),
+				update.progress,
+				E('div', { 'class': 'right', 'style': 'margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px;' }, [
+					update.cancel,
+					update.button
+				])
+			]);
+		}
+	}, _('Update Dashboard'));
+
+	return { button: btnUpdateDashboard, label: updateTargetLabel };
+}
+
+function tokenBadge() {
+	var tokenText = E('span', {
+		'style': 'user-select: all; -webkit-user-select: all; font-weight: bold; text-transform: none !important;',
+		'title': _('Click to copy API Token')
+	});
+	var tokenPill = E('span', {
+		'class': 'label info',
+		'style': 'font-family: monospace; display: none; cursor: pointer; text-transform: none !important; letter-spacing: normal;',
+		'title': _('Click to copy API Token'),
+		'click': function(ev) {
+			ev.stopPropagation();
+			var val = (tokenText.innerText || tokenText.textContent || '').trim();
+			if (!val) return;
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(val).then(function() {
+					daeu.showNotification(null, E('p', _('Token copied to clipboard: ') + val), 'info', 2000);
+				}).catch(function() {
+					daeu.showNotification(null, E('p', _('Token: ') + val), 'info', 3000);
+				});
+			} else {
+				daeu.showNotification(null, E('p', _('Token: ') + val), 'info', 3000);
+			}
+		}
+	}, [ E('span', {}, [ _('Token: '), tokenText ]) ]);
+	return { node: tokenPill, text: tokenText };
+}
+
+function retainRevision(previous, data) {
+	if (previous && !data.ui_revision && data.has_ui &&
+	    data.external_ui === previous.external_ui && data.external_controller === previous.external_controller)
+		data.ui_revision = previous.ui_revision;
+	return data;
+}
+
+function readyPanel(dashType, profile, activeCore, frame, finish) {
+	var coreTag = daeu.coreLabel(activeCore);
+	var updater = updateButton(dashType, profile, finish);
+	var httpsAlert = E('div', { 'class': 'alert-message warning', 'style': 'display: none; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; align-items: center;' }, [
+		E('div', { 'style': 'flex: 1 1 20em; min-width: 0;' }, [
+			E('strong', {}, _('HTTPS access detected:') + ' '),
+			E('span', {}, _('Modern browsers may block HTTP iframe resources under HTTPS. If the dashboard fails to display, open it in a new tab.'))
+		]),
+		E('a', { 'href': '#', 'target': '_blank', 'class': 'cbi-button cbi-button-action', 'style': 'white-space: nowrap; margin-left: auto;' }, _('Open in New Tab'))
+	]);
+
+	var servicePortLabel = E('span', { 'class': 'daeu_port_label' }, profile.defaultPort);
+	var serviceStopAlert = E('div', { 'class': 'alert-message warning', 'style': 'display: none; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; align-items: center;' }, [
+		E('div', { 'style': 'flex: 1 1 20em; min-width: 0;' }, [
+			E('strong', {}, _('Service is currently not running:') + ' '),
+			E('span', {}, [ _('Dashboard API port ('), servicePortLabel, _(') is not listening. Start the service to display data.') ])
+		]),
+		E('a', { 'href': L.url('admin/services/daeuniverse/global'), 'class': 'cbi-button cbi-button-action', 'style': 'white-space: nowrap; margin-left: auto;' }, _('Open Global Settings'))
+	]);
+
+	var statusServicePill = E('span', { 'class': 'label success' }, coreTag + ' ' + _('Running'));
+	var statusEndpointPill = E('span', { 'class': 'label notice', 'style': 'font-family: monospace; text-transform: none !important; letter-spacing: normal;' });
+	var token = tokenBadge();
+	var btnExternalOpen = E('a', { 'href': '#', 'target': '_blank', 'class': 'cbi-button cbi-button-action', 'title': _('Open independently in a new tab') }, _('New Tab'));
+	var btnRefreshIframe = E('button', {
+		'type': 'button',
+		'class': 'btn cbi-button',
+		'title': _('Refresh dashboard content'),
+		'click': frame.reload
+	}, _('Refresh'));
+
+	var selectDashboard = createDashboardSelect(dashType);
+
+	var dashToolbar = E('div', { 'class': 'dash-toolbar' }, [
+		E('div', { 'class': 'dash-toolbar-info' }, [
+			statusServicePill,
+			statusEndpointPill,
+			token.node
+		]),
+		E('div', { 'class': 'dash-toolbar-actions' }, [
+			selectDashboard,
+			updater.button,
+			frame.scaleButton,
+			btnRefreshIframe,
+			btnExternalOpen
+		])
+	]);
+
+	var stateReady = E('div', { 'style': 'display: none;' }, [
+		httpsAlert,
+		serviceStopAlert,
+		dashToolbar,
+		frame.wrapper
+	]);
+
+	function update(data, force) {
+		var running = data.running;
+		var label = daeu.coreLabel(data.active_core || data.configured_core || activeCore);
+		var targetHost = dash.getTargetHost(data.host);
+		var port = data.port || profile.defaultPort;
+		var fullUrl = dash.buildUrl(dashType, data);
+		statusServicePill.className = running ? 'label success' : 'label warning';
+		statusServicePill.innerText = label + ' ' + (running ? _('Running') : _('Not Running'));
+		serviceStopAlert.style.display = running ? 'none' : 'flex';
+		servicePortLabel.innerText = port;
+		dashToolbar.style.display = frame.wrapper.style.display = running ? '' : 'none';
+		statusEndpointPill.innerText = targetHost + ':' + port;
+		if (data.secret) {
+			token.text.innerText = data.secret;
+			token.node.style.display = 'inline-flex';
+		} else {
+			token.node.style.display = 'none';
+		}
+		btnExternalOpen.href = fullUrl;
+
+		var httpsBtn = httpsAlert.querySelector('a');
+		if (httpsBtn) httpsBtn.href = fullUrl;
+		httpsAlert.style.display = window.location.protocol === 'https:' ? 'flex' : 'none';
+		updater.label.innerText = data.external_ui || profile.defaultDir;
+		frame.update(data, force);
+	}
+	return { node: stateReady, update: update };
+}
 
 return view.extend({
 	handleSaveApply: null,
@@ -19,123 +325,10 @@ return view.extend({
 		var sid = sec['.name'] || 'config';
 		var dashType = uci.get('daeuniverse', sid, 'dashboard') || 'doona';
 		var activeCore = daeu.getConfiguredCore();
-		var coreTag = daeu.coreLabel(activeCore);
-		var apiPathHint = (activeCore === 'dae')
-			? '/etc/daeuniverse/dae/api.dae'
-			: '/etc/daeuniverse/honk/config.d/api.dae';
-
 		var profile = dash.getProfile(dashType);
 		var currentInfo = null;
-		var infoError = false;
-		var loadedUrl = '';
-		var loadingUrl = '';
-		var loadId = 0;
-		var serviceRunning = false;
-		var loadState = 'idle';
-
-		function createDashboardSelect() {
-			var sel = E('select', {
-				'class': 'cbi-input-select',
-				'aria-label': _('Dashboard Type'),
-				'change': function(ev) {
-					var newType = ev.target.value;
-					sel.disabled = true;
-					daeu.switchDashboardAndWait(newType).then(function(res) {
-						if (res && res.pending) {
-							daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
-						}
-
-						return daeu.refreshTabVisibility().then(function() {
-							window.location.reload();
-						});
-					}).catch(function(err) {
-						if (err.saved) {
-							ui.showModal(_('Failed to restart service'), [
-								E('p', {}, err.message),
-								E('button', { 'class': 'btn', 'click': function() { window.location.reload(); } }, _('Close'))
-							]);
-							return;
-						}
-						sel.value = dashType;
-						sel.disabled = false;
-						daeu.showNotification(null, E('p', _('Failed to switch dashboard:') + ' ' + (err.message || err)), 'error');
-					});
-				}
-			});
-			var optNone = E('option', { 'value': 'none' }, _('None'));
-			if (dashType === 'none') optNone.selected = true;
-			sel.appendChild(optNone);
-			dash.order.forEach(function(k) {
-				var opt = E('option', { 'value': k }, dash.profiles[k].label());
-				if (k === dashType) opt.selected = true;
-				sel.appendChild(opt);
-			});
-			return sel;
-		}
-
-
-		function reloadIframe(forceFresh) {
-			loadDashboard(forceFresh);
-		}
-
-		var style = E('style', {}, [
-			'#dash_iframe_wrap {',
-			'	position: relative;',
-			'	width: 100%;',
-			'	height: calc(100vh - 210px);',
-			'	min-height: 600px;',
-			'	border: 1px solid var(--border, var(--hairline, var(--border-color-medium, #ccc)));',
-			'	border-radius: var(--radius-base, 4px);',
-			'	overflow: hidden;',
-			'}',
-			'#dash_iframe {',
-			'	width: 100%;',
-			'	height: 100%;',
-			'	border: none;',
-			'	display: block;',
-			'	transform-origin: 0 0;',
-			'}',
-			'#dash_load_state {',
-			'	position: absolute; inset: 0; display: none;',
-			'	flex-direction: column; align-items: center; justify-content: center;',
-			'	gap: 8px; padding: 24px; text-align: center; z-index: 2;',
-			'	background: var(--background-color-low, var(--s2, var(--surface-raised, #fff)));',
-			'	color: var(--text-2, var(--text-color-medium, #888));',
-			'	font-size: 13px;',
-			'}',
-			'#dash_load_state .dash-load-title {',
-			'	font-size: var(--fs-md, 15px); font-weight: 600;',
-			'	color: var(--text, var(--text-color-high, currentColor));',
-			'}',
-			'#dash_load_state .dash-load-desc { max-width: 520px; line-height: 1.5; }',
-			'.dash-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px; }',
-			'.dash-toolbar-info { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }',
-			'.dash-toolbar-info .label { flex: 1 1 auto; white-space: nowrap; padding: 0 5px; letter-spacing: normal; }',
-			'.dash-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }',
-			'.dash-toolbar-actions select { width: auto !important; max-width: 120px !important; margin: 0 !important; }',
-			'.dash-toolbar-actions > * { white-space: nowrap !important; flex-shrink: 0; }',
-			'@media (max-width: 768px) {',
-			'	#dash_iframe_wrap {',
-			'		height: calc(100vh - 190px);',
-			'		height: calc(100dvh - 190px);',
-			'		min-height: 520px;',
-			'	}',
-			'	.dash-toolbar-info { width: 100%; gap: 3px; }',
-			'	.dash-toolbar-actions { width: 100%; flex-wrap: wrap; gap: 3px; align-items: stretch; }',
-			'	.dash-toolbar-actions > * { flex: 1 1 auto; }',
-			'	.dash-toolbar-actions > *:last-child { flex-grow: 0; }',
-			'	.dash-toolbar-actions select { width: auto !important; margin: 0 !important; font-size: 11px !important; padding: 5px 22px 5px 8px !important; }',
-			'	.dash-toolbar-actions .btn, .dash-toolbar-actions .cbi-button { padding: 3px 5px !important; font-size: 12px !important; text-align: center; }',
-			'}',
-			'.dash-log-box {',
-			'	max-height: 150px; overflow-y: auto; font-family: var(--font-mono, monospace);',
-			'	font-size: 12px; line-height: 1.4; padding: 8px; margin: 8px 0;',
-			'	background: var(--surface-raised, var(--surface-sunken, var(--background-color-low, transparent)));',
-			'	border: 1px solid var(--border, var(--hairline, var(--border-color-medium, #ccc)));',
-			'	border-radius: var(--radius-base, 3px); white-space: pre-wrap; word-break: break-all;',
-			'}'
-		].join('\n'));
-
+		var style = E('link', { rel: 'stylesheet', href: L.resource('daeuniverse/dashboard.css') });
+		var frame = frames.create(dashType);
 		var stateLoading = E('div', { 'class': 'cbi-section', 'style': 'text-align: center; padding: 30px;' }, [
 			E('p', {}, E('em', {}, _('Checking Dashboard and API configuration...')))
 		]);
@@ -145,553 +338,60 @@ return view.extend({
 			rpcErrorText, ' ',
 			E('button', {
 				'type': 'button', 'class': 'cbi-button',
-				'click': function() { return infoError || !currentInfo ? loadInfo() : dashStatusPollFn(); }
+				'click': function() { return loadInfo(); }
 			}, _('Retry'))
 		]);
 
-		var quickEnableMsg = E('span', { 'style': 'margin-left: 8px;' });
-		var enableBtnText = _('One-click Enable Default Native API');
-		var btnQuickEnable = E('button', {
-			'type': 'button',
-			'class': 'cbi-button cbi-button-apply',
-			'click': function() {
-				btnQuickEnable.disabled = true;
-				btnQuickEnable.innerText = _('Enabling Native API and restarting service...');
-				daeu.switchDashboardAndWait(dashType).then(function(res) {
-					btnQuickEnable.disabled = false;
-					btnQuickEnable.innerText = enableBtnText;
-					quickEnableMsg.innerText = (res && res.pending)
-						? _('Saved, but the panel files are not installed yet — download the panel first.')
-						: _('Successfully enabled! Restarting service and initializing dashboard...');
-					loadInfo(true);
-				}).catch(function(err) {
-					btnQuickEnable.disabled = false;
-					btnQuickEnable.innerText = enableBtnText;
-					daeu.showNotification(null, E('p', _('Failed to enable:') + ' ' + (err.message || err)), 'error');
-				});
-			}
-		}, enableBtnText);
-
-		var unconfWarn = (activeCore === 'dae')
-			? _('Please configure api { ... } block in API Settings, and ensure enabled, listen, secret and ui are configured.')
-			: _('Please configure experimental.native_api block in API Settings, and ensure listen and ui are configured.');
-
-		var stateUnconfigured = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
-			E('h3', {}, _('Dashboard / Native API Unconfigured')),
-			E('div', { 'class': 'cbi-section-descr' },
-				_('The active core has not enabled Native API in its configuration file. Dashboard requires native API listener and dashboard UI path.')
-			),
-			E('div', { 'class': 'alert-message warning', 'style': 'margin: 12px 0;' }, unconfWarn),
-			E('div', { 'style': 'margin-top: 10px;' }, [
-				E('label', { 'class': 'cbi-value-title' }, E('strong', {}, _('Example Configuration (%s):').format(apiPathHint))),
-				E('pre', { 'style': 'padding: 10px; margin-top: 6px; border: 1px solid var(--border-color-medium, #ccc); border-radius: 4px;' },
-					dash.exampleConfig(profile, activeCore)
-				)
-			]),
-			E('div', { 'style': 'margin-top: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;' }, [
-				createDashboardSelect(),
-				E('a', { 'href': L.url('admin/services/daeuniverse/api'), 'class': 'cbi-button' }, _('Configure in API Settings')),
-				btnQuickEnable,
-				quickEnableMsg
-			])
-		]);
-
-		var selectDashboardNone = createDashboardSelect();
-		var stateNone = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
-			E('h3', {}, _('Dashboard Disabled')),
-			E('div', { 'class': 'cbi-section-descr' },
-				_('Dashboard type is currently set to "None". Web dashboard and API listener are disabled.')
-			),
-			E('table', { 'class': 'table', 'style': 'margin: 14px 0;' }, [
-				E('tr', {}, [
-					E('th', { 'style': 'width: 25%; vertical-align: middle;' }, _('Dashboard Type')),
-					E('td', {}, selectDashboardNone)
-				])
-			])
-		]);
-
-		var metaUiDir = E('td', {}, profile.defaultDir);
-		var metaController = E('td', {}, dash.defaults.host + ':' + dash.defaults.port);
-		var metaSecret = E('td', {}, _('(Not set)'));
-
 		function finishDashboardInstall(targetDir) {
-			daeu.switchDashboardAndWait(dashType, false, activeCore, targetDir).then(function(res) {
-				if (res && res.pending)
-					daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
-				loadInfo(true);
-			}).catch(function(err) {
-				daeu.showNotification(null, E('p', _('Failed to switch dashboard:') + ' ' + (err.message || err)), 'error');
-				loadInfo(true);
-			});
+			return daeu.switchDashboardAndWait(dashType, false, activeCore, targetDir)
+				.finally(function() { loadInfo(true); });
 		}
 
-		function createDownloadControls(modal) {
-			var sources = [
-				[profile.githubRelease, _('GitHub Release '), '(' + profile.pkgName + ')'],
-				[profile.ghfastMirror, modal ? _('Mirror') : _('Mirror 1'), '(ghfast.top)']
-			];
-			if (!modal) {
-				sources.push([profile.ghproxyMirror, _('Mirror 2'), '(ghproxy.net)']);
-				sources.push(['custom', _('Custom URL'), '']);
-			}
-			var customInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': 'https://.../' + profile.pkgName });
-			var customWrap = E('div', { 'style': 'display: none; margin-top: 8px;' }, [ customInput ]);
-			var radios = [];
-			var sourceList = E('div', { 'style': 'display: flex; flex-direction: column; gap: 8px;' }, sources.map(function(source, i) {
-				var radio = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': modal ? 'modal_dl_src' : 'dash_dl_src', 'value': source[0] });
-				if (i === 0) radio.checked = true;
-				radios.push(radio);
-				radio.addEventListener('change', function() {
-					customWrap.style.display = radio.value === 'custom' && radio.checked ? 'block' : 'none';
-				});
-				return E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
-					radio, E('span', {}, [ E('strong', {}, source[1] + (i > 0 && source[2] ? ' ' : '')), source[2] ])
-				]);
-			}));
-			var logBox = E('div', { 'class': 'dash-log-box' });
-			var status = E('div', { 'class': 'alert-message', 'style': 'display: none; margin-bottom: 8px;' });
-			var progress = E('div', { 'style': modal ? 'display: none; margin-top: 12px;' : 'display: none; margin: 12px 0;' }, [
-				modal ? status : E('div', { 'style': 'font-weight: bold; margin-bottom: 4px;' }, _('Preparing download...')), logBox
-			]);
-			var cancel = modal ? E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')) : null;
-			var buttonClass = modal ? 'btn cbi-button cbi-button-action' : 'cbi-button cbi-button-apply';
-			var buttonText = modal ? _('Start Update') : _('Start Download & Install Dashboard');
-			var button = E('button', { 'type': 'button', 'class': buttonClass }, buttonText);
-
-			function resetButton() {
-				button.disabled = false;
-				button.className = buttonClass;
-				button.innerText = buttonText;
-				button.onclick = start;
-				if (cancel) {
-					cancel.style.display = '';
-					cancel.disabled = false;
-				}
-			}
-
-			function start() {
-				var selected = radios.filter(function(radio) { return radio.checked; })[0] || radios[0];
-				var url = selected.value === 'custom' ? (customInput.value || '').trim() : selected.value;
-				if (!url) {
-					daeu.showNotification(null, E('p', _('Please enter a valid download URL')), 'error');
-					return;
-				}
-				button.disabled = true;
-				button.innerText = _('Processing...');
-				if (cancel) cancel.disabled = true;
-				status.style.display = 'none';
-				daeu.triggerDashboardDownload(url, dashType, logBox, progress, function(success, targetDir) {
-					resetButton();
-					if (modal) {
-						status.className = 'alert-message ' + (success ? 'success' : 'warning');
-						status.innerText = success ? _('Installation completed successfully!') : _('Installation failed. Please check logs.');
-						status.style.display = 'block';
-						if (success) {
-							button.className = 'btn cbi-button cbi-button-apply';
-							button.innerText = _('Close');
-							button.onclick = function() { ui.hideModal(); };
-							cancel.style.display = 'none';
-							cancel.disabled = true;
-						}
-					}
-					if (success) finishDashboardInstall(targetDir);
-				});
-			}
-			button.onclick = start;
-			return {
-				sources: sourceList, custom: customWrap, progress: progress, button: button, cancel: cancel,
-				reset: function() {
-					progress.style.display = 'none';
-					status.style.display = 'none';
-					logBox.innerText = '';
-					resetButton();
-				}
-			};
-		}
-
-		var download = createDownloadControls(false);
-
-		var selectDashboardMissing = createDashboardSelect();
-		var stateMissingUi = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
-			E('h3', {}, _('%s UI Files Not Found').format(profile.name)),
-			E('div', { 'class': 'cbi-section-descr' },
-				_('Native API is configured, but dashboard files are missing in the UI directory. You can download and deploy it directly.')
-			),
-			E('table', { 'class': 'table', 'style': 'margin: 14px 0;' }, [
-				E('tr', {}, [ E('th', { 'style': 'width: 25%;' }, _('Target Dashboard')), E('td', {}, selectDashboardMissing) ]),
-				E('tr', {}, [ E('th', {}, _('Target Directory (ui)')), metaUiDir ]),
-				E('tr', {}, [ E('th', {}, _('Listen Address & Port')), metaController ]),
-				E('tr', {}, [ E('th', {}, _('API Secret')), metaSecret ])
-			]),
-			E('div', { 'style': 'margin: 16px 0;' }, [
-				E('label', { 'style': 'font-weight: bold; display: block; margin-bottom: 8px;' },
-					_('Download Source:')
-				),
-				download.sources,
-				download.custom
-			]),
-			download.progress,
-			E('div', { 'style': 'margin-top: 16px;' }, [ download.button ])
-		]);
-
-		var httpsAlert = E('div', { 'class': 'alert-message warning', 'style': 'display: none; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; align-items: center;' }, [
-			E('div', { 'style': 'flex: 1 1 20em; min-width: 0;' }, [
-				E('strong', {}, _('HTTPS access detected:') + ' '),
-				E('span', {}, _('Modern browsers may block HTTP iframe resources under HTTPS. If the dashboard fails to display, open it in a new tab.'))
-			]),
-			E('a', { 'href': '#', 'target': '_blank', 'class': 'cbi-button cbi-button-action', 'style': 'white-space: nowrap; margin-left: auto;' }, _('Open in New Tab'))
-		]);
-
-		var servicePortLabel = E('span', { 'class': 'daeu_port_label' }, profile.defaultPort);
-		var serviceStopAlert = E('div', { 'class': 'alert-message warning', 'style': 'display: none; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; align-items: center;' }, [
-			E('div', { 'style': 'flex: 1 1 20em; min-width: 0;' }, [
-				E('strong', {}, _('Service is currently not running:') + ' '),
-				E('span', {}, [ _('Dashboard API port ('), servicePortLabel, _(') is not listening. Start the service to display data.') ])
-			]),
-			E('a', { 'href': L.url('admin/services/daeuniverse/global'), 'class': 'cbi-button cbi-button-action', 'style': 'white-space: nowrap; margin-left: auto;' }, _('Open Global Settings'))
-		]);
-
-		var statusServicePill = E('span', { 'class': 'label success' }, coreTag + ' ' + _('Running'));
-		var statusEndpointPill = E('span', { 'class': 'label notice', 'style': 'font-family: monospace; text-transform: none !important; letter-spacing: normal;' });
-		var tokenText = E('span', {
-			'style': 'user-select: all; -webkit-user-select: all; font-weight: bold; text-transform: none !important;',
-			'title': _('Click to copy API Token')
-		});
-		var tokenPill = E('span', {
-			'class': 'label info',
-			'style': 'font-family: monospace; display: none; cursor: pointer; text-transform: none !important; letter-spacing: normal;',
-			'title': _('Click to copy API Token'),
-			'click': function(ev) {
-				ev.stopPropagation();
-				var val = (tokenText.innerText || tokenText.textContent || '').trim();
-				if (!val) return;
-				if (navigator.clipboard && navigator.clipboard.writeText) {
-					navigator.clipboard.writeText(val).then(function() {
-						daeu.showNotification(null, E('p', _('Token copied to clipboard: ') + val), 'info', 2000);
-					}).catch(function() {
-						daeu.showNotification(null, E('p', _('Token: ') + val), 'info', 3000);
-					});
-				} else {
-					daeu.showNotification(null, E('p', _('Token: ') + val), 'info', 3000);
-				}
-			}
-		}, [ E('span', {}, [ _('Token: '), tokenText ]) ]);
-		var btnExternalOpen = E('a', { 'href': '#', 'target': '_blank', 'class': 'cbi-button cbi-button-action', 'title': _('Open independently in a new tab') }, _('New Tab'));
-		var iframe = E('iframe', { 'id': 'dash_iframe', 'src': 'about:blank', 'allow': 'fullscreen; clipboard-read; clipboard-write' });
-
-		var scaleStorageKey = 'daeu_dash_scale';
-		var isMobileInit = (window.innerWidth <= 768);
-		var currentScale = localStorage.getItem(scaleStorageKey) || (isMobileInit ? '0.85' : '1');
-		var scaleCycle = ['0.85', '1', '0.75'];
-
-		function formatScaleLabel(s) {
-			if (s === '1') return '100%';
-			if (s === '0.85') return '85%';
-			if (s === '0.75') return '75%';
-			return Math.round(parseFloat(s) * 100) + '%';
-		}
-
-		function applyScale(scaleVal) {
-			if (scaleVal) {
-				currentScale = scaleVal;
-			}
-			var s = parseFloat(currentScale);
-			if (isNaN(s) || s <= 0 || s > 1.5) {
-				s = 1;
-			}
-
-			if (s === 1) {
-				iframe.style.width = '100%';
-				iframe.style.height = '100%';
-				iframe.style.transform = 'none';
-			} else {
-				var pct = (100 / s).toFixed(4) + '%';
-				iframe.style.width = pct;
-				iframe.style.height = pct;
-				iframe.style.transform = 'scale(' + s + ')';
-			}
-		}
-
-		var btnScale = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button',
-			'title': _('Click to switch scale (85% / 100% / 75%)'),
-			'click': function() {
-				var idx = scaleCycle.indexOf(currentScale);
-				var nextScale = scaleCycle[(idx + 1) % scaleCycle.length];
-				currentScale = nextScale;
-				localStorage.setItem(scaleStorageKey, nextScale);
-				btnScale.innerText = formatScaleLabel(nextScale);
-				applyScale(nextScale);
-			}
-		}, formatScaleLabel(currentScale));
-
-		applyScale();
-
-		function onResize() {
-			if (!localStorage.getItem(scaleStorageKey)) {
-				var mob = (window.innerWidth <= 768);
-				var newScale = mob ? '0.85' : '1';
-				if (newScale !== currentScale) {
-					currentScale = newScale;
-					btnScale.innerText = formatScaleLabel(newScale);
-					applyScale();
-				}
-			}
-		}
-		window.addEventListener('resize', onResize);
-
-		var loadTitle = E('div', { 'class': 'dash-load-title' });
-		var loadDesc = E('div', { 'class': 'dash-load-desc' });
-		var btnRetryLoad = E('button', {
-			'type': 'button',
-			'class': 'cbi-button cbi-button-action',
-			'style': 'display: none;',
-			'click': function() { loadDashboard(true); }
-		}, _('Retry'));
-		var loadStateEl = E('div', { 'id': 'dash_load_state' }, [ loadTitle, loadDesc, btnRetryLoad ]);
-
-		var iframeWrap = E('div', { 'id': 'dash_iframe_wrap' }, [iframe, loadStateEl]);
-
-		function showLoadOverlay(kind) {
-			if (kind === 'loading') {
-				loadTitle.innerText = _('Connecting to the dashboard...');
-				loadDesc.innerText = '';
-				btnRetryLoad.style.display = 'none';
-				loadStateEl.style.display = 'flex';
-			} else if (kind === 'error') {
-				loadTitle.innerText = _('Dashboard is unreachable');
-				loadDesc.innerText = _('The dashboard did not respond. Check that the API is listening, then retry.');
-				btnRetryLoad.style.display = '';
-				loadStateEl.style.display = 'flex';
-			} else {
-				loadStateEl.style.display = 'none';
-			}
-		}
-
-		function probeDashboard(url) {
-			return new Promise(function(resolve, reject) {
-				var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
-				var timer = setTimeout(function() {
-					if (ctrl) ctrl.abort();
-					reject(new Error('timeout'));
-				}, 5000);
-				var opts = { mode: 'no-cors', cache: 'no-store' };
-				if (ctrl) opts.signal = ctrl.signal;
-				fetch(url, opts).then(function(response) {
-					// An opaque cross-origin response only proves network reachability.
-					if (response.type !== 'opaque' && response.ok === false) throw new Error(String(response.status));
-					clearTimeout(timer);
-					resolve();
-				}).catch(function(err) {
-					clearTimeout(timer);
-					reject(err);
-				});
-			});
-		}
-
-		function loadDashboard(forceFresh) {
-			if (!currentInfo || !serviceRunning) return;
-			var stableUrl = dash.buildUrl(dashType, currentInfo, false);
-			if (loadState === 'loading' && loadingUrl === stableUrl && !forceFresh) return;
-			var id = ++loadId;
-			loadingUrl = stableUrl;
-			var wasError = (loadState === 'error');
-			var url = dash.buildUrl(dashType, currentInfo, forceFresh);
-			loadState = 'loading';
-
-			if (!wasError)
-				showLoadOverlay('loading');
-
-			probeDashboard(url).then(function() {
-				if (!serviceRunning || id !== loadId) return;
-				setTimeout(function() {
-					if (!serviceRunning || id !== loadId) return;
-					iframe.src = url;
-					loadedUrl = stableUrl;
-					loadState = 'navigating';
-				}, 60);
-			}).catch(function() {
-				if (!serviceRunning || id !== loadId) return;
-				loadState = 'error';
-				loadedUrl = '';
-				iframe.src = 'about:blank';
-				showLoadOverlay('error');
-			});
-		}
-
-
-		iframe.addEventListener('load', function() {
-			if (loadState !== 'navigating') return;
-			loadState = 'navigated';
-			showLoadOverlay('none');
-		});
-
-		var updateTargetLabel = E('code', {
-			'style': 'background: var(--surface-sunken, var(--background-color-low, rgba(128, 128, 128, 0.12))); padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono, monospace); font-weight: bold;'
-		}, profile.defaultDir);
-
-		var update = createDownloadControls(true);
-
-		var btnUpdateDashboard = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button',
-			'title': _('Update to latest') + ' ' + profile.name,
-			'click': function() {
-				update.reset();
-
-				ui.showModal(_('Update Dashboard') + ' - ' + profile.name, [
-					E('p', { 'class': 'cbi-section-descr' }, [
-						_('The latest version (%s) will be downloaded and deployed to:').format(profile.pkgName),
-						' ',
-						updateTargetLabel
-					]),
-					E('div', { 'class': 'alert-message info', 'style': 'margin: 8px 0;' },
-						_('If an old PWA still opens, close its tabs and clear this dashboard site\'s data in your browser settings.')
-					),
-					E('div', { 'class': 'cbi-value' }, [
-						E('label', { 'class': 'cbi-value-title' }, _('Select download source')),
-						E('div', { 'class': 'cbi-value-field' }, [ update.sources ])
-					]),
-					update.progress,
-					E('div', { 'class': 'right', 'style': 'margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px;' }, [
-						update.cancel,
-						update.button
-					])
-				]);
-			}
-		}, _('Update Dashboard'));
-
-		var btnRefreshIframe = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button',
-			'title': _('Refresh dashboard content'),
-			'click': function() {
-				if (currentInfo) {
-					reloadIframe(true);
-				}
-			}
-		}, _('Refresh'));
-
-		var selectDashboard = createDashboardSelect();
-
-		var dashToolbar = E('div', { 'class': 'dash-toolbar' }, [
-			E('div', { 'class': 'dash-toolbar-info' }, [
-				statusServicePill,
-				statusEndpointPill,
-				tokenPill
-			]),
-			E('div', { 'class': 'dash-toolbar-actions' }, [
-				selectDashboard,
-				btnUpdateDashboard,
-				btnScale,
-				btnRefreshIframe,
-				btnExternalOpen
-			])
-		]);
-
-		var stateReady = E('div', { 'style': 'display: none;' }, [
-			httpsAlert,
-			serviceStopAlert,
-			dashToolbar,
-			iframeWrap
-		]);
+		var missing = missingPanel(dashType, profile, finishDashboardInstall);
+		var ready = readyPanel(dashType, profile, activeCore, frame, finishDashboardInstall);
+		var states = {
+			loading: stateLoading, none: disabledPanel(dashType),
+			unconfigured: unconfiguredPanel(dashType, activeCore, profile, loadInfo),
+			missing_ui: missing.node, ready: ready.node
+		};
 
 		function showState(name) {
-			stateLoading.style.display = (name === 'loading') ? 'block' : 'none';
-			stateNone.style.display = (name === 'none') ? 'block' : 'none';
-			stateUnconfigured.style.display = (name === 'unconfigured') ? 'block' : 'none';
-			stateMissingUi.style.display = (name === 'missing_ui') ? 'block' : 'none';
-			stateReady.style.display = (name === 'ready') ? 'block' : 'none';
+			if (name !== 'ready') frame.update(null);
+			Object.keys(states).forEach(function(key) {
+				states[key].style.display = key === name ? 'block' : 'none';
+			});
 		}
 
-		function updateServiceRunningState(running, port, activeCoreName, skipLoad) {
-			var label = daeu.coreLabel(activeCoreName || activeCore);
-			serviceRunning = !!running;
-
-			if (serviceRunning) {
-				statusServicePill.className = 'label success';
-				statusServicePill.innerText = label + ' ' + _('Running');
-				serviceStopAlert.style.display = 'none';
-				dashToolbar.style.display = '';
-				iframeWrap.style.display = '';
-				if (!skipLoad && !loadedUrl && loadState !== 'loading')
-					loadDashboard(false);
-			} else {
-				statusServicePill.className = 'label warning';
-				statusServicePill.innerText = label + ' ' + _('Not Running');
-				serviceStopAlert.style.display = 'flex';
-				servicePortLabel.innerText = port || profile.defaultPort;
-				dashToolbar.style.display = 'none';
-				iframeWrap.style.display = 'none';
-				loadState = 'idle';
-				loadId++;
-				if (loadedUrl) {
-					iframe.src = 'about:blank';
-					loadedUrl = '';
-				}
-				showLoadOverlay('none');
-			}
-		}
-
+		var requestId = 0;
 		function loadInfo(forceReload) {
 			if (dashType === 'none') {
 				showState('none');
 				return;
 			}
+			var id = ++requestId;
 			return daeu.callDashboardInfo(dashType).then(function(data) {
+				if (id !== requestId) return;
 				if (!data || typeof data.configured !== 'boolean' || (data.configured && typeof data.has_ui !== 'boolean'))
 					throw new Error(_('Unknown error'));
-				infoError = false;
+
 				rpcError.style.display = 'none';
-				if (currentInfo && !data.ui_revision && data.has_ui &&
-				    data.external_ui === currentInfo.external_ui && data.external_controller === currentInfo.external_controller)
-					data.ui_revision = currentInfo.ui_revision;
-				currentInfo = data;
+				currentInfo = retainRevision(currentInfo, data);
 				if (data.configured === false) {
 					showState('unconfigured');
 					return;
 				}
 
 				if (!data.has_ui) {
-					metaUiDir.innerText = data.external_ui || profile.defaultDir;
-					metaController.innerText = data.external_controller || (dash.defaults.host + ':' + profile.defaultPort);
-					metaSecret.innerText = data.secret ? data.secret : _('Not configured (Empty)');
+					missing.update(data);
 					showState('missing_ui');
 					return;
 				}
 
 				showState('ready');
-				var targetHost = dash.getTargetHost(data.host);
-				var port = data.port || profile.defaultPort;
-				var fullUrl = dash.buildUrl(dashType, data);
-
-				updateServiceRunningState(data.running, port, data.active_core || data.configured_core, true);
-
-				statusEndpointPill.innerText = targetHost + ':' + port;
-				if (data.secret) {
-					tokenText.innerText = data.secret;
-					tokenPill.style.display = 'inline-flex';
-				} else {
-					tokenPill.style.display = 'none';
-				}
-				btnExternalOpen.href = fullUrl;
-
-				var httpsBtn = httpsAlert.querySelector('a');
-				if (httpsBtn) httpsBtn.href = fullUrl;
-
-				if (window.location.protocol === 'https:') {
-					httpsAlert.style.display = 'flex';
-				} else {
-					httpsAlert.style.display = 'none';
-				}
-
-				if (data.running && (forceReload || loadedUrl !== fullUrl))
-					loadDashboard(!!forceReload);
-
-				updateTargetLabel.innerText = data.external_ui || profile.defaultDir;
+				ready.update(data, forceReload);
 			}).catch(function(err) {
-				infoError = true;
+				if (id !== requestId) return;
+
 				stateLoading.style.display = 'none';
 				rpcErrorText.innerText = _('Failed to fetch dashboard information:') + ' ' + (err.message || err) + ' ' + _('Retrying automatically.');
 				rpcError.style.display = 'block';
@@ -700,25 +400,19 @@ return view.extend({
 
 		loadInfo();
 
-		var dashStatusPollFn = function() {
-			if (document.hidden) {
-				return Promise.resolve();
-			}
-			return loadInfo();
-		};
+		function dashStatusPollFn() {
+			return document.hidden ? Promise.resolve() : loadInfo();
+		}
 
-		daeu.addElementPoll(dashStatusPollFn, iframe, 5, function() {
-			window.removeEventListener('resize', onResize);
+		daeu.addElementPoll(dashStatusPollFn, frame.iframe, 5, function() {
+			requestId++;
+			frame.dispose();
 		});
 
 		return E('div', { 'class': 'dash-wrap' }, [
 			style,
 			rpcError,
-			stateLoading,
-			stateNone,
-			stateUnconfigured,
-			stateMissingUi,
-			stateReady
+			states.loading, states.none, states.unconfigured, states.missing_ui, states.ready
 		]);
 	}
 });

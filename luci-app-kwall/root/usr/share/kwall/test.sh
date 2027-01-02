@@ -131,6 +131,7 @@ unlock_test_node() (
 	local node_id="$1"
 	local out_dir="$2"
 	local ua="${3:-Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}"
+	local only_svc="$4"
 	[ -n "$node_id" ] && [ -n "$out_dir" ] || { echo "ERR:ARGS"; return 1; }
 	mkdir -p "$out_dir" || { echo "ERR:MKDIR"; return 1; }
 
@@ -226,15 +227,32 @@ unlock_test_node() (
 	curl -V 2>/dev/null | grep -qw libz && C="--compressed"
 	local D="$out_dir"
 	local U="$ua"
-	(curl -s -r 0-0 -o /dev/null "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 6 -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "https://www.netflix.com/robots.txt" 2>/dev/null > "$D/nf_rtt"; curl $C -sL "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.netflix.com/title/81280792" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_full") &
-	(curl $C -sL "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.netflix.com/title/80018499" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_orig") &
-	(curl -s -r 0-0 -o /dev/null "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 6 -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "https://www.disneyplus.com/robots.txt" 2>/dev/null > "$D/ds_rtt"; curl $C -sL -r 0-2047 -D "$D/disney_hdr" -o /dev/null "$@" -x "$curlx" -A "$U" -H "Accept: text/html,application/xhtml+xml,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 9 -w "__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.disneyplus.com/" 2>/dev/null > "$D/disney") &
-	(curl $C -sL "$@" -x "$curlx" -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.youtube.com/premium" 2>/dev/null | grep -oE '"countryCode":"[A-Z]{2}"|"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"|Premium is not available|www\.google\.cn|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/ytb") &
-	(curl -s "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://chatgpt.com/cdn-cgi/trace" 2>/dev/null > "$D/gpt_tr"; curl -s -o /dev/null -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 "https://ios.chat.openai.com/public-api/mobile/server_status/v1" 2>/dev/null > "$D/gpt_st") &
-	(curl -s "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://claude.ai/cdn-cgi/trace" 2>/dev/null > "$D/cld_tr"; curl -s -o /dev/null -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 "https://api.anthropic.com/v1/models" 2>/dev/null > "$D/cld_st") &
-	(curl $C -sL "$@" -x "$curlx" -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://gemini.google.com/app" 2>/dev/null | grep -oE ',2,1,200,"[A-Z]{3}"|WIZ_global_data|unsupported_country|not available in your country|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/gemini") &
-	(curl -s "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -X POST -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://www.tiktok.com/passport/web/store_region/" 2>/dev/null > "$D/tk_api"; curl -sL -r 0-1023 -o /dev/null "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -w "__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.tiktok.com/" 2>/dev/null > "$D/tk_web") &
-	(curl -s -o /dev/null -D "$D/gs_hdr" "$@" -x "$curlx" -A "$U" -H "Cookie: SOCS=CAI" --connect-timeout 4 --max-time 6 -w "__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://www.google.com/search?q=weather&hl=en" 2>/dev/null > "$D/gs_meta") &
+	local ONLY="$only_svc"
+	if [ -z "$ONLY" ] || [ "$ONLY" = "netflix" ]; then
+		(curl -s -r 0-0 -o /dev/null "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 6 -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "https://www.netflix.com/robots.txt" 2>/dev/null > "$D/nf_rtt"; curl $C -sL "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.netflix.com/title/81280792" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_full") &
+		(curl $C -sL "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.netflix.com/title/80018499" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_orig") &
+	fi
+	if [ -z "$ONLY" ] || [ "$ONLY" = "disney" ]; then
+		(curl -s -r 0-0 -o /dev/null "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 6 -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "https://www.disneyplus.com/robots.txt" 2>/dev/null > "$D/ds_rtt"; curl $C -sL -r 0-2047 -D "$D/disney_hdr" -o /dev/null "$@" -x "$curlx" -A "$U" -H "Accept: text/html,application/xhtml+xml,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 9 -w "__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.disneyplus.com/" 2>/dev/null > "$D/disney") &
+	fi
+	if [ -z "$ONLY" ] || [ "$ONLY" = "youtube" ]; then
+		(curl $C -sL "$@" -x "$curlx" -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.youtube.com/premium" 2>/dev/null | grep -oE '"countryCode":"[A-Z]{2}"|"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"|Premium is not available|www\.google\.cn|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/ytb") &
+	fi
+	if [ -z "$ONLY" ] || [ "$ONLY" = "chatgpt" ]; then
+		(curl -s "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://chatgpt.com/cdn-cgi/trace" 2>/dev/null > "$D/gpt_tr"; curl -s -o /dev/null -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 "https://ios.chat.openai.com/public-api/mobile/server_status/v1" 2>/dev/null > "$D/gpt_st") &
+	fi
+	if [ -z "$ONLY" ] || [ "$ONLY" = "claude" ]; then
+		(curl -s "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://claude.ai/cdn-cgi/trace" 2>/dev/null > "$D/cld_tr"; curl -s -o /dev/null -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 "https://api.anthropic.com/v1/models" 2>/dev/null > "$D/cld_st") &
+	fi
+	if [ -z "$ONLY" ] || [ "$ONLY" = "gemini" ]; then
+		(curl $C -sL "$@" -x "$curlx" -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 9 -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://gemini.google.com/app" 2>/dev/null | grep -oE ',2,1,200,"[A-Z]{3}"|WIZ_global_data|unsupported_country|not available in your country|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/gemini") &
+	fi
+	if [ -z "$ONLY" ] || [ "$ONLY" = "tiktok" ]; then
+		(curl -s "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -X POST -w "\n__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://www.tiktok.com/passport/web/store_region/" 2>/dev/null > "$D/tk_api"; curl -sL -r 0-1023 -o /dev/null "$@" -x "$curlx" -A "$U" --connect-timeout 4 --max-time 7 -w "__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}:%{time_redirect}:%{url_effective}\n" "https://www.tiktok.com/" 2>/dev/null > "$D/tk_web") &
+	fi
+	if [ -z "$ONLY" ] || [ "$ONLY" = "google_search" ]; then
+		(curl -s -o /dev/null -D "$D/gs_hdr" "$@" -x "$curlx" -A "$U" -H "Cookie: SOCS=CAI" --connect-timeout 4 --max-time 6 -w "__PW_META__:%{http_code}:%{time_pretransfer}:%{time_starttransfer}\n" "https://www.google.com/search?q=weather&hl=en" 2>/dev/null > "$D/gs_meta") &
+	fi
 	wait
 	printf 'OK'
 )

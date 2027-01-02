@@ -9,17 +9,34 @@ return view.extend({
 		return shared.readStatus();
 	},
 
+	isProbeReady: function (state) {
+		return !!(
+			state &&
+			state.running &&
+			(state.mode !== 'tun' || (state.tun_present && state.route_ready))
+		);
+	},
+
+	maybeAutoProbe: function (state) {
+		if (this.busy || !this.isProbeReady(state) || this.autoProbedPid === state.pid) return;
+		this.autoProbedPid = state.pid;
+		this.runProbe();
+	},
+
 	refresh: function () {
 		var self = this;
 		return shared.readStatus().then(function (state) {
+			if (!state.running) self.autoProbedPid = null;
 			if (self.probe && (!state.running || self.probe.pid !== state.pid)) self.invalidateProbe();
 			self.state = state;
 			self.drawStatus();
+			self.maybeAutoProbe(state);
 		});
 	},
 
 	runProbe: function (button) {
 		var self = this;
+		if (self.state && self.state.running) self.autoProbedPid = self.state.pid;
 		return self.runAction(button || self.testButton, function () {
 			self.resetProbe(_('Testing through Usque…'));
 			return fs
@@ -40,6 +57,7 @@ return view.extend({
 
 	invalidateProbe: function () {
 		this.probe = null;
+		this.autoProbedPid = null;
 		this.resetProbe(_('No connectivity test yet. Process status alone does not confirm WARP access.'));
 	},
 
@@ -392,8 +410,8 @@ return view.extend({
 		shared.poll.add(function () {
 			return self.refresh();
 		}, 5);
-		// 服务在跑但本次打开还没测过，自动验一次，省得用户以为没数据
-		if (self.state && self.state.running && !self.probe) self.runProbe();
+		// 服务就绪但本次实例还没测过，自动验一次，启动或重启后也不必手动点
+		self.maybeAutoProbe(self.state);
 		return root;
 	},
 

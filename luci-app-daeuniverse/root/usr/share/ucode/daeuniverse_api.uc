@@ -103,75 +103,46 @@ function quote_scalar(val, raw) {
 	die("Unable to represent API scalar without changing its value");
 }
 
+// Scan once: a quoted or commented brace must never close the active block.
 function find_api_block(content, include_clash, empty_experimental) {
-	let single = false, double = false, escaped = false;
-
+	let quote = null, header = null, start = 0, body = 0, depth = 0;
 	for (let i = 0; i < length(content); i++) {
 		let c = substr(content, i, 1);
-		if (escaped) {
-			escaped = false;
+		if (quote) {
+			if (c == "\\") i++;
+			else if (c == quote) quote = null;
 			continue;
 		}
-		if (c == "\\" && (single || double)) {
-			escaped = true;
-			continue;
-		}
-		if (c == "'" && !double) {
-			single = !single;
-			continue;
-		}
-		if (c == "\"" && !single) {
-			double = !double;
-			continue;
-		}
-		if (single || double)
-			continue;
+		if (c == "'" || c == '"') { quote = c; continue; }
 		if (c == "#") {
-			while (i + 1 < length(content) && substr(content, i + 1, 1) != "\n") i++;
+			while (i < length(content) && substr(content, i, 1) != "\n") i++;
 			continue;
 		}
-		if (empty_experimental && c == "e" && (i == 0 || match(substr(content, i - 1, 1), /[ \t\r\n{}]/))) {
+		if (depth) {
+			if (c == "{") depth++;
+			else if (c == "}" && --depth == 0)
+				return { format: header[1] == "api" ? "dae" : "honk", start: start,
+					end: i + 1, body: substr(content, body, i - body) };
+			continue;
+		}
+		if (index("eanc", c) < 0 || (i && !match(substr(content, i - 1, 1), /[ \t\r\n{}]/))) continue;
+		// Restrict the header match to this line (ucode ^ also matches after LF).
+		let line = split(substr(content, i), "\n", 2)[0];
+		if (empty_experimental && c == "e" && match(line, /^experimental[ \t]*\{/)) {
 			let empty = match(substr(content, i), /^experimental[ \t]*\{[ \t\r\n]*\}/);
-			if (empty) return { start: i, end: i + length(empty[0]) };
+			if (empty && index(substr(content, i), empty[0]) == 0)
+				return { start: i, end: i + length(empty[0]) };
 		}
-		if ((c != "a" && c != "n" && c != "c") ||
-		    (i > 0 && !match(substr(content, i - 1, 1), /[ \t\r\n{}]/)))
-			continue;
-
-		let header = match(substr(content, i), /^(native_api|clash_api|api)[ \t]*\{/);
-		if (!header || (!include_clash && header[1] == "clash_api"))
-			continue;
-
-		let open = i + length(header[0]) - 1;
-		let body_start = open + 1;
-		let depth = 1, in_single = false, in_double = false, in_escape = false;
-		for (let j = body_start; j < length(content); j++) {
-			let ch = substr(content, j, 1);
-			if (in_escape) {
-				in_escape = false;
-				continue;
-			}
-			if (ch == "\\" && (in_single || in_double)) {
-				in_escape = true;
-				continue;
-			}
-			if (ch == "'" && !in_double) {
-				in_single = !in_single;
-			} else if (ch == "\"" && !in_single) {
-				in_double = !in_double;
-			} else if (!in_single && !in_double) {
-				if (ch == "#") {
-					while (j + 1 < length(content) && substr(content, j + 1, 1) != "\n") j++;
-				} else if (ch == "{") depth++;
-				else if (ch == "}" && --depth == 0)
-					return { format: header[1] == "api" ? "dae" : "honk",
-						start: i, end: j + 1, body: substr(content, body_start, j - body_start) };
-			}
-		}
-		return null;
+		header = match(line, /^(native_api|clash_api|api)[ \t]*\{/);
+		if (!header || (!include_clash && header[1] == "clash_api")) continue;
+		start = i;
+		body = i + length(header[0]);
+		depth = 1;
+		i = body - 1;
 	}
 	return null;
 }
+
 
 // ucode's regexp anchor '^' also matches at the start of later lines, so a
 // regexp cannot tell whether a field begins at exactly position i.

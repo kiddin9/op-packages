@@ -3234,3 +3234,179 @@ test('settings page renders translated, styled and compact inside non-Carbon hos
 		}
 	}
 });
+
+test('hide public IPs and MACs on overview: hero toggle, partial MACs, lease avatars, hero-visibility and page scope', async () => {
+	const { page, context, errors } = await open('/src/preview/index.html?lang=en', { width: 1280, height: 900 });
+	try {
+		await dashboardReady(page);
+		assert.equal(await page.locator('.cb-toolbar .cb-privacy').count(), 0, 'privacy button is not in the global toolbar');
+		const button = page.locator('.cb-hero .cb-privacy');
+		assert.equal(await button.count(), 1, 'privacy button lives in the hero card');
+		assert.equal(await button.getAttribute('aria-label'), 'Hide public IP and MAC addresses');
+
+		// Verify top-right hero placement without colliding with title or meta on wide and laptop viewports
+		for (const width of [1440, 1280]) {
+			await page.setViewportSize({ width, height: 900 });
+			const desktopHero = await page.evaluate(() => {
+				const hero = document.querySelector('.cb-hero').getBoundingClientRect();
+				const id = document.querySelector('.cb-hero-id').getBoundingClientRect();
+				const meta = document.querySelector('.cb-hero-meta').getBoundingClientRect();
+				const btn = document.querySelector('.cb-hero .cb-privacy').getBoundingClientRect();
+				const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+				return {
+					topRight: btn.top - hero.top <= 24 && hero.right - btn.right <= 24,
+					noOverlap: !overlaps(btn, id) && !overlaps(btn, meta)
+				};
+			});
+			assert.equal(desktopHero.topRight, true, `${width}px: privacy button sits in top-right corner of hero card`);
+			assert.equal(desktopHero.noOverlap, true, `${width}px: privacy button does not overlap hero title or meta`);
+		}
+		await page.setViewportSize({ width: 1280, height: 900 });
+
+		const samples = ['203.0.113.7', '100.64.23.18', '2001:db8:10:20:30::1', '2001:db8:10:20::/64', '2001:0:1:2:3:4:5:6', '2001:db8::203.0.113.7'];
+		const macSamples = ['00:11:32:aa:bb:cc', 'A4:83:E7:12:34:56'];
+		const kept = ['192.168.1.1', '10.0.0.2', '172.20.1.1', '127.0.0.1', '198.18.0.1', '255.255.255.0', 'fd08:8::1', 'fe80::1', '00:00:00:00:00:00', 'FF:FF:FF:FF:FF:FF', '12:34:56', '24.10.0', '3.0.15.1-r1'];
+		await page.evaluate(([hidden, macs, shown]) => {
+			const box = document.createElement('div');
+			box.id = 'ip-probe';
+			box.innerHTML = '<p></p><b></b><i></i><svg><style>.x{content:"203.0.113.7"}</style></svg><input><textarea></textarea><select><option></option><option value="x"></option></select>';
+			box.querySelector('p').textContent = hidden.join(' ');
+			box.querySelector('b').textContent = macs.join(' ');
+			box.querySelector('i').textContent = shown.join(' ');
+			box.querySelector('i').title = 'WAN\n' + hidden[0] + '/24';
+			box.querySelector('input').value = box.querySelector('textarea').textContent = hidden[0];
+			box.querySelectorAll('option').forEach((o) => { o.textContent = hidden[0]; });
+			document.getElementById('maincontent').appendChild(box);
+		}, [samples, macSamples, kept]);
+		const read = () => page.evaluate(() => {
+			const q = (s) => document.querySelector('#ip-probe ' + s);
+			return {
+				p: q('p').textContent, b: q('b').textContent, i: q('i').textContent,
+				svgStyle: q('svg style').textContent, title: q('i').title,
+				input: q('input').value, area: q('textarea').value, plain: q('option').value, opt: q('option[value]').textContent
+			};
+		});
+		const heroWan = () => page.locator('.cb-hero-meta .cb-meta-val').first().textContent();
+		const firstClientMac = () => page.locator('.cb-clients .cb-list-aside > .cb-mono').first().textContent();
+		const before = await read(), wan = await heroWan(), rawClientMac = await firstClientMac();
+		assert.match(wan, /^\d+\.\d+\.\d+\.\d+$/);
+		assert.match(rawClientMac, /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/);
+
+		assert.equal(await button.getAttribute('aria-pressed'), 'false');
+		await button.click();
+		assert.equal(await button.getAttribute('aria-pressed'), 'true');
+		const on = await read();
+		assert.doesNotMatch(on.p.replace('/64', ''), /[0-9a-f]/i, 'all public IPv4/IPv6 including embedded IPv4 are fully masked');
+		assert.equal(on.b, '00:11:32:••:••:•• A4:83:E7:••:••:••', 'MACs preserve 3-octet vendor OUI and mask trailing 3 octets');
+		assert.equal(await firstClientMac(), rawClientMac.slice(0, 8) + ':••:••:••', 'Discovered devices MAC is partially masked');
+		assert.equal(on.i, before.i, 'private addresses, Fake-IP, null/broadcast MACs, times and 4-part versions stay');
+		assert.match(on.svgStyle, /203\.0\.113\.7/, 'inline SVG <style> is skipped');
+		assert.doesNotMatch(on.title, /203/);
+		assert.doesNotMatch(on.opt, /203/);
+		assert.deepEqual([on.input, on.area, on.plain], [samples[0], samples[0], samples[0]], 'form values are untouched');
+
+		// Incremental attribute append while masked preserves both original IPs on restore
+		await page.evaluate(() => { document.querySelector('#ip-probe i').title += ' · 198.51.100.9'; });
+		assert.doesNotMatch(await page.evaluate(() => document.querySelector('#ip-probe i').title), /198\.51\.100\.9/);
+
+		// LuCI DHCPv6 lease table with GUA-only + DUID rows gets brand avatar & survives alias/privacy round-trip
+		await page.evaluate(() => {
+			const tbl = document.createElement('div');
+			tbl.id = 'lease6_status_table';
+			tbl.className = 'table';
+			tbl.innerHTML = '<div class="tr"><div class="td">240e:3a1:4c2:8f0::99</div><div class="td">240e:3a1:4c2:8f0::99/128</div><div class="td">00030001001132aabbcc</div></div>';
+			document.getElementById('view').appendChild(tbl);
+		});
+		await page.waitForFunction(() => !!document.querySelector('#lease6_status_table .cb-host .cb-avatar'));
+		assert.doesNotMatch(await page.textContent('#lease6_status_table'), /240e|aabbcc/i, 'DHCPv6 lease row masks GUA IPv6 and DUID MAC tail');
+		await page.evaluate(async () => {
+			await window.Carbon.deviceNames.saveEntry('00:11:32:aa:bb:cc', 'NAS Box', 'nas');
+		});
+		assert.match(await page.textContent('#lease6_status_table'), /NAS Box/);
+
+		// Overview Edit device modal opened outside #maincontent also masks MACs
+		await page.click('.cb-clients .cb-device-edit');
+		await page.waitForSelector('.cb-dev-dialog');
+		assert.match(await page.textContent('.cb-dev-dialog .cb-dev-preview-sub'), /:••:••:••/, 'Edit device dialog masks MAC on overview');
+		await page.click('.cb-dev-dialog .cb-sheet-close');
+		await page.waitForFunction(() => !document.querySelector('.cb-dev-dialog'));
+
+		// Simulated live polling updates across animation frames never leak unmasked WAN IP or MAC tail
+		const leaked = await page.evaluate(([ip, mac]) => new Promise((resolve) => {
+			const macTail = mac.slice(9);
+			let ticks = 0, leaks = 0;
+			const step = () => {
+				document.querySelector('.cb-hero-meta .cb-meta-val').textContent = ip;
+				document.querySelector('.cb-clients .cb-list-aside > .cb-mono').textContent = mac;
+				requestAnimationFrame(() => {
+					const text = document.querySelector('#cb-dashboard').innerText;
+					if (text.includes(ip) || text.includes(macTail)) leaks++;
+					if (++ticks < 6) step();
+					else resolve(leaks);
+				});
+			};
+			step();
+		}), [wan, rawClientMac]);
+		assert.equal(leaked, 0, 'polled DOM updates are masked before the next paint');
+		await shot(page, 'hide-public-ip.png');
+
+		// Toggling off restores original text (including incremental title appends and aliased lease rows after alias removal)
+		await button.click();
+		await page.evaluate(async () => {
+			await window.Carbon.deviceNames.saveEntry('00:11:32:aa:bb:cc', '', '');
+		});
+		assert.match(await page.textContent('#lease6_status_table'), /240e:3a1:4c2:8f0::99.*00030001001132aabbcc/, 'removing alias after privacy-off restores unmasked original cell nodes');
+		await page.evaluate(() => document.getElementById('lease6_status_table')?.remove());
+		const restored = await read();
+		assert.equal(restored.p, before.p);
+		assert.equal(restored.b, before.b);
+		assert.equal(restored.title, before.title + ' · 198.51.100.9');
+		assert.equal(await heroWan(), wan);
+		assert.equal(await firstClientMac(), rawClientMac);
+		await page.evaluate(() => document.getElementById('ip-probe')?.remove());
+
+		// Hiding the Hero card in Customize dashboard automatically disables masking so user is never locked out
+		await button.click();
+		assert.match(await firstClientMac(), /:••:••:••$/);
+		await page.click('.cb-customize-btn');
+		await page.waitForSelector('.cb-sheet.show');
+		await page.click('[data-row-key="hero"] .cbi-checkbox input');
+		assert.equal(await firstClientMac(), rawClientMac, 'hiding Hero card automatically unmasks overview');
+		await page.click('.cb-sheet-foot button:has-text("Cancel")');
+		await page.waitForFunction(() => !document.querySelector('.cb-sheet'));
+		assert.equal(await firstClientMac(), rawClientMac.slice(0, 8) + ':••:••:••', 'cancelling Hero hide restores active masking');
+
+		// Mobile layout: button sits in the top-right corner of the hero card without horizontal overflow
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth);
+		const mobileHero = await page.evaluate(() => {
+			const hero = document.querySelector('.cb-hero').getBoundingClientRect();
+			const text = document.querySelector('.cb-hero-text').getBoundingClientRect();
+			const meta = document.querySelector('.cb-hero-meta').getBoundingClientRect();
+			const btn = document.querySelector('.cb-hero .cb-privacy').getBoundingClientRect();
+			return {
+				overflow: document.documentElement.scrollWidth > window.innerWidth,
+				topRight: btn.top < meta.top && btn.left >= text.right - 2 && hero.right - btn.right <= 24
+			};
+		});
+		assert.equal(mobileHero.overflow, false, 'no horizontal overflow on phone');
+		assert.equal(mobileHero.topRight, true, 'privacy button sits at top-right of hero card on phone');
+		await shot(page, 'hide-public-ip-phone.png');
+
+		// Reload on overview persists masking, while other pages remain unmasked
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await page.reload();
+		await dashboardReady(page);
+		assert.equal(await button.getAttribute('aria-pressed'), 'true');
+		assert.match(await heroWan(), /^[•.]+$/);
+		assert.equal(await firstClientMac(), rawClientMac.slice(0, 8) + ':••:••:••');
+
+		await page.goto(new URL('/src/preview/index.html?page=admin/network/network&lang=en', page.url()).href);
+		await page.waitForSelector('#view .table');
+		assert.equal(await page.locator('.cb-privacy').count(), 0, 'non-overview pages have no privacy button');
+		assert.match(await page.textContent('#view'), /100\.64\.23\.18/, 'non-overview pages are not masked');
+		assert.deepEqual(errors, []);
+	} finally {
+		await context.close();
+	}
+});

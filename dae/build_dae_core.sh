@@ -18,7 +18,8 @@ TARGET_IN="${1:?usage: $0 [--if-needed] <arch|target_triple> [output_file] [sour
 OUT_FILE="${2:-}"
 SRC_DIR="${3:-}"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+. "$SCRIPT_DIR/../scripts/core_build.sh"
 export PATH="${PATH:-}:/usr/local/go/bin:${HOME:-}/go/bin"
 
 case "$TARGET_IN" in
@@ -60,48 +61,16 @@ DAE_SHORT_VERSION="${DAE_SRC_VERSION:0:7}"
 # Hash the recipe so flag changes invalidate cached binaries.
 BUILD_METADATA="$(printf '%s\n' 'format=2' 'core=dae' \
   "source_url=$DAE_SRC_URL" "revision=$DAE_SRC_VERSION" \
-  "target=$STAMP_TARGET" "recipe=$(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)" \
+  "target=$STAMP_TARGET" "recipe=$(core_recipe_hash "${BASH_SOURCE[0]}")" \
   "GOFLAGS=${GOFLAGS:-}" "GOAMD64=${GOAMD64:-v1}")"
 
-validate_binary() {
-  local desc
-  desc="$(file -b "$1")" || return 1
-  case "$desc" in *interpreter*|*dynamically\ linked*) return 1 ;; esac
-  case "$desc" in ELF*statically\ linked*|ELF*static-pie\ linked*) ;; *) return 1 ;; esac
-  case "$desc" in *"$ELF_EXPECT"*) ;; *) return 1 ;; esac
-}
-
-artifact_metadata() {
-  printf '%s\nsha256=%s\n' "$BUILD_METADATA" "$(sha256sum "$1" | cut -d' ' -f1)"
-}
-
-if [ "$IF_NEEDED" = 1 ] && [ -f "$OUT_FILE" ]; then
-  if [ -f "$OUT_FILE.stamp" ] && \
-      [ "$(<"$OUT_FILE.stamp")" = "$(artifact_metadata "$OUT_FILE")" ] && \
-      validate_binary "$OUT_FILE"; then
-    echo "==> dae is up to date: $OUT_FILE"
-    exit 0
-  fi
-  echo "==> Invalid or stale dae metadata/binary; rebuilding: $OUT_FILE" >&2
+if [ "$IF_NEEDED" = 1 ] && core_cached "$OUT_FILE" "$BUILD_METADATA" "$ELF_EXPECT"; then
+  echo "==> dae is up to date: $OUT_FILE"
+  exit 0
 fi
 
 if [ -z "$SRC_DIR" ]; then
-  SRC_DIR="$SCRIPT_DIR/dae-src"
-  if [ -e "$SRC_DIR" ] && { [ "$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null)" != "$DAE_SRC_VERSION" ] ||
-      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null)" != "$DAE_SRC_URL" ]; }; then
-    SRC_DIR="$SCRIPT_DIR/target/sources/$DAE_SRC_VERSION"
-  fi
-  if [ ! -d "$SRC_DIR" ]; then
-    mkdir -p "$(dirname "$SRC_DIR")"
-    checkout=$(mktemp -d "${SRC_DIR}.XXXXXX")
-    trap 'rm -rf "$checkout"' EXIT
-    git init -q "$checkout"
-    git -C "$checkout" remote add origin "$DAE_SRC_URL"
-    git -C "$checkout" fetch --depth 1 origin "$DAE_SRC_VERSION"
-    git -C "$checkout" checkout -q --detach FETCH_HEAD
-    mv -T "$checkout" "$SRC_DIR"
-    trap - EXIT
-  fi
+  SRC_DIR="$(core_checkout "$SCRIPT_DIR/dae-src" "$DAE_SRC_URL" "$DAE_SRC_VERSION")"
   git -C "$SRC_DIR" submodule sync --recursive >/dev/null
   git -C "$SRC_DIR" submodule update --init --recursive --depth 1
 fi
@@ -172,10 +141,7 @@ rm -f control/bpf_bpf*.go control/bpf_bpf*.o \
 DAE_GOEXPERIMENT=$(sed -n 's/^DEFAULT_GOEXPERIMENT := //p' "$SRC_DIR/Makefile" 2>/dev/null | head -n 1)
 DAE_GOEXPERIMENT="${DAE_GOEXPERIMENT:-newinliner,simd,heapminimum512kib,randomizedheapbase64}"
 
-mkdir -p "$(dirname "$OUT_FILE")"
-TMP_BIN="$(mktemp "${OUT_FILE}.tmp.XXXXXX")"
-TMP_STAMP="$(mktemp "${OUT_FILE}.stamp.tmp.XXXXXX")"
-trap 'rm -f "$TMP_BIN" "$TMP_STAMP"' EXIT
+core_stage "$OUT_FILE"
 
 echo "==> Building dae for linux/$GO_ARCH (GOEXPERIMENT=$DAE_GOEXPERIMENT)..."
 CGO_ENABLED=0 \
@@ -186,14 +152,4 @@ go build -tags trace -trimpath -buildvcs=false -pgo=auto \
   -ldflags "-s -w -buildid= -X github.com/daeuniverse/dae/cmd.Version=${DAE_SHORT_VERSION:-unstable} -X github.com/daeuniverse/dae/common/consts.MaxMatchSetLen_=1024" \
   -o "$TMP_BIN" .
 
-validate_binary "$TMP_BIN" || { echo "ERROR: invalid static ELF or target architecture" >&2; exit 1; }
-FILE_DESC=$(file -b "$TMP_BIN")
-
-chmod +x "$TMP_BIN"
-artifact_metadata "$TMP_BIN" > "$TMP_STAMP"
-mv -f "$TMP_BIN" "$OUT_FILE"
-mv -f "$TMP_STAMP" "$OUT_FILE.stamp"
-
-echo "==> Build succeeded: $OUT_FILE"
-echo "==> $FILE_DESC"
-ls -lh "$OUT_FILE"
+core_publish "$OUT_FILE" "$BUILD_METADATA" "$ELF_EXPECT"

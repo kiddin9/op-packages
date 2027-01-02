@@ -4389,17 +4389,23 @@ end
 local function validate_singbox_json()
 	local kind = api.trim(http.formvalue("kind") or "outbound")
 	local raw = api.trim(http.formvalue("content") or "")
-	if raw == "" then
+	if raw == "" and api.trim(http.formvalue("steps") or "") == "" then
 		http_write_json({ ok = false, message = i18n.translate("Paste a JSON object first.") })
 		return
 	end
 
 	local probe_cfg = nil
 	local endpoint_txt = nil
+	local raw_steps = api.trim(http.formvalue("steps") or "")
 	if kind == "override" then
-		local parsed = jsonParse(raw)
-		if type(parsed) ~= "table" or (#parsed > 0) or raw:sub(1, 1) ~= "{" then
-			http_write_json({ ok = false, message = i18n.translate("Custom Override JSON must be a valid JSON object ({ ... }).") })
+		if raw ~= "" then
+			local parsed = jsonParse(raw)
+			if type(parsed) ~= "table" or (#parsed > 0) or raw:sub(1, 1) ~= "{" then
+				http_write_json({ ok = false, message = i18n.translate("Custom Override JSON must be a valid JSON object ({ ... }).") })
+				return
+			end
+		elseif raw_steps == "" then
+			http_write_json({ ok = false, message = i18n.translate("Paste a JSON object or enable at least one override snippet first.") })
 			return
 		end
 		local skeleton = {
@@ -4421,7 +4427,7 @@ local function validate_singbox_json()
 		local ov_mode = api.trim(http.formvalue("override_mode") or "override")
 		local ok_sb, sb_util = pcall(require, "luci.kwall.util_sing-box")
 		if ok_sb and sb_util and sb_util.apply_singbox_override_for_probe then
-			probe_cfg = sb_util.apply_singbox_override_for_probe(skeleton, raw, ov_mode)
+			probe_cfg = sb_util.apply_singbox_override_for_probe(skeleton, raw, ov_mode, raw_steps)
 		else
 			probe_cfg = skeleton
 		end
@@ -4507,6 +4513,362 @@ M.dangling_refs_action = dangling_refs_action
 M.probe_warp_endpoints = probe_warp_endpoints
 M.switch_group_to_fallback = switch_group_to_fallback
 M.preview_subscribe_url = preview_subscribe_url
+
+local _DIFF_REDACT_KEYS = {
+	server = true, uuid = true, password = true, username = true, user = true,
+	auth = true, auth_str = true, private_key = true, public_key = true,
+	pre_shared_key = true, short_id = true, secret = true, token = true,
+	license = true, psk = true, key = true, certificate = true,
+	auth_key = true, control_url = true,
+}
+
+local function _redact_diff_ast(val, parent_k, section_ctx)
+	if type(val) ~= "table" then
+		local pk = parent_k and tostring(parent_k):lower() or ""
+		if pk ~= "" and _DIFF_REDACT_KEYS[pk] and type(val) == "string" and val ~= "" then
+			if pk == "server" and (section_ctx == "ntp" or section_ctx == "dns_rules") then
+				return val
+			end
+			if #val <= 6 then return "***" end
+			return val:sub(1, 2) .. "***" .. val:sub(-2)
+		end
+		return val
+	end
+	local out = {}
+	local is_arr = (#val > 0)
+	if is_arr then
+		for i = 1, #val do
+			out[i] = _redact_diff_ast(val[i], nil, section_ctx)
+		end
+		return out
+	end
+	for k, v in pairs(val) do
+		local kl = tostring(k):lower()
+		local next_ctx = section_ctx
+		if not section_ctx and (kl == "ntp" or kl == "outbounds" or kl == "endpoints" or kl == "dns") then
+			next_ctx = kl
+		elseif section_ctx == "dns" and kl == "rules" then
+			next_ctx = "dns_rules"
+		end
+		out[k] = _redact_diff_ast(v, k, next_ctx)
+	end
+	return out
+end
+
+local function _pretty_json_sorted(val, indent)
+	indent = indent or 0
+	local pad = string.rep("  ", indent)
+	local vt = type(val)
+	if vt == "nil" then return "null"
+	elseif vt == "boolean" then return val and "true" or "false"
+	elseif vt == "number" then return tostring(val)
+	elseif vt == "string" then return jsonStringify(val) or '""'
+	elseif vt ~= "table" then return jsonStringify(tostring(val)) or '""'
+	end
+	local cnt, max_i, is_arr = 0, 0, true
+	for k, _ in pairs(val) do
+		cnt = cnt + 1
+		if type(k) ~= "number" or k < 1 or math.floor(k) ~= k then
+			is_arr = false
+		elseif k > max_i then
+			max_i = k
+		end
+	end
+	if cnt == 0 then return "{}" end
+	if is_arr and max_i == cnt then
+		local parts = {}
+		for i = 1, cnt do
+			parts[i] = string.rep("  ", indent + 1) .. _pretty_json_sorted(val[i], indent + 1)
+		end
+		return "[\n" .. table.concat(parts, ",\n") .. "\n" .. pad .. "]"
+	end
+	local keys = {}
+	for k, _ in pairs(val) do keys[#keys + 1] = tostring(k) end
+	table.sort(keys)
+	local parts = {}
+	for _, k in ipairs(keys) do
+		local raw_v = val[k]
+		if raw_v == nil then raw_v = val[tonumber(k)] end
+		parts[#parts + 1] = string.rep("  ", indent + 1) .. (jsonStringify(k) or ('"' .. k .. '"')) .. ": " .. _pretty_json_sorted(raw_v, indent + 1)
+	end
+	return "{\n" .. table.concat(parts, ",\n") .. "\n" .. pad .. "}"
+end
+
+local function _split_lines_arr(s)
+	local t = {}
+	for ln in (tostring(s or "") .. "\n"):gmatch("(.-)\n") do
+		t[#t + 1] = ln
+	end
+	return t
+end
+
+local function _compute_bounded_context_diff(before_txt, after_txt, ctx_radius, max_out_lines)
+	ctx_radius = ctx_radius or 2
+	max_out_lines = max_out_lines or 220
+	if before_txt == after_txt then
+		return {}, 0, 0, false
+	end
+	local a = _split_lines_arr(before_txt)
+	local b = _split_lines_arr(after_txt)
+	local na, nb = #a, #b
+	-- Fast prefix/suffix trim + line-hash anchored Myers/windowed LCS to stay O(N) on 300KB configs
+	local p = 1
+	while p <= na and p <= nb and a[p] == b[p] do p = p + 1 end
+	local sa, sb = na, nb
+	while sa >= p and sb >= p and a[sa] == b[sb] do
+		sa = sa - 1
+		sb = sb - 1
+	end
+	local ops = {}
+	for i = 1, p - 1 do ops[#ops + 1] = { " ", a[i], i, i } end
+	local mid_a = sa - p + 1
+	local mid_b = sb - p + 1
+	local added, removed = 0, 0
+	if mid_a > 0 or mid_b > 0 then
+		if (mid_a * mid_b) <= 160000 then
+			-- Exact DP LCS on changed window
+			local dp = {}
+			for i = 0, mid_a do
+				dp[i] = {}
+				dp[i][mid_b + 1] = 0
+			end
+			for j = 0, mid_b + 1 do
+				dp[mid_a + 1] = dp[mid_a + 1] or {}
+				dp[mid_a + 1][j] = 0
+			end
+			for i = mid_a, 1, -1 do
+				local ai = a[p + i - 1]
+				local row = dp[i]
+				local next_row = dp[i + 1]
+				for j = mid_b, 1, -1 do
+					if ai == b[p + j - 1] then
+						row[j] = 1 + (next_row[j + 1] or 0)
+					else
+						local d1 = next_row[j] or 0
+						local d2 = row[j + 1] or 0
+						row[j] = (d1 >= d2) and d1 or d2
+					end
+				end
+			end
+			local i, j = 1, 1
+			while i <= mid_a and j <= mid_b do
+				if a[p + i - 1] == b[p + j - 1] then
+					ops[#ops + 1] = { " ", a[p + i - 1], p + i - 1, p + j - 1 }
+					i = i + 1; j = j + 1
+				elseif (dp[i + 1][j] or 0) >= (dp[i][j + 1] or 0) then
+					ops[#ops + 1] = { "-", a[p + i - 1], p + i - 1, nil }
+					removed = removed + 1
+					i = i + 1
+				else
+					ops[#ops + 1] = { "+", b[p + j - 1], nil, p + j - 1 }
+					added = added + 1
+					j = j + 1
+				end
+			end
+			while i <= mid_a do
+				ops[#ops + 1] = { "-", a[p + i - 1], p + i - 1, nil }
+				removed = removed + 1; i = i + 1
+			end
+			while j <= mid_b do
+				ops[#ops + 1] = { "+", b[p + j - 1], nil, p + j - 1 }
+				added = added + 1; j = j + 1
+			end
+		else
+			-- Large window greedy lookahead sync
+			local ia, ib = p, p
+			while ia <= sa or ib <= sb do
+				if ia <= sa and ib <= sb and a[ia] == b[ib] then
+					ops[#ops + 1] = { " ", a[ia], ia, ib }
+					ia = ia + 1; ib = ib + 1
+				else
+					local sync_a, sync_b = nil, nil
+					for look = 1, 24 do
+						if ia + look <= sa and ib <= sb and a[ia + look] == b[ib] then
+							sync_a = ia + look; break
+						end
+						if ib + look <= sb and ia <= sa and a[ia] == b[ib + look] then
+							sync_b = ib + look; break
+						end
+					end
+					if sync_a then
+						while ia < sync_a do
+							ops[#ops + 1] = { "-", a[ia], ia, nil }; removed = removed + 1; ia = ia + 1
+						end
+					elseif sync_b then
+						while ib < sync_b do
+							ops[#ops + 1] = { "+", b[ib], nil, ib }; added = added + 1; ib = ib + 1
+						end
+					else
+						if ia <= sa then ops[#ops + 1] = { "-", a[ia], ia, nil }; removed = removed + 1; ia = ia + 1 end
+						if ib <= sb then ops[#ops + 1] = { "+", b[ib], nil, ib }; added = added + 1; ib = ib + 1 end
+					end
+				end
+			end
+		end
+	end
+	for k = 1, (na - sa) do
+		ops[#ops + 1] = { " ", a[sa + k], sa + k, sb + k }
+	end
+
+	local keep = {}
+	for idx, op in ipairs(ops) do
+		if op[1] ~= " " then
+			for c = math.max(1, idx - ctx_radius), math.min(#ops, idx + ctx_radius) do
+				keep[c] = true
+			end
+		end
+	end
+	local hunks = {}
+	local truncated = false
+	local prev_kept = nil
+	for idx, op in ipairs(ops) do
+		if keep[idx] then
+			if prev_kept and idx > prev_kept + 1 then
+				hunks[#hunks + 1] = "@@ ... @@"
+			end
+			hunks[#hunks + 1] = op[1] .. " " .. tostring(op[2] or "")
+			prev_kept = idx
+			if #hunks >= max_out_lines then
+				truncated = true
+				break
+			end
+		end
+	end
+	return hunks, added, removed, truncated
+end
+
+local function preview_singbox_override()
+	local raw_patch = api.trim(http.formvalue("content") or "")
+	local raw_steps = api.trim(http.formvalue("steps") or "")
+	local ov_mode = api.trim(http.formvalue("override_mode") or "override")
+
+	if raw_patch ~= "" then
+		local p_obj = jsonParse(raw_patch)
+		if type(p_obj) ~= "table" or (#p_obj > 0) or raw_patch:sub(1, 1) ~= "{" then
+			http_write_json({ ok = false, message = i18n.translate("Custom Override JSON must be a valid JSON object ({ ... }).") })
+			return
+		end
+	end
+
+	local ov_mod = require "luci.kwall.util_singbox_override"
+	local parsed_steps = ov_mod.parse_steps(raw_steps)
+	local enabled_steps_cnt = 0
+	for idx, st in ipairs(parsed_steps) do
+		if st.enabled then
+			if st.json == "" or st.json:sub(1, 1) ~= "{" then
+				http_write_json({ ok = false, message = string.format(i18n.translate("Snippet '%s' must be a valid JSON object ({ ... })."), tostring(st.name or idx)) })
+				return
+			end
+			local sp = jsonParse(st.json)
+			if type(sp) ~= "table" or (#sp > 0) then
+				http_write_json({ ok = false, message = string.format(i18n.translate("Snippet '%s' has invalid JSON syntax."), tostring(st.name or idx)) })
+				return
+			end
+			enabled_steps_cnt = enabled_steps_cnt + 1
+		end
+	end
+
+	if raw_patch == "" and enabled_steps_cnt == 0 then
+		http_write_json({ ok = false, message = i18n.translate("Enable at least one override snippet or enter a JSON object to preview.") })
+		return
+	end
+
+	local sb_util = require "luci.kwall.util_sing-box"
+	local base_cfg = nil
+	-- Prefer live active global node dry-run AST in memory (zero disk writes, NO_RUN=true)
+	local g_node = uci_get("@global[0]", "node") or ""
+	if g_node ~= "" and g_node ~= "nil" and uci_get(g_node) then
+		local ok_gen, gen_txt = pcall(function()
+			local raw_json = sb_util.to_sing({
+				flag = "preview_dryrun",
+				node_id = g_node,
+				no_run = true,
+				local_socks_port = 1089,
+			})
+			return raw_json
+		end)
+		if ok_gen and type(gen_txt) == "string" and gen_txt ~= "" then
+			base_cfg = jsonParse(gen_txt)
+		end
+	end
+	if type(base_cfg) ~= "table" then
+		-- Fallback minimal valid Sing-Box skeleton when no node is selected yet
+		base_cfg = {
+			log = { level = "warn" },
+			dns = {
+				servers = { { tag = "direct", type = "udp", server = "223.5.5.5" } },
+				rules = {},
+				final = "direct",
+			},
+			inbounds = {},
+			outbounds = {
+				{ type = "direct", tag = "direct" },
+				{ type = "block", tag = "block" },
+			},
+			route = {
+				rules = {},
+				final = "direct",
+			},
+		}
+	end
+
+	local before_clone = jsonParse(jsonStringify(base_cfg) or "{}") or {}
+	local merged_cfg = ov_mod.apply_pipeline(base_cfg, raw_steps, raw_patch, ov_mode)
+
+	-- Validate merged configuration with sing-box check in /tmp (unlinked immediately)
+	local core_ok = true
+	local core_checked = false
+	local core_msg = i18n.translate("JSON schema check passed.")
+	local sb_bin = api.finded_com("sing-box")
+	if sb_bin and sb_bin ~= "" then
+		core_checked = true
+		local tmp_cfg = "/tmp/kwl_ovdiff_" .. api.gen_random_char(8) .. ".json"
+		fs.writefile(tmp_cfg, api.json_stringify(merged_cfg, 1))
+		local out = luci.sys.exec(util.shellquote(sb_bin) .. " check --disable-color -c " .. util.shellquote(tmp_cfg) .. " 2>&1; printf '\n__RC=%d' $?") or ""
+		api.remove(tmp_cfg)
+		local rc = tonumber(out:match("__RC=(%d+)%s*$")) or 1
+		local clean_m = api.trim(out:gsub("__RC=%d+%s*$", ""):gsub("[\r\n]+", " ")):gsub("/tmp/kwl_ovdiff_[%w]+%.json:?", "")
+		if rc == 0 then
+			core_ok = true
+			core_msg = i18n.translate("Sing-Box core check passed (0 syntax/schema errors).")
+		else
+			core_ok = false
+			core_msg = (clean_m ~= "" and clean_m or i18n.translate("Sing-Box rejected this merged JSON configuration."))
+		end
+	end
+
+	local red_before = _redact_diff_ast(before_clone, nil)
+	local red_after = _redact_diff_ast(merged_cfg, nil)
+
+	local changed_sections = {}
+	local top_keys = { "log", "ntp", "dns", "inbounds", "outbounds", "endpoints", "route", "experimental", "services" }
+	for _, tk in ipairs(top_keys) do
+		local s1 = jsonStringify(red_before[tk]) or "null"
+		local s2 = jsonStringify(red_after[tk]) or "null"
+		if s1 ~= s2 then
+			changed_sections[#changed_sections + 1] = tk
+		end
+	end
+
+	local before_pretty = _pretty_json_sorted(red_before, 0)
+	local after_pretty = _pretty_json_sorted(red_after, 0)
+	local diff_lines, added_cnt, removed_cnt, truncated = _compute_bounded_context_diff(before_pretty, after_pretty, 2, 240)
+
+	http_write_json({
+		ok = core_ok,
+		core_checked = core_checked,
+		message = core_msg,
+		enabled_steps = enabled_steps_cnt,
+		has_base_json = (raw_patch ~= ""),
+		changed_sections = changed_sections,
+		added_lines = added_cnt,
+		removed_lines = removed_cnt,
+		truncated = truncated,
+		diff_text = table.concat(diff_lines, "\n"),
+	})
+end
+
 M.validate_singbox_json = validate_singbox_json
+M.preview_singbox_override = preview_singbox_override
 
 return M

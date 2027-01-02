@@ -292,6 +292,129 @@ if (window.pwNodeSort)
 				return node_tr_html;
 			}
 
+				var _pwActiveSpecTierByGrp = {};
+	var _pwSpecRefreshTimer = null;
+
+	function pwClassifyLeafNodeTier(nodeObj) {
+		if (!nodeObj) return null;
+		var proto = String(nodeObj.protocol || "");
+		if (proto.charAt(0) === "_") return null;
+		if (!nodeObj.address && proto !== "warp" && proto !== "masque" && proto !== "custom_json") return null;
+		var nid = nodeObj[".name"];
+		var meta = window._pwNodeOverviewMeta || {};
+		var drec = meta.delays && meta.delays[nid];
+		var srec = meta.stalls && meta.stalls[nid];
+		var det = meta.detects && meta.detects[nid];
+		if (srec && srec.stalled) return "fail";
+
+		var dTs = (drec && Number(drec.ts)) || 0;
+		var detTs = (det && Number(det.ts)) || 0;
+		if (drec && (dTs >= detTs || drec.code !== "ok")) {
+			if (drec.code === "ok" && Number(drec.ms) > 0) {
+				var ms = Number(drec.ms);
+				return ms < 180 ? "fast" : (ms <= 420 ? "mid" : "slow");
+			}
+			if (drec.code || drec.label) return "fail";
+		}
+
+		var port = nodeObj.port ? String(nodeObj.port).split(/[:-]/)[0] : "";
+		var cTcp = (typeof readCachedTcping === "function" && nodeObj.address && port) ? readCachedTcping(nodeObj.address, port) : null;
+		if (cTcp && typeof cTcp.value === "number") {
+			if (cTcp.value < 0) return "fail";
+			return cTcp.value < 130 ? "fast" : (cTcp.value <= 280 ? "mid" : "slow");
+		}
+		if (det) {
+			if (det.ping === -1) return "fail";
+			if (Number(det.ping) > 0) {
+				var pms = Number(det.ping);
+				return pms < 130 ? "fast" : (pms <= 280 ? "mid" : "slow");
+			}
+		}
+		return "untested";
+	}
+
+	window.pwRefreshGroupSpectrum = function(group) {
+		var groups = window._pwNodeGroupsMap || {};
+		var targetGroups = group ? [group] : Object.keys(groups);
+		targetGroups.forEach(function(grp) {
+			var box = document.getElementById("pw-nl-spectrum-" + grp);
+			var arr = groups[grp];
+			if (!box || !Array.isArray(arr)) return;
+			var counts = { fast: 0, mid: 0, slow: 0, fail: 0, untested: 0, total: 0 };
+			var tierById = {};
+			for (var i = 0; i < arr.length; i++) {
+				var t = pwClassifyLeafNodeTier(arr[i]);
+				if (!t) continue;
+				counts[t]++;
+				counts.total++;
+				tierById[arr[i][".name"]] = t;
+			}
+			if (counts.total === 0) {
+				box.style.display = "none";
+				return;
+			}
+			box.style.display = "block";
+			var activeTier = _pwActiveSpecTierByGrp[grp] || "";
+			var tiers = [
+				{ k: "fast", lbl: _kwlT("Fast (<180ms)"), col: "#16a34a" },
+				{ k: "mid",  lbl: _kwlT("Normal (180-420ms)"), col: "#0284c7" },
+				{ k: "slow", lbl: _kwlT("Slow (>420ms)"), col: "#d97706" },
+				{ k: "fail", lbl: _kwlT("Timeout / Failed"), col: "#dc2626" },
+				{ k: "untested", lbl: _kwlT("Untested"), col: "#94a3b8" }
+			];
+			var segsHtml = "";
+			var chipsHtml = "";
+			tiers.forEach(function(tr) {
+				var c = counts[tr.k] || 0;
+				if (c > 0) {
+					var pct = ((c / counts.total) * 100).toFixed(2);
+					segsHtml += '<div class="pw-nl-spec-seg" style="width:' + pct + '%;background:' + tr.col + ';" title="' + escape_html(tr.lbl + ": " + c + " (" + Math.round((c / counts.total) * 100) + "%) · " + _kwlT("Click to filter")) + '" data-grp="' + escape_html(grp) + '" data-tier="' + tr.k + '" onclick="pwToggleSpectrumTierFilter(this.getAttribute(&quot;data-grp&quot;),this.getAttribute(&quot;data-tier&quot;))"></div>';
+				}
+				var isAct = (activeTier === tr.k);
+				chipsHtml += '<button type="button" class="pw-bare-btn pw-nl-spec-chip' + (isAct ? ' is-active' : '') + '" data-grp="' + escape_html(grp) + '" data-tier="' + tr.k + '" onclick="pwToggleSpectrumTierFilter(this.getAttribute(&quot;data-grp&quot;),this.getAttribute(&quot;data-tier&quot;))">'
+					+ '<span class="pw-nl-spec-dot" style="background:' + tr.col + ';"></span>'
+					+ '<span>' + escape_html(tr.lbl) + ': <b>' + c + '</b></span></button>';
+			});
+			var resetHtml = activeTier
+				? ('<button type="button" class="pw-bare-btn pw-pill pw-pill-amber" style="font-size:10.5px;cursor:pointer;" data-grp="' + escape_html(grp) + '" onclick="pwToggleSpectrumTierFilter(this.getAttribute(&quot;data-grp&quot;),&quot;&quot;)">✕ ' + _kwlT("Clear Tier Filter") + '</button>')
+				: ('<span style="font-size:11px;opacity:0.68;">' + _kwlT("Leaf Nodes") + ': ' + counts.total + '</span>');
+			box.innerHTML = '<div class="pw-nl-spec-track">' + segsHtml + '</div>'
+				+ '<div class="pw-nl-spec-legend"><div style="display:flex;flex-wrap:wrap;gap:4px;">' + chipsHtml + '</div><div>' + resetHtml + '</div></div>';
+
+			var tbl = document.getElementById("cbi-kwall-nodes-" + grp + "-table");
+			if (tbl) {
+				var rows = tbl.querySelectorAll("tbody > tr.cbi-section-table-row");
+				rows.forEach(function(rEl) {
+					var nid = rEl.id.replace("cbi-kwall-", "");
+					var nt = tierById[nid];
+					if (!activeTier) {
+						rEl.classList.remove("pw-spec-row-hidden");
+					} else {
+						rEl.classList.toggle("pw-spec-row-hidden", nt !== activeTier);
+					}
+				});
+			}
+		});
+		if (typeof update_select_state === "function") update_select_state();
+	};
+
+	window.pwToggleSpectrumTierFilter = function(grp, tier) {
+		if (!grp) return;
+		if (typeof window.pwMountMoreGroupRows === "function") {
+			window.pwMountMoreGroupRows(grp, 999999);
+		}
+		var cur = _pwActiveSpecTierByGrp[grp] || "";
+		_pwActiveSpecTierByGrp[grp] = (!tier || cur === tier) ? "" : tier;
+		window.pwRefreshGroupSpectrum(grp);
+	};
+
+	window.pwScheduleSpectrumRefresh = function() {
+		if (_pwSpecRefreshTimer) clearTimeout(_pwSpecRefreshTimer);
+		_pwSpecRefreshTimer = setTimeout(function() {
+			window.pwRefreshGroupSpectrum(null);
+		}, 120);
+	};
+
 			window.pwHydrateNodeMetaBadges = function(scopeRoot) {
 				var meta = window._pwNodeOverviewMeta;
 				if (!meta) return;
@@ -352,6 +475,7 @@ if (window.pwNodeSort)
 							if (isStale) uLink.style.opacity = "0.58";
 						}
 					}
+					if (window.pwScheduleSpectrumRefresh) window.pwScheduleSpectrumRefresh();
 					var mainRow = row.querySelector(".pw-remark-main");
 					if (!mainRow) continue;
 					var lockFields = meta.locked && meta.locked[nid];
@@ -583,6 +707,7 @@ if (window.pwNodeSort)
 				}
 				get_now_use_node();
 				if (window.pwHydrateNodeMetaBadges) window.pwHydrateNodeMetaBadges(table);
+				if (window.pwRefreshGroupSpectrum) window.pwRefreshGroupSpectrum(group);
 				pingAllNodes(group);
 			};
 

@@ -18,7 +18,8 @@ TARGET_IN="${1:?usage: $0 [--if-needed] <arch|target_triple> [output_file] [sour
 OUT_FILE="${2:-}"
 SRC_DIR="${3:-}"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+. "$SCRIPT_DIR/../scripts/core_build.sh"
 
 if [ -f "${HOME:-}/.cargo/env" ]; then
   . "${HOME:-}/.cargo/env"
@@ -56,49 +57,17 @@ case "$RUST_TARGET" in x86_64-*) ELF_EXPECT=x86-64 ;; aarch64-*) ELF_EXPECT="ARM
 # Hash the recipe so flag changes invalidate cached binaries.
 BUILD_METADATA="$(printf '%s\n' 'format=2' 'core=honk' \
   "source_url=$HONK_SRC_URL" "revision=$HONK_SRC_VERSION" \
-  "target=$RUST_TARGET" "recipe=$(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)" \
+  "target=$RUST_TARGET" "recipe=$(core_recipe_hash "${BASH_SOURCE[0]}")" \
   "toolchain_recipe=$(sha256sum "$SCRIPT_DIR/honk_toolchain.sh" | cut -d' ' -f1)" \
   "RUSTFLAGS=${RUSTFLAGS:-}" "CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS:-}")"
 
-validate_binary() {
-  local desc
-  desc="$(file -b "$1")" || return 1
-  case "$desc" in *interpreter*|*dynamically\ linked*) return 1 ;; esac
-  case "$desc" in ELF*statically\ linked*|ELF*static-pie\ linked*) ;; *) return 1 ;; esac
-  case "$desc" in *"$ELF_EXPECT"*) ;; *) return 1 ;; esac
-}
-
-artifact_metadata() {
-  printf '%s\nsha256=%s\n' "$BUILD_METADATA" "$(sha256sum "$1" | cut -d' ' -f1)"
-}
-
-if [ "$IF_NEEDED" = 1 ] && [ -f "$OUT_FILE" ]; then
-  if [ -f "$OUT_FILE.stamp" ] && \
-      [ "$(<"$OUT_FILE.stamp")" = "$(artifact_metadata "$OUT_FILE")" ] && \
-      validate_binary "$OUT_FILE"; then
-    echo "==> honk is up to date: $OUT_FILE"
-    exit 0
-  fi
-  echo "==> Invalid or stale honk metadata/binary; rebuilding: $OUT_FILE" >&2
+if [ "$IF_NEEDED" = 1 ] && core_cached "$OUT_FILE" "$BUILD_METADATA" "$ELF_EXPECT"; then
+  echo "==> honk is up to date: $OUT_FILE"
+  exit 0
 fi
 
 if [ -z "$SRC_DIR" ]; then
-  SRC_DIR="$SCRIPT_DIR/honk-src"
-  if [ -e "$SRC_DIR" ] && { [ "$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null)" != "$HONK_SRC_VERSION" ] ||
-      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null)" != "$HONK_SRC_URL" ]; }; then
-    SRC_DIR="$SCRIPT_DIR/target/sources/$HONK_SRC_VERSION"
-  fi
-  if [ ! -d "$SRC_DIR" ]; then
-    mkdir -p "$(dirname "$SRC_DIR")"
-    checkout=$(mktemp -d "${SRC_DIR}.XXXXXX")
-    trap 'rm -rf "$checkout"' EXIT
-    git init -q "$checkout"
-    git -C "$checkout" remote add origin "$HONK_SRC_URL"
-    git -C "$checkout" fetch --depth 1 origin "$HONK_SRC_VERSION"
-    git -C "$checkout" checkout -q --detach FETCH_HEAD
-    mv -T "$checkout" "$SRC_DIR"
-    trap - EXIT
-  fi
+  SRC_DIR="$(core_checkout "$SCRIPT_DIR/honk-src" "$HONK_SRC_URL" "$HONK_SRC_VERSION")"
 fi
 
 SRC_DIR="$(cd "$SRC_DIR" && pwd)"
@@ -169,18 +138,6 @@ cargo zigbuild --release --locked \
 BUILT_BIN="$SRC_DIR/target/$RUST_TARGET/release/honk-core"
 [ -f "$BUILT_BIN" ] || { echo "ERROR: expected output not found at $BUILT_BIN" >&2; exit 1; }
 
-mkdir -p "$(dirname "$OUT_FILE")"
-TMP_BIN="$(mktemp "${OUT_FILE}.tmp.XXXXXX")"
-TMP_STAMP="$(mktemp "${OUT_FILE}.stamp.tmp.XXXXXX")"
-trap 'rm -f "$TMP_BIN" "$TMP_STAMP"' EXIT
+core_stage "$OUT_FILE"
 cp -f "$BUILT_BIN" "$TMP_BIN"
-validate_binary "$TMP_BIN" || { echo "ERROR: invalid static ELF or target architecture" >&2; exit 1; }
-FILE_DESC=$(file -b "$TMP_BIN")
-chmod +x "$TMP_BIN"
-artifact_metadata "$TMP_BIN" > "$TMP_STAMP"
-mv -f "$TMP_BIN" "$OUT_FILE"
-mv -f "$TMP_STAMP" "$OUT_FILE.stamp"
-
-echo "==> Build succeeded: $OUT_FILE"
-echo "==> $FILE_DESC"
-ls -lh "$OUT_FILE"
+core_publish "$OUT_FILE" "$BUILD_METADATA" "$ELF_EXPECT"

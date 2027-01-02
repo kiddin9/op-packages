@@ -254,4 +254,54 @@ function M.apply(config, raw_patch, mode)
 	return config
 end
 
+function M.parse_steps(raw_steps)
+	if type(raw_steps) ~= "string" then
+		if type(raw_steps) == "table" then return raw_steps end
+		return {}
+	end
+	local s = raw_steps:match("^%s*(.-)%s*$") or ""
+	if s == "" or s:sub(1, 1) ~= "[" then
+		return {}
+	end
+	local ok_p, arr = pcall(jsonc.parse, s)
+	if not ok_p or type(arr) ~= "table" or not is_lua_array(arr) then
+		return {}
+	end
+	local out = {}
+	for i, it in ipairs(arr) do
+		if type(it) == "table" then
+			local jraw = type(it.json) == "string" and (it.json:match("^%s*(.-)%s*$") or "") or ""
+			if type(it.patch) == "table" and jraw == "" then
+				jraw = jsonc.stringify(it.patch) or ""
+			end
+			out[#out + 1] = {
+				id = tostring(it.id or ("step_" .. tostring(i))),
+				name = tostring(it.name or ("Step #" .. tostring(i))),
+				enabled = (it.enabled ~= false and it.enabled ~= 0 and it.enabled ~= "0"),
+				mode = (tostring(it.mode or "") == "defaults") and "defaults" or ((tostring(it.mode or "") == "override") and "override" or nil),
+				json = jraw,
+			}
+		end
+	end
+	return out
+end
+
+function M.apply_pipeline(config, raw_steps, raw_legacy_patch, default_mode)
+	local fallback_mode = (tostring(default_mode or "override") == "defaults") and "defaults" or "override"
+	local steps = M.parse_steps(raw_steps)
+	local applied_count = 0
+	for _, st in ipairs(steps) do
+		if st.enabled and type(st.json) == "string" and st.json:sub(1, 1) == "{" then
+			config = M.apply(config, st.json, st.mode or fallback_mode)
+			applied_count = applied_count + 1
+		end
+	end
+	local leg = type(raw_legacy_patch) == "string" and (raw_legacy_patch:match("^%s*(.-)%s*$") or "") or ""
+	if leg ~= "" and leg:sub(1, 1) == "{" then
+		config = M.apply(config, leg, fallback_mode)
+		applied_count = applied_count + 1
+	end
+	return config, applied_count
+end
+
 return M

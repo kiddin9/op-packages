@@ -2183,11 +2183,21 @@ function gen_config_server(node)
 	return config
 end
 
-function apply_protected_singbox_override(config, raw_patch, mode)
-	if type(raw_patch) ~= 'string' or raw_patch:match('^%s*$') then
+function apply_protected_singbox_override(config, raw_patch, mode, raw_steps)
+	if type(config) ~= "table" then
 		return config
 	end
-	return require('luci.kwall.util_singbox_override').apply(config, raw_patch, mode)
+	local has_steps = (type(raw_steps) == "string" and raw_steps:find("%[") ~= nil)
+	local has_patch = (type(raw_patch) == "string" and raw_patch ~= "")
+	if not has_steps and not has_patch then
+		return config
+	end
+	local ov_mod = require('luci.kwall.util_singbox_override')
+	if has_steps and ov_mod.apply_pipeline then
+		local out_cfg = ov_mod.apply_pipeline(config, raw_steps, raw_patch, mode)
+		return out_cfg
+	end
+	return ov_mod.apply(config, raw_patch, mode)
 end
 
 function gen_config(var)
@@ -2265,23 +2275,65 @@ function gen_config(var)
 
 	local experimental = nil
 
+	local degraded_rulesets = {}
+	local degraded_rs_seen = {}
+
+	local function record_degraded_ruleset(tag, fpath, reason)
+		local k = tostring(tag or "") .. "|" .. tostring(fpath or "")
+		if not degraded_rs_seen[k] then
+			degraded_rs_seen[k] = true
+			degraded_rulesets[#degraded_rulesets + 1] = {
+				tag = tostring(tag or ""),
+				path = tostring(fpath or ""),
+				name = tostring(fpath or ""):match("([^/]+)$") or tostring(tag or ""),
+				reason = tostring(reason or "missing"),
+			}
+		end
+	end
+
+	local function is_offline_empty_source_stub(fpath, fmt)
+		if fmt == "binary" or tostring(fpath or ""):sub(-4):lower() == ".srs" then
+			return false
+		end
+		local sz = tonumber(fs.stat(fpath, "size") or 0) or 0
+		if sz <= 0 or sz > 48 then
+			return false
+		end
+		local body = fs.readfile(fpath) or ""
+		if body:find('"rules"%s*:%s*%[%s*%]') ~= nil then
+			return true
+		end
+		return false
+	end
+
 	local function add_rule_set(tab)
 		if tab and next(tab) and tab.tag and not rule_set_table[tab.tag] then
 			if tab.type == "local" and type(tab.path) == "string" and tab.path ~= "" then
-				if not ((fs.stat(tab.path, "size") or 0) > 0) then
+				local exp_fmt = (tab.format == "binary" or tab.path:sub(-4):lower() == ".srs") and "binary" or "source"
+				local ok_rs, rs_detail = true, "ok"
+				if type(api.validate_srs_or_json_ruleset) == "function" then
+					ok_rs, rs_detail = api.validate_srs_or_json_ruleset(tab.path, exp_fmt)
+				else
+					ok_rs = ((fs.stat(tab.path, "size") or 0) > 0)
+					rs_detail = ok_rs and "ok" or "missing"
+				end
+				if not ok_rs then
 					fs.mkdirr("/tmp/etc/kwall_tmp")
 					local empty_rs = "/tmp/etc/kwall_tmp/empty_ruleset.json"
 					if not ((fs.stat(empty_rs, "size") or 0) > 0) then
-						fs.writefile(empty_rs, '{"version":1,"rules":[]}')
+						fs.writefile(empty_rs, '{"version":2,"rules":[]}')
 					end
+					record_degraded_ruleset(tab.tag, tab.path, rs_detail or "corrupt")
 					if not NO_RUN and run_in_global then
-						api.log("  ! 本地规则集缓存缺失 (" .. tostring(tab.path) .. ")，已临时挂载空占位集保障冷启动不断网")
+						api.log("  ! 本地规则集不可用 [" .. tostring(rs_detail or "missing") .. "] (" .. tostring(tab.path) .. ")，已挂载安全空规则桩保障核心不断网启动")
 					end
 					local safe_tab = api.clone(tab)
 					safe_tab.format = "source"
 					safe_tab.path = empty_rs
 					rule_set_table[tab.tag] = safe_tab
 					return
+				elseif is_offline_empty_source_stub(tab.path, exp_fmt) then
+					record_degraded_ruleset(tab.tag, tab.path, "offline_empty_stub")
 				end
 			end
 			rule_set_table[tab.tag] = tab
@@ -4419,13 +4471,29 @@ function gen_config(var)
 		if #endpoints > 0 then
 			config.endpoints = endpoints
 		end
+		if not NO_RUN and (run_in_global or flag == "global") then
+			local deg_file = "/tmp/etc/kwall_tmp/degraded_rulesets.json"
+			if #degraded_rulesets > 0 then
+				fs.mkdirr("/tmp/etc/kwall_tmp")
+				local deg_tmp = deg_file .. ".tmp"
+				fs.writefile(deg_tmp, api.jsonc.stringify({
+					ts = os.time() or 0,
+					count = #degraded_rulesets,
+					items = degraded_rulesets,
+				}))
+				os.rename(deg_tmp, deg_file)
+			elseif fs.access(deg_file) then
+				pcall(api.remove, deg_file)
+			end
+		end
 		if (run_in_global or flag == "global" or tostring(flag or ""):find("^acl_"))
 			and os.getenv("KWALL_SKIP_JSON_OVERRIDE") ~= "1"
 			and api.uci_get_c("@global_singbox[0]", "custom_override_enable") == "1" then
 			local raw_patch = api.trim(tostring(api.uci_get_c("@global_singbox[0]", "custom_override_json") or ""))
+			local raw_steps = api.trim(tostring(api.uci_get_c("@global_singbox[0]", "custom_override_steps") or ""))
 			local ov_mode = api.trim(tostring(api.uci_get_c("@global_singbox[0]", "custom_override_mode") or "override"))
-			if raw_patch ~= "" and raw_patch:sub(1, 1) == "{" then
-				config = apply_protected_singbox_override(config, raw_patch, ov_mode)
+			if (raw_patch ~= "" and raw_patch:sub(1, 1) == "{") or (raw_steps ~= "" and raw_steps:sub(1, 1) == "[") then
+				config = apply_protected_singbox_override(config, raw_patch, ov_mode, raw_steps)
 			end
 		end
 		return api.json_stringify(config, 1)

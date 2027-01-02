@@ -4,10 +4,10 @@ USE_PROCD=1
 START=99
 STOP=10
 
-NAME=tailscale-settings
+NAME="tailscale-settings"
+DAEMON_SIG_FILE="/var/run/tailscale-settings.daemon.sig"
 EXTRA_COMMANDS="clean_firewall clean_firewall_rules"
 
-# Compare version strings: return 0 (true) if $1 >= $2
 version_gte() {
 	awk -v a="${1%%-*}" -v b="${2%%-*}" 'BEGIN {
 		split(a, av, ".")
@@ -22,7 +22,6 @@ version_gte() {
 	return $?
 }
 
-# Add/remove DNS forward entry in dnsmasq for MagicDNS via OpenWrt
 setup_tailscale_dns_forward() {
 	if [ ! -x /usr/sbin/tailscale ] && [ ! -x /usr/bin/tailscale ]; then
 		return 0
@@ -31,6 +30,7 @@ setup_tailscale_dns_forward() {
 	local entry="/.ts.net/100.100.100.100"
 	local count
 	count=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null | tr ' ' '\n' | grep -Fxc "$entry" 2>/dev/null)
+	count="${count:-0}"
 
 	if [ "$count" -gt 1 ]; then
 		uci -q del_list dhcp.@dnsmasq[0].server="$entry"
@@ -48,21 +48,12 @@ setup_tailscale_dns_forward() {
 
 remove_tailscale_dns_forward() {
 	local entry="/.ts.net/100.100.100.100"
-	local idx=0
-	local removed=0
-	while true; do
-		local val
-		val=$(uci -q get dhcp.@dnsmasq[0].server."${idx}" 2>/dev/null)
-		[ -z "$val" ] && break
-		if [ "$val" = "$entry" ]; then
-			uci -q del_list dhcp.@dnsmasq[0].server="$entry"
-			removed=1
-			break
-		fi
-		idx=$((idx + 1))
-	done
+	local count
+	count=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null | tr ' ' '\n' | grep -Fxc "$entry" 2>/dev/null)
+	count="${count:-0}"
 
-	if [ "$removed" = "1" ]; then
+	if [ "$count" -gt 0 ]; then
+		uci -q del_list dhcp.@dnsmasq[0].server="$entry"
 		uci commit dhcp
 		/etc/init.d/dnsmasq reload 2>/dev/null || /etc/init.d/dnsmasq restart 2>/dev/null
 		logger -t "$NAME" "Removed Tailscale DNS forward entry: $entry"
@@ -85,38 +76,33 @@ check_forwarding() {
 	config_get dst "$cfg" dest
 	[ "$src" = "lan" ] && [ "$dst" = "tailscale" ] && FWD_LAN_TS=1
 	[ "$src" = "tailscale" ] && [ "$dst" = "lan" ] && FWD_TS_LAN=1
-	[ "$src" = "tailscale" ] && [ "$dst" = "wan" ] && FWD_TS_WAN=1
+	if [ "$src" = "tailscale" ] && [ "$dst" = "wan" ]; then
+		FWD_TS_WAN=1
+		FWD_TS_WAN_IDS="$FWD_TS_WAN_IDS $cfg"
+	fi
 }
 
 setup_firewall_rules() {
 	local changed_net=0
 	local changed_fw=0
+	local use_legacy_ifname=0
+	[ ! -x /sbin/fw4 ] && [ ! -x /usr/sbin/fw4 ] && use_legacy_ifname=1
 
-	# 1. Interface (set both device and ifname for broad OpenWrt version compatibility)
-	local dev ifname
+	# 1. Interface
+	local dev
 	dev=$(uci -q get network.tailscale.device)
-	ifname=$(uci -q get network.tailscale.device)
-
-	if [ -z "$dev" ] && [ -z "$ifname" ]; then
+	if [ -z "$dev" ]; then
 		uci -q set network.tailscale=interface
 		uci -q set network.tailscale.proto='none'
 		uci -q set network.tailscale.device='tailscale0'
-		uci -q set network.tailscale.device='tailscale0'
+		[ "$use_legacy_ifname" = "1" ] && uci -q set network.tailscale.device='tailscale0'
 		changed_net=1
-	else
-		if [ -z "$dev" ]; then
-			uci -q set network.tailscale.device='tailscale0'
-			changed_net=1
-		fi
-		if [ -z "$ifname" ]; then
-			uci -q set network.tailscale.device='tailscale0'
-			changed_net=1
-		fi
 	fi
 
 	# 2. Zone
-	local tunnel_snat target_masq="0"
+	local tunnel_snat advertise_exit_node target_masq="0"
 	tunnel_snat=$(uci -q get tailscale.settings.tunnel_snat)
+	advertise_exit_node=$(uci -q get tailscale.settings.advertise_exit_node)
 	[ "$tunnel_snat" = "1" ] && target_masq="1"
 
 	config_load firewall
@@ -142,8 +128,7 @@ setup_firewall_rules() {
 			changed_fw=1
 		fi
 
-		local has_net=0
-		local net
+		local has_net=0 net
 		for net in $(uci -q get firewall."$FOUND_TS_ZONE".network); do
 			[ "$net" = "tailscale" ] && has_net=1
 		done
@@ -157,6 +142,7 @@ setup_firewall_rules() {
 	FWD_LAN_TS=0
 	FWD_TS_LAN=0
 	FWD_TS_WAN=0
+	FWD_TS_WAN_IDS=""
 	config_foreach check_forwarding forwarding
 
 	if [ "$FWD_LAN_TS" = "0" ]; then
@@ -167,27 +153,38 @@ setup_firewall_rules() {
 		changed_fw=1
 	fi
 	if [ "$FWD_TS_LAN" = "0" ]; then
-		local fid=$(uci -q add firewall forwarding)
+		local fid
+		fid=$(uci -q add firewall forwarding)
 		uci -q set firewall."$fid".src='tailscale'
 		uci -q set firewall."$fid".dest='lan'
 		changed_fw=1
 	fi
-	if [ "$FWD_TS_WAN" = "0" ]; then
-		local fid=$(uci -q add firewall forwarding)
-		uci -q set firewall."$fid".src='tailscale'
-		uci -q set firewall."$fid".dest='wan'
-		changed_fw=1
+	if [ "$advertise_exit_node" = "1" ]; then
+		if [ "$FWD_TS_WAN" = "0" ]; then
+			local fid
+			fid=$(uci -q add firewall forwarding)
+			uci -q set firewall."$fid".src='tailscale'
+			uci -q set firewall."$fid".dest='wan'
+			changed_fw=1
+		fi
+	elif [ -n "$FWD_TS_WAN_IDS" ]; then
+		local fid
+		for fid in $FWD_TS_WAN_IDS; do
+			uci -q delete firewall."$fid"
+			changed_fw=1
+		done
 	fi
 
 	if [ "$changed_net" = "1" ]; then
 		uci -q commit network
-		logger -t "$NAME" "Auto configured tailscale network interface (tailscale0)"
+		ubus call network reload >/dev/null 2>&1 || true
+		logger -t "$NAME" "Configured tailscale network interface (tailscale0)"
 	fi
 
 	if [ "$changed_fw" = "1" ]; then
 		uci -q commit firewall
 		/etc/init.d/firewall reload 2>/dev/null
-		logger -t "$NAME" "Auto configured tailscale firewall zone and forwarding rules"
+		logger -t "$NAME" "Configured tailscale firewall zone and forwarding rules"
 	fi
 }
 
@@ -195,7 +192,6 @@ clean_firewall_rules() {
 	local changed_net=0
 	local changed_fw=0
 
-	# 1. Remove forwarding rules referencing tailscale
 	config_load firewall
 	local fwds_to_del=""
 	delete_ts_fwd() {
@@ -209,12 +205,12 @@ clean_firewall_rules() {
 	}
 	config_foreach delete_ts_fwd forwarding
 
+	local fwd
 	for fwd in $fwds_to_del; do
 		uci -q delete firewall."$fwd"
 		changed_fw=1
 	done
 
-	# 2. Remove tailscale zone
 	local zones_to_del=""
 	find_ts_zone() {
 		local cfg="$1"
@@ -226,34 +222,49 @@ clean_firewall_rules() {
 	}
 	config_foreach find_ts_zone zone
 
+	local z
 	for z in $zones_to_del; do
 		uci -q delete firewall."$z"
 		changed_fw=1
 	done
 
-	# 3. Remove network interface
 	if uci -q get network.tailscale >/dev/null; then
 		uci -q delete network.tailscale
 		changed_net=1
 	fi
 
-	# 4. Remove DNS forward entry in dnsmasq
 	remove_tailscale_dns_forward
 
 	if [ "$changed_net" = "1" ]; then
 		uci -q commit network
+		ubus call network reload >/dev/null 2>&1 || true
 		logger -t "$NAME" "Cleaned tailscale network interface"
 	fi
 
 	if [ "$changed_fw" = "1" ]; then
 		uci -q commit firewall
 		/etc/init.d/firewall reload 2>/dev/null
+		if command -v nft >/dev/null 2>&1; then
+			local ch
+			for ch in input_tailscale output_tailscale forward_tailscale accept_from_tailscale accept_to_tailscale helper_tailscale; do
+				nft delete chain inet fw4 "$ch" 2>/dev/null || true
+			done
+		fi
 		logger -t "$NAME" "Cleaned tailscale firewall zone and forwarding rules"
 	fi
 }
 
 clean_firewall() {
 	clean_firewall_rules
+}
+
+compute_daemon_sig() {
+	local port state_file reduce_mem std_out
+	port=$(uci -q get tailscale.settings.port || echo 41641)
+	state_file=$(uci -q get tailscale.settings.state_file || echo /etc/tailscale/tailscaled.state)
+	reduce_mem=$(uci -q get tailscale.settings.daemon_reduce_memory || echo 0)
+	std_out=$(uci -q get tailscale.settings.log_stdout || echo 1)
+	printf '%s|%s|%s|%s' "$port" "$state_file" "$reduce_mem" "$std_out"
 }
 
 apply_settings() {
@@ -288,7 +299,6 @@ apply_settings() {
 	config_get enable_relay               settings enable_relay               '0'
 	config_get relay_server_port          settings relay_server_port          '40000'
 
-	# Collect advertise_routes UCI list into comma-separated string
 	local routes=""
 	append_route() {
 		if [ -z "$routes" ]; then
@@ -299,32 +309,26 @@ apply_settings() {
 	}
 	config_list_foreach settings advertise_routes append_route
 
-	# Build argument list for 'tailscale set'
 	set -- set
 
-	# --accept-routes
 	[ "$accept_routes" = "1" ] \
 		&& set -- "$@" --accept-routes=true \
 		|| set -- "$@" --accept-routes=false
 
-	# --advertise-exit-node (only when no exit node is selected)
 	[ "$advertise_exit_node" = "1" ] && [ -z "$exit_node" ] \
 		&& set -- "$@" --advertise-exit-node=true \
 		|| set -- "$@" --advertise-exit-node=false
 
-	# --exit-node-allow-lan-access (only when no exit node is selected)
 	if [ -z "$exit_node" ]; then
 		[ "$exit_node_allow_lan_access" = "1" ] \
 			&& set -- "$@" --exit-node-allow-lan-access=true \
 			|| set -- "$@" --exit-node-allow-lan-access=false
 	fi
 
-	# --ssh
 	[ "$ssh" = "1" ] \
 		&& set -- "$@" --ssh=true \
 		|| set -- "$@" --ssh=false
 
-	# --accept-dns based on dns_mode
 	case "$dns_mode" in
 		magicdns)
 			set -- "$@" --accept-dns=true
@@ -335,40 +339,28 @@ apply_settings() {
 			setup_tailscale_dns_forward
 			;;
 		*)
-			# disabled (default)
 			set -- "$@" --accept-dns=false
 			remove_tailscale_dns_forward
 			;;
 	esac
 
-	# --shields-up
 	[ "$shields_up" = "1" ] \
 		&& set -- "$@" --shields-up=true \
 		|| set -- "$@" --shields-up=false
 
-	# --webclient
 	[ "$runwebclient" = "1" ] \
 		&& set -- "$@" --webclient=true \
 		|| set -- "$@" --webclient=false
 
-	# --snat-subnet-routes (aligned with tunnel_snat)
 	[ "$tunnel_snat" = "1" ] \
 		&& set -- "$@" --snat-subnet-routes=true \
 		|| set -- "$@" --snat-subnet-routes=false
 
-	# --advertise-routes (comma-separated, empty clears routes)
 	set -- "$@" "--advertise-routes=$routes"
-
-	# --exit-node (empty clears the exit node)
 	set -- "$@" "--exit-node=$exit_node"
-
-	# when an exit node is configured, always allow LAN access
 	[ -n "$exit_node" ] && set -- "$@" --exit-node-allow-lan-access=true
-
-	# --hostname (only set if non-empty)
 	[ -n "$hostname" ] && set -- "$@" "--hostname=$hostname"
 
-	# --relay-server-port (requires tailscale >= 1.90.5)
 	local ts_ver
 	ts_ver=$("$ts_bin" version 2>/dev/null | head -n1)
 	if version_gte "$ts_ver" "1.90.5"; then
@@ -379,18 +371,12 @@ apply_settings() {
 		fi
 	fi
 
-	# Always enforce netfilter-mode=off so OpenWrt manages all firewall rules cleanly
 	set -- "$@" --netfilter-mode=off
 
-	# Wait for tailscaled daemon to be ready (up to 5 seconds)
-	local i=0
-	local daemon_ready=0
-	while [ $i -lt 5 ]; do
-		if "$ts_bin" status >/dev/null 2>&1; then
-			daemon_ready=1
-			break
-		fi
-		if ! "$ts_bin" status 2>&1 | grep -q "failed to connect to local tailscaled"; then
+	local i=0 daemon_ready=0 status_out=""
+	while [ "$i" -lt 5 ]; do
+		status_out=$("$ts_bin" status 2>&1)
+		if [ $? -eq 0 ] || ! printf '%s' "$status_out" | grep -q "failed to connect to local tailscaled"; then
 			daemon_ready=1
 			break
 		fi
@@ -403,18 +389,15 @@ apply_settings() {
 		return 0
 	fi
 
-	# Check logged-in status. Skip applying settings if logged out to prevent command error.
-	local status_out
-	status_out=$("$ts_bin" status 2>&1)
-	if echo "$status_out" | grep -qE "Logged out|NeedsLogin|NeedsCard"; then
-		logger -t "$NAME" "Tailscale is logged out, saving settings locally but skipping immediate apply"
+	if printf '%s' "$status_out" | grep -qE "Logged out|NeedsLogin|NeedsCard"; then
+		logger -t "$NAME" "Tailscale is logged out, saving settings locally without applying"
 		return 0
 	fi
 
 	logger -t "$NAME" "Applying settings via tailscale set"
 	"$ts_bin" "$@"
 	local ret=$?
-	if [ $ret -eq 0 ]; then
+	if [ "$ret" -eq 0 ]; then
 		logger -t "$NAME" "Settings applied successfully"
 	else
 		logger -t "$NAME" "Failed to apply settings (exit code: $ret)"
@@ -426,21 +409,34 @@ apply_settings() {
 handle_service_state() {
 	config_load tailscale
 	local service_enabled
-	config_get service_enabled settings service_enabled '0'
-	
-	if [ "$service_enabled" = "0" ]; then
+	config_get_bool service_enabled settings service_enabled 0
+
+	if [ "$service_enabled" -eq 0 ]; then
 		logger -t "$NAME" "Service is disabled, stopping tailscale and cleaning up"
-		/etc/init.d/tailscale stop 2>/dev/null
-		/etc/init.d/tailscale disable 2>/dev/null
+		/etc/init.d/tailscale stop 2>/dev/null || true
+		/etc/init.d/tailscale disable 2>/dev/null || true
+		rm -f "$DAEMON_SIG_FILE" /tmp/tailscale_login.pid
 		clean_firewall_rules
-	else
-		logger -t "$NAME" "Service is enabled, ensuring tailscale is running"
-		/etc/init.d/tailscale enable 2>/dev/null
-		if ! /usr/sbin/tailscale status >/dev/null 2>&1 && ! /usr/bin/tailscale status >/dev/null 2>&1; then
-			/etc/init.d/tailscale start 2>/dev/null
-		fi
-		apply_settings
+		return 0
 	fi
+
+	logger -t "$NAME" "Service is enabled, ensuring tailscale is running"
+	/etc/init.d/tailscale enable 2>/dev/null || true
+
+	local cur_sig prev_sig=""
+	cur_sig="$(compute_daemon_sig)"
+	[ -f "$DAEMON_SIG_FILE" ] && prev_sig="$(cat "$DAEMON_SIG_FILE" 2>/dev/null)"
+
+	if ! pidof /usr/sbin/tailscaled >/dev/null 2>&1; then
+		/etc/init.d/tailscale start 2>/dev/null || true
+	elif [ -n "$prev_sig" ] && [ "$cur_sig" != "$prev_sig" ]; then
+		logger -t "$NAME" "Daemon parameters changed, restarting tailscaled"
+		date +%s > /tmp/tailscale_hotplug.lock
+		/etc/init.d/tailscale restart 2>/dev/null || true
+	fi
+
+	printf '%s' "$cur_sig" > "$DAEMON_SIG_FILE"
+	apply_settings
 }
 
 start_service() {

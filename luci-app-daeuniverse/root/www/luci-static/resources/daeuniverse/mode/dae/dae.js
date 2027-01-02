@@ -11,6 +11,42 @@
 CodeMirror.defineMode("dae", function(config) {
   var indentUnit = config.indentUnit;
 
+  var wordPattern = /^([a-zA-Z_][a-zA-Z_0-9\/\^*.+\-=@$!#%]*|[\/\^*.+\-0-9][a-zA-Z_0-9\/\^*.+\-=@$!#%]*)/;
+  var sectionPattern = new RegExp(wordPattern.source.slice(1) + "\\s*(?={)");
+  var fieldPattern = new RegExp(wordPattern.source.slice(1) + "(?=\\s*:)");
+  var callPattern = new RegExp("(!)?\\s*" + wordPattern.source.slice(1) + "\\s*(?=\\()");
+
+  function wordStyle(stream) {
+    if (stream.match(sectionPattern)) {
+      return "keyword";
+    }
+
+    if (stream.match(/^(geosite|geoip|pname|domain|dip|sip|dport|sport|l4proto|ipversion_prefer|fixed_domain_ttl|subtag|name|qtype|qname|upstream|ip|mac|fallback)(?=\s*:)/)) {
+      return "variable-2";
+    }
+
+    if (stream.match(fieldPattern)) {
+      return "variable-3";
+    }
+
+    if (stream.match(callPattern)) {
+      return "def";
+    }
+
+    if (stream.match(/^(block|direct|accept|reject)\b/)) {
+      return "keyword";
+    }
+
+    if (stream.match(/^[{}()\[\]]/)) return "bracket";
+
+    if (stream.match(wordPattern)) {
+      return "variable";
+    }
+
+    stream.next();
+    return null;
+  }
+
   function tokenBase(stream, state) {
     if (stream.eatSpace()) return null;
 
@@ -18,8 +54,6 @@ CodeMirror.defineMode("dae", function(config) {
       stream.skipToEnd();
       return "comment";
     }
-
-    var wordPattern = /^([a-zA-Z_][a-zA-Z_0-9\/\^*.+\-=@$!#%]*|[\/\^*.+\-0-9][a-zA-Z_0-9\/\^*.+\-=@$!#%]*)/;
 
     if (state.expectOutbound) {
       if (stream.match(wordPattern)) {
@@ -36,34 +70,7 @@ CodeMirror.defineMode("dae", function(config) {
 
     if (stream.match(/^([0-9]+(\.[0-9]+)+(?:\/[0-9]+)?|[a-fA-F0-9:]*::[a-fA-F0-9:]*(?:\/[0-9]+)?|[a-fA-F0-9]+(:[a-fA-F0-9]+){2,}(?:\/[0-9]+)?|[0-9]+(\.[0-9]+)?(%|[a-zA-Z]+)?)/)) return "number";
 
-    if (stream.match(new RegExp(wordPattern.source.slice(1) + "\\s*(?={)"))) {
-      return "keyword";
-    }
-
-    if (stream.match(/^(geosite|geoip|pname|domain|dip|sip|dport|sport|l4proto|ipversion_prefer|fixed_domain_ttl|subtag|name|qtype|qname|upstream|ip|mac|fallback)(?=\s*:)/)) {
-      return "variable-2";
-    }
-
-    if (stream.match(new RegExp(wordPattern.source.slice(1) + "(?=\\s*:)"))) {
-      return "variable-3";
-    }
-
-    if (stream.match(new RegExp("(!)?\\s*" + wordPattern.source.slice(1) + "\\s*(?=\\()"))) {
-      return "def";
-    }
-
-    if (stream.match(/^(block|direct|accept|reject)\b/)) {
-      return "keyword";
-    }
-
-    if (stream.match(/^[{}()\[\]]/)) return "bracket";
-
-    if (stream.match(wordPattern)) {
-      return "variable";
-    }
-
-    stream.next();
-    return null;
+    return wordStyle(stream);
   }
 
   return {

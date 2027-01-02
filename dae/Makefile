@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=dae
 PKG_VERSION:=2026.12.27~8ee295f
-PKG_RELEASE:=77
+PKG_RELEASE:=78
 
 DAE_SRC_URL:=https://github.com/olicesx/dae.git
 DAE_SRC_VERSION:=8ee295ff99ca7e64705141876b1e7ad9b136c1ee

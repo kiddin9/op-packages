@@ -1,0 +1,55 @@
+#dash_iframe_wrap {
+	position: relative;
+	width: 100%;
+	height: calc(100vh - 210px);
+	min-height: 600px;
+	border: 1px solid var(--border, var(--hairline, var(--border-color-medium, #ccc)));
+	border-radius: var(--radius-base, 4px);
+	overflow: hidden;
+}
+#dash_iframe {
+	width: 100%;
+	height: 100%;
+	border: none;
+	display: block;
+	transform-origin: 0 0;
+}
+#dash_load_state {
+	position: absolute; inset: 0; display: none;
+	flex-direction: column; align-items: center; justify-content: center;
+	gap: 8px; padding: 24px; text-align: center; z-index: 2;
+	background: var(--background-color-low, var(--s2, var(--surface-raised, #fff)));
+	color: var(--text-2, var(--text-color-medium, #888));
+	font-size: 13px;
+}
+#dash_load_state .dash-load-title {
+	font-size: var(--fs-md, 15px); font-weight: 600;
+	color: var(--text, var(--text-color-high, currentColor));
+}
+#dash_load_state .dash-load-desc { max-width: 520px; line-height: 1.5; }
+.dash-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px; }
+.dash-toolbar-info { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.dash-toolbar-info .label { flex: 1 1 auto; white-space: nowrap; padding: 0 5px; letter-spacing: normal; }
+.dash-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
+.dash-toolbar-actions select { width: auto !important; max-width: 120px !important; margin: 0 !important; }
+.dash-toolbar-actions > * { white-space: nowrap !important; flex-shrink: 0; }
+@media (max-width: 768px) {
+	#dash_iframe_wrap {
+		height: calc(100vh - 190px);
+		height: calc(100dvh - 190px);
+		min-height: 520px;
+	}
+	.dash-toolbar-info { width: 100%; gap: 3px; }
+	.dash-toolbar-actions { width: 100%; flex-wrap: wrap; gap: 3px; align-items: stretch; }
+	.dash-toolbar-actions > * { flex: 1 1 auto; }
+	.dash-toolbar-actions > *:last-child { flex-grow: 0; }
+	.dash-toolbar-actions select { width: auto !important; margin: 0 !important; font-size: 11px !important; padding: 5px 22px 5px 8px !important; }
+	.dash-toolbar-actions .btn, .dash-toolbar-actions .cbi-button { padding: 3px 5px !important; font-size: 12px !important; text-align: center; }
+}
+.dash-log-box {
+	max-height: 150px; overflow-y: auto; font-family: var(--font-mono, monospace);
+	font-size: 12px; line-height: 1.4; padding: 8px; margin: 8px 0;
+	background: var(--surface-raised, var(--surface-sunken, var(--background-color-low, transparent)));
+	border: 1px solid var(--border, var(--hairline, var(--border-color-medium, #ccc)));
+	border-radius: var(--radius-base, 3px); white-space: pre-wrap; word-break: break-all;
+}

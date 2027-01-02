@@ -517,6 +517,217 @@ local function fast_direct_tcp_probe_ms(host_or_ip, port_num, timeout_ms)
 	return tonumber(api.trim(out or ""))
 end
 
+local _DIAG_SIM = {}
+
+function _DIAG_SIM.port_matches_spec(port_num, spec)
+	local p = tonumber(port_num)
+	if not p or p < 1 or p > 65535 then return false end
+	local raw = api.trim(tostring(spec or "")):lower()
+	if raw == "" or raw == "disable" or raw == "none" then return false end
+	if raw == "all" or raw == "1:65535" or raw == "1-65535" then return true end
+	if raw == "common" then
+		raw = "21,22,25,53,80,110,143,443,465,587,853,993,995,8080,8443"
+	end
+	for tok in raw:gmatch("[^,%s]+") do
+		local n = tok:match("^(%d+)$")
+		if n then
+			if tonumber(n) == p then return true end
+		else
+			local a, b = tok:match("^(%d+)[:%-](%d+)$")
+			a, b = tonumber(a), tonumber(b)
+			if a and b and p >= a and p <= b then return true end
+		end
+	end
+	return false
+end
+
+function _DIAG_SIM.collect_lan_context(req_src)
+	local lan_by_ip = get_cached_lan_by_ip()
+	local lan_mode = uci_get("@global[0]", "lan_access_mode") or "blacklist"
+	local acl_by_key = {}
+	uci_foreach("lan_acl", function(r)
+		if r.enabled == "0" then return end
+		local src = api.trim(tostring(r.source or "")):lower()
+		if src ~= "" then
+			acl_by_key[src] = {
+				id = r[".name"],
+				source = r.source,
+				remarks = api.trim(tostring(r.remarks or "")),
+				policy = api.trim(tostring(r.policy or "none")),
+				tcp_ports = api.trim(tostring(r.tcp_ports or "")),
+				udp_ports = api.trim(tostring(r.udp_ports or "")),
+				no_fakeip = (r.no_fakeip == "1"),
+				game_mode = (r.game_mode == "1"),
+			}
+		end
+	end)
+
+	local cands, seen_ip = {}, {}
+	for ip, info in pairs(lan_by_ip) do
+		if ip and not ip:find(":", 1, true) and ip ~= "127.0.0.1" and not seen_ip[ip] then
+			seen_ip[ip] = true
+			local nm = api.trim(tostring(info.name or ""))
+			local mac = api.trim(tostring(info.mac or "")):upper()
+			local kr = acl_by_key[ip:lower()] or (mac ~= "" and acl_by_key[mac:lower()]) or nil
+			if nm == "" and kr and kr.remarks ~= "" then nm = kr.remarks end
+			cands[#cands + 1] = {
+				ip = ip,
+				mac = mac,
+				name = nm,
+				label = (nm ~= "") and (nm .. " (" .. ip .. ")") or ip,
+			}
+		end
+	end
+	for k, kr in pairs(acl_by_key) do
+		if api.datatypes.ip4addr(k) and not seen_ip[k] then
+			seen_ip[k] = true
+			local nm = kr.remarks
+			cands[#cands + 1] = {
+				ip = k,
+				mac = "",
+				name = nm,
+				label = (nm ~= "") and (nm .. " (" .. k .. ")") or k,
+			}
+		end
+	end
+	table.sort(cands, function(a, b)
+		if (a.name ~= "") ~= (b.name ~= "") then return a.name ~= "" end
+		return a.ip < b.ip
+	end)
+	if #cands > 32 then
+		for i = #cands, 33, -1 do cands[i] = nil end
+	end
+
+	local sel = nil
+	local q = api.trim(tostring(req_src or ""))
+	if q ~= "" then
+		local ql = q:lower()
+		local info = lan_by_ip[q] or lan_by_ip[ql]
+		local mac = (info and info.mac and info.mac:upper()) or (api.datatypes.macaddr(q) and q:upper() or "")
+		local ip = (api.datatypes.ip4addr(q) or api.datatypes.ip6addr(q)) and q or ""
+		if ip == "" and mac ~= "" then
+			for lip, linfo in pairs(lan_by_ip) do
+				if tostring(linfo.mac or ""):upper() == mac then ip = lip; info = linfo; break end
+			end
+		end
+		local kr = (ip ~= "" and acl_by_key[ip:lower()]) or (mac ~= "" and acl_by_key[mac:lower()]) or acl_by_key[ql]
+		local nm = (info and info.name and info.name ~= "" and info.name) or (kr and kr.remarks ~= "" and kr.remarks) or ""
+		local kpol = kr and kr.policy or "none"
+		local kgm = kr and kr.game_mode or false
+		local blocked = false
+		if lan_mode == "whitelist" then
+			blocked = (kpol ~= "whitelist" and kpol ~= "port_exempt" and kpol ~= "game_mode" and not kgm)
+		else
+			blocked = (kpol == "bypass")
+		end
+		sel = {
+			raw = q,
+			ip = ip,
+			mac = mac,
+			name = nm,
+			label = (nm ~= "" and ip ~= "") and (nm .. " (" .. ip .. ")") or (nm ~= "" and nm or q),
+			lan_mode = lan_mode,
+			kernel_policy = kpol,
+			game_mode = kgm,
+			tcp_ports = (kr and kr.tcp_ports ~= "" and kr.tcp_ports) or nil,
+			udp_ports = (kr and kr.udp_ports ~= "" and kr.udp_ports) or nil,
+			no_fakeip = (kr and kr.no_fakeip) or false,
+			blocked = blocked,
+		}
+	end
+	return sel, cands
+end
+
+function _DIAG_SIM.match_sources(src_dev, sources_arr)
+	if not src_dev or type(sources_arr) ~= "table" or #sources_arr == 0 then return false end
+	local sip = tostring(src_dev.ip or ""):lower()
+	local smac = tostring(src_dev.mac or ""):lower()
+	local sraw = tostring(src_dev.raw or ""):lower()
+	local su32 = (sip ~= "" and ipv4_to_u32(sip)) or nil
+	for _, tok in ipairs(sources_arr) do
+		local t = api.trim(tostring(tok or "")):lower()
+		if t ~= "" then
+			if t == sip or t == smac or t == sraw then return true, tok end
+			if su32 and t:find("/", 1, true) and not t:find(":", 1, true) and _C.ipv4_in_cidr and _C.ipv4_in_cidr(su32, t) then
+				return true, tok
+			end
+		end
+	end
+	return false
+end
+
+function _DIAG_SIM.is_domain_fakeip_exempt(domain, simple_util, src_dev)
+	if src_dev and src_dev.no_fakeip then return true, i18n.translate("LAN Device No-FakeIP") end
+	if not domain or domain == "" then return false end
+	local d = domain:lower()
+	if simple_util then
+		for _, ex in ipairs(simple_util.DEFAULT_FAKEIP_FILTER_EXACT or {}) do
+			if d == ex:lower() then return true, i18n.translate("Built-in Real-IP Filter") end
+		end
+		for _, sfx in ipairs(simple_util.DEFAULT_FAKEIP_FILTER_SUFFIX or {}) do
+			local sl = sfx:lower()
+			if d == sl or d:sub(-(#sl + 1)) == ("." .. sl) then return true, string.format(i18n.translate(".%s Real-IP Suffix"), sl) end
+		end
+	end
+	if domain_in_list_file(d, "/etc/kwall/rules/domains_excluded") or domain_in_list_file(d, "/usr/share/kwall/rules/domains_excluded") then
+		return true, "domains_excluded"
+	end
+	return false
+end
+
+function _DIAG_SIM.rule_has_target_selectors(r, simple_util)
+	local to_a = simple_util.to_array
+	return (#to_a(r.domains) > 0) or (#to_a(r.ip_cidrs) > 0) or (#to_a(r.rule_sets) > 0)
+end
+
+function _DIAG_SIM.check_rule_net_port_proto(r, proto, dport, simple_util)
+	local rnet = api.trim(tostring(r.network or "")):lower()
+	if rnet ~= "" and rnet ~= "tcp,udp" and rnet ~= "udp,tcp" then
+		local net_ok = false
+		for w in rnet:gmatch("[^,%s]+") do
+			if w == proto then net_ok = true; break end
+		end
+		if not net_ok then
+			return false, string.format(i18n.translate("Skipped: %s-only rule"), rnet:upper())
+		end
+	end
+	local rport = api.trim(tostring(r.port or ""))
+	if rport ~= "" and not _DIAG_SIM.port_matches_spec(dport, rport) then
+		return false, string.format(i18n.translate("Skipped: port %d not in [%s]"), dport, rport)
+	end
+	local rprotos = simple_util.to_array(r.protocol)
+	if #rprotos > 0 then
+		local inferred = nil
+		if proto == "udp" and dport == 443 then inferred = "quic"
+		elseif proto == "tcp" and dport == 443 then inferred = "tls"
+		elseif proto == "tcp" and dport == 80 then inferred = "http"
+		elseif dport == 53 then inferred = "dns"
+		elseif proto == "udp" and (dport == 3478 or dport == 19302) then inferred = "stun" end
+		local p_ok = false
+		local p_join = {}
+		for _, sp in ipairs(rprotos) do
+			for w in tostring(sp):lower():gmatch("%S+") do
+				p_join[#p_join + 1] = w
+				if inferred and w == inferred then p_ok = true end
+			end
+		end
+		if not p_ok then
+			return false, string.format(i18n.translate("Skipped: requires sniffed protocol [%s]"), table.concat(p_join, ","))
+		end
+	end
+	return true, nil
+end
+
+function _DIAG_SIM.is_node_no_udp(nid)
+	if not nid or nid == "" or nid:find("^_") then return false end
+	local sec = uci_get(nid)
+	if not sec then return false end
+	local p = tostring(sec.protocol or sec.type or ""):lower()
+	if p == "http" then return true end
+	if tostring(sec.udp_relay or "") == "0" or tostring(sec.udp or "") == "0" then return true end
+	return false
+end
+
 local function diag_domain()
 	local raw_q = api.trim(http.formvalue("target") or "")
 	if raw_q == "" then
@@ -546,12 +757,24 @@ local function diag_domain()
 		end
 	end
 
+	local req_proto = api.trim(http.formvalue("proto") or "tcp"):lower()
+	if req_proto ~= "udp" then req_proto = "tcp" end
+	local req_port = tonumber(http.formvalue("dport") or http.formvalue("port"))
+	if not req_port or req_port < 1 or req_port > 65535 then
+		local url_port = raw_q:match("^%a[%w%+%-%.]*://[^/%?#]+:(%d+)") or (not raw_q:find("://") and not api.is_ip(raw_q) and raw_q:match(":(%d+)$"))
+		req_port = tonumber(url_port) or 443
+	end
+	req_port = math.floor(req_port)
+	local req_src = api.trim(http.formvalue("src") or "")
+	local src_dev, lan_candidates = _DIAG_SIM.collect_lan_context(req_src)
+
 	local node_map = build_node_remark_map()
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
 	local is_rh = api.is_returnhome_mode()
 	local g_node = uci_get("@global[0]", "node") or ""
 	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
 	local kb_active = (api.get_cache_var("SIMPLE_KERNEL_BYPASS") == "1")
+	local custom_override_active = (uci_get("@global_singbox[0]", "custom_override_enable") == "1")
 
 	-- 0. Stage 1 WAN Baseline Connectivity Check (only when service is enabled; < 5ms pure static deduction when paused/offline)
 	local wan_ms = nil
@@ -641,13 +864,25 @@ local function diag_domain()
 	local is_fakeip = (first_v4 ~= nil and first_v4:find("^198%.18%.") ~= nil)
 	local is_chn_ip = (not is_fakeip) and ((first_v4 and is_ip_in_chnroute(first_v4)) or (is_ip_target and is_ip_in_chnroute(clean_target))) or false
 
-	-- 2. Static Rule Deduction
+	-- 2. Router Ingress Gate + Static Rule Step Deduction
 	local matched_rule = ""
 	local matched_detail = ""
 	local verdict = "proxy"
 	local dns_channel = ""
 	local outbound_label = ""
 	local resolved_out_nid = nil
+	local rule_steps = {}
+	local ingress_stage = { state = "ok", detail = req_proto:upper() .. " :" .. tostring(req_port) }
+	local quic_rejected = false
+	local udp_unsupported_warn = false
+	local simple_util = is_shunt and require("luci.kwall.util_simple_shunt") or nil
+	local fakeip_exempt, fakeip_exempt_why = _DIAG_SIM.is_domain_fakeip_exempt(not is_ip_target and clean_target or nil, simple_util, src_dev)
+
+	local function push_step(name, st, detail, out_txt)
+		if #rule_steps < 24 then
+			rule_steps[#rule_steps + 1] = { rule = name, state = st, status = st, detail = detail or "", reason = detail or "", outbound = out_txt or "" }
+		end
+	end
 
 	local function resolve_target_display(nid, auto_kw, eff_def)
 		if not nid or nid == "" or nid == "_default" then nid = eff_def end
@@ -669,127 +904,256 @@ local function diag_domain()
 		return node_map[nid] or nid, "proxy", nid
 	end
 
-	if is_shunt then
-		local simple_util = require "luci.kwall.util_simple_shunt"
-		local snode = uci_get(g_node) or {}
-		local eff_def = simple_util.get_effective_default_node(snode)
-		local global_fake = api.is_fakedns_enabled(snode)
-		local def_lbl_shunt, def_v_shunt, def_id_shunt = resolve_target_display(eff_def, nil, "_direct")
-		local def_fake = global_fake and (def_v_shunt == "proxy")
-		local function apply_cl_hit(cl_hit)
-			if not cl_hit then return false end
-			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" then
-				return false
+	local function format_remote_dns_label(want_fake)
+		if want_fake then
+			if fakeip_exempt then
+				return i18n.translate("Remote DNS") .. " (" .. i18n.translate("Bypassed FakeIP") .. ": " .. tostring(fakeip_exempt_why) .. ")"
 			end
-			matched_rule = cl_hit.rule
-			matched_detail = cl_hit.detail or ""
-			if cl_hit.verdict == "block" then
-				verdict = "block"
-				outbound_label = i18n.translate("Blackhole (Block)")
-				dns_channel = "NOERROR"
-			elseif cl_hit.verdict == "direct" then
-				verdict = "direct"
-				outbound_label = i18n.translate("Direct Connection")
-				dns_channel = i18n.translate("Direct DNS")
-			else
-				verdict = def_v_shunt
-				outbound_label = def_lbl_shunt
-				resolved_out_nid = def_id_shunt
-				dns_channel = def_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
-			end
-			return true
+			return "FakeDNS (198.18.0.0/16)"
 		end
-		apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, { is_returnhome = is_rh, phase = "pre_shunt" }))
-		uci_foreach("simple_shunt_rule", function(r)
-			if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
-			if #(simple_util.to_array(r.sources)) > 0 then return end
-			local ok, why = match_simple_rule_for_target(r, not is_ip_target and clean_target or nil, first_u32)
-			if ok then
-				matched_rule = r.remarks or r[".name"]
-				matched_detail = why or ""
-				outbound_label, verdict, resolved_out_nid = resolve_target_display(r.node, r.auto_keyword, eff_def)
-				if verdict == "direct" then
-					dns_channel = i18n.translate("Direct DNS")
-				elseif verdict == "block" then
-					dns_channel = "NOERROR (" .. i18n.translate("Blackhole (Block)") .. ")"
-				elseif global_fake then
-					dns_channel = "FakeDNS (198.18.0.0/16)"
-				else
-					dns_channel = i18n.translate("Remote DNS")
-				end
-			end
-		end)
-		if matched_rule == "" then
-			apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, { is_returnhome = is_rh, phase = "post_shunt" }))
-		end
-		if matched_rule == "" then
-			local kb_ok = simple_util.check_kernel_bypass_safety(snode)
-			local cn_dns_fb = simple_util.is_cn_dns_fallback_enabled(snode)
-			local is_cn_dom = (not is_ip_target) and cn_dns_fb
-				and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist"))
-			if not is_rh and kb_ok and (is_chn_ip or is_cn_dom) then
-				matched_rule = i18n.translate("Mainland China Domestic Fallback")
-				matched_detail = is_chn_ip and "chnroute" or "geosite/cn"
-				outbound_label = i18n.translate("Direct Connection")
-				verdict = "direct"
-				dns_channel = i18n.translate("Direct DNS")
-			elseif is_rh then
-				matched_rule = "Final (" .. i18n.translate("Return-to-China Scenario") .. ")"
-				outbound_label = i18n.translate("Direct Connection")
-				verdict = "direct"
-				dns_channel = i18n.translate("Direct DNS")
-			else
-				matched_rule = "Final (" .. i18n.translate("Default Outbound") .. ")"
-				outbound_label, verdict, resolved_out_nid = resolve_target_display(eff_def, nil, "_direct")
-				dns_channel = (verdict == "direct" or is_cn_dom or (cn_dns_fb and is_chn_ip)) and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
-			end
-		end
-	else
-		local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
-		local gfw_m = uci_get("@global[0]", "use_gfw_list") or "0"
-		local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
-		local fake_on = (uci_get("@global[0]", "remote_fakedns") == "1")
-		local def_lbl, _, def_id_std = resolve_target_display(g_node, nil, g_node)
-		resolved_out_nid = def_id_std
+		return i18n.translate("Remote DNS")
+	end
 
-		local cl_hit = match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, {
-			is_returnhome = is_rh,
-			phase = "all",
-			use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
-			use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
-			use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
-		})
-		if cl_hit then
-			matched_rule = cl_hit.rule
-			matched_detail = cl_hit.detail or ""
-			if cl_hit.verdict == "block" then
-				verdict = "block"
-				outbound_label = i18n.translate("Blackhole (Block)")
-				dns_channel = "NOERROR"
-			elseif cl_hit.verdict == "direct" then
-				verdict = "direct"
-				outbound_label = i18n.translate("Direct Connection")
-				dns_channel = i18n.translate("Direct DNS")
-			else
+	-- 2A. Evaluate Kernel nftables Ingress / LAN Device ACL / Port Redirection Gate
+	local client_proxy_on = (uci_get("@global[0]", "client_proxy") ~= "0")
+	local localhost_proxy_on = (uci_get("@global[0]", "localhost_proxy") ~= "0")
+	local no_redir_spec = (req_proto == "udp")
+		and (uci_get("@global_forwarding[0]", "udp_no_redir_ports") or "disable")
+		or (uci_get("@global_forwarding[0]", "tcp_no_redir_ports") or "disable")
+	local redir_spec = (req_proto == "udp")
+		and (uci_get("@global_forwarding[0]", "udp_redir_ports") or "1:65535")
+		or (uci_get("@global_forwarding[0]", "tcp_redir_ports") or "22,25,53,80,143,443,853,873,5222,8080,8443,9418")
+
+	if src_dev and not client_proxy_on then
+		matched_rule = i18n.translate("Client Proxy Disabled (LAN Direct)")
+		matched_detail = src_dev.label
+		verdict = "direct"
+		outbound_label = i18n.translate("Direct Connection")
+		dns_channel = i18n.translate("Direct DNS")
+		ingress_stage = { state = "warn", detail = i18n.translate("LAN Transparent Proxy Off") }
+		push_step(matched_rule, "hit", src_dev.label, outbound_label)
+	elseif not src_dev and not localhost_proxy_on and not client_proxy_on then
+		matched_rule = i18n.translate("All Transparent Ingresses Disabled")
+		verdict = "direct"
+		outbound_label = i18n.translate("Direct Connection")
+		dns_channel = i18n.translate("Direct DNS")
+		ingress_stage = { state = "warn", detail = i18n.translate("Explicit Socks/HTTP Only") }
+		push_step(matched_rule, "hit", "client_proxy=0 & localhost_proxy=0", outbound_label)
+	elseif src_dev and src_dev.blocked then
+		matched_rule = i18n.translate("LAN Device ACL (Kernel Direct Bypass)")
+		matched_detail = src_dev.label .. " (" .. tostring(src_dev.kernel_policy) .. ")"
+		verdict = "direct"
+		outbound_label = i18n.translate("Direct Connection")
+		dns_channel = i18n.translate("Direct DNS")
+		ingress_stage = { state = "ok", detail = src_dev.label .. " · " .. i18n.translate("Direct Bypass") }
+		push_step(matched_rule, "hit", matched_detail, outbound_label)
+	elseif src_dev and ((req_proto == "tcp" and src_dev.tcp_ports and not _DIAG_SIM.port_matches_spec(req_port, src_dev.tcp_ports))
+		or (req_proto == "udp" and src_dev.udp_ports and not _DIAG_SIM.port_matches_spec(req_port, src_dev.udp_ports))) then
+		local p_spec = (req_proto == "udp") and src_dev.udp_ports or src_dev.tcp_ports
+		matched_rule = i18n.translate("LAN Device Port Exemption")
+		matched_detail = string.format("%s · %s :%d ∉ [%s]", src_dev.label, req_proto:upper(), req_port, tostring(p_spec))
+		verdict = "direct"
+		outbound_label = i18n.translate("Direct Connection")
+		dns_channel = i18n.translate("Direct DNS")
+		ingress_stage = { state = "ok", detail = req_proto:upper() .. " :" .. tostring(req_port) .. " " .. i18n.translate("Exempted") }
+		push_step(matched_rule, "hit", matched_detail, outbound_label)
+	elseif _DIAG_SIM.port_matches_spec(req_port, no_redir_spec) then
+		matched_rule = string.format("%s %s (:%d)", req_proto:upper(), i18n.translate("Excluded No-Redir Ports"), req_port)
+		matched_detail = tostring(no_redir_spec)
+		verdict = "direct"
+		outbound_label = i18n.translate("Direct Connection")
+		dns_channel = i18n.translate("Direct DNS")
+		ingress_stage = { state = "ok", detail = req_proto:upper() .. " :" .. tostring(req_port) .. " · No-Redir" }
+		push_step(matched_rule, "hit", matched_detail, outbound_label)
+	elseif src_dev and not _DIAG_SIM.port_matches_spec(req_port, redir_spec) then
+		matched_rule = string.format("%s %s (:%d)", req_proto:upper(), i18n.translate("Port Not in Redir Scope"), req_port)
+		matched_detail = i18n.translate("Configured redir ports") .. ": " .. tostring(redir_spec)
+		verdict = "direct"
+		outbound_label = i18n.translate("Direct Connection")
+		dns_channel = i18n.translate("Direct DNS")
+		ingress_stage = { state = "warn", detail = req_proto:upper() .. " :" .. tostring(req_port) .. " · " .. i18n.translate("Unredirected") }
+		push_step(matched_rule, "hit", matched_detail, outbound_label)
+	else
+		ingress_stage = {
+			state = "ok",
+			detail = (src_dev and (src_dev.name ~= "" and src_dev.name or src_dev.ip or src_dev.raw) .. " · " or "") .. req_proto:upper() .. " :" .. tostring(req_port),
+		}
+	end
+
+	-- 2B. Core Routing Rules Evaluation (when traffic enters Sing-Box)
+	if matched_rule == "" then
+		if is_shunt then
+			local snode = uci_get(g_node) or {}
+			local eff_def = simple_util.get_effective_default_node(snode)
+			local global_fake = api.is_fakedns_enabled(snode)
+			local def_lbl_shunt, def_v_shunt, def_id_shunt = resolve_target_display(eff_def, nil, "_direct")
+			local def_fake = global_fake and (def_v_shunt == "proxy")
+			local function apply_cl_hit(cl_hit)
+				if not cl_hit then return false end
+				if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" then
+					return false
+				end
+				matched_rule = cl_hit.rule
+				matched_detail = cl_hit.detail or ""
+				if cl_hit.verdict == "block" then
+					verdict = "block"
+					outbound_label = i18n.translate("Blackhole (Block)")
+					dns_channel = "NOERROR"
+				elseif cl_hit.verdict == "direct" then
+					verdict = "direct"
+					outbound_label = i18n.translate("Direct Connection")
+					dns_channel = i18n.translate("Direct DNS")
+				else
+					verdict = def_v_shunt
+					outbound_label = def_lbl_shunt
+					resolved_out_nid = def_id_shunt
+					dns_channel = format_remote_dns_label(def_fake)
+				end
+				push_step(matched_rule, "hit", matched_detail, outbound_label)
+				return true
+			end
+			apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, { is_returnhome = is_rh, phase = "pre_shunt" }))
+			uci_foreach("simple_shunt_rule", function(r)
+				if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
+				local r_title = r.remarks or r[".name"]
+				local srcs = simple_util.to_array(r.sources)
+				local has_srcs = (#srcs > 0)
+				local has_t_sel = _DIAG_SIM.rule_has_target_selectors(r, simple_util)
+				local net_ok, net_skip_why = _DIAG_SIM.check_rule_net_port_proto(r, req_proto, req_port, simple_util)
+				local t_ok, t_why = false, nil
+				if has_t_sel then
+					t_ok, t_why = match_simple_rule_for_target(r, not is_ip_target and clean_target or nil, first_u32, is_ip_target and clean_target or first_v4)
+				else
+					t_ok, t_why = true, i18n.translate("All traffic from matched source/port")
+				end
+
+				if has_srcs then
+					if not src_dev then
+						if t_ok and net_ok then
+							push_step(r_title, "skip", i18n.translate("Device-scoped rule (pick LAN device above to match)") .. ": " .. table.concat(srcs, ", "))
+						end
+						return
+					end
+					local s_ok, s_tok = _DIAG_SIM.match_sources(src_dev, srcs)
+					if not s_ok then
+						if t_ok and net_ok then
+							push_step(r_title, "skip", string.format(i18n.translate("Skipped: source %s not in [%s]"), tostring(src_dev.ip or src_dev.raw), table.concat(srcs, ", ")))
+						end
+						return
+					end
+					t_why = (t_why and t_why ~= "" and (t_why .. " · ") or "") .. "src: " .. tostring(s_tok)
+				end
+
+				if not net_ok then
+					if t_ok then push_step(r_title, "skip", net_skip_why) end
+					return
+				end
+
+				if t_ok then
+					matched_rule = r_title
+					matched_detail = t_why or ""
+					outbound_label, verdict, resolved_out_nid = resolve_target_display(r.node, r.auto_keyword, eff_def)
+					if verdict == "direct" then
+						dns_channel = i18n.translate("Direct DNS")
+					elseif verdict == "block" then
+						dns_channel = "NOERROR (" .. i18n.translate("Blackhole (Block)") .. ")"
+					else
+						dns_channel = format_remote_dns_label(global_fake)
+					end
+					push_step(matched_rule, "hit", matched_detail, outbound_label)
+				end
+			end)
+			if matched_rule == "" then
+				apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, { is_returnhome = is_rh, phase = "post_shunt" }))
+			end
+			if matched_rule == "" then
+				local kb_ok = simple_util.check_kernel_bypass_safety(snode)
+				local cn_dns_fb = simple_util.is_cn_dns_fallback_enabled(snode)
+				local is_cn_dom = (not is_ip_target) and cn_dns_fb
+					and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist"))
+				if not is_rh and kb_ok and (is_chn_ip or is_cn_dom) then
+					matched_rule = i18n.translate("Mainland China Domestic Fallback")
+					matched_detail = is_chn_ip and "chnroute" or "geosite/cn"
+					outbound_label = i18n.translate("Direct Connection")
+					verdict = "direct"
+					dns_channel = i18n.translate("Direct DNS")
+				elseif is_rh then
+					matched_rule = "Final (" .. i18n.translate("Return-to-China Scenario") .. ")"
+					outbound_label = i18n.translate("Direct Connection")
+					verdict = "direct"
+					dns_channel = i18n.translate("Direct DNS")
+				else
+					matched_rule = "Final (" .. i18n.translate("Default Outbound") .. ")"
+					outbound_label, verdict, resolved_out_nid = resolve_target_display(eff_def, nil, "_direct")
+					dns_channel = (verdict == "direct" or is_cn_dom or (cn_dns_fb and is_chn_ip)) and i18n.translate("Direct DNS") or format_remote_dns_label(global_fake)
+				end
+				push_step(matched_rule, "hit", matched_detail, outbound_label)
+			end
+		else
+			local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+			local gfw_m = uci_get("@global[0]", "use_gfw_list") or "0"
+			local tcp_m = uci_get("@global[0]", (req_proto == "udp") and "udp_proxy_mode" or "tcp_proxy_mode") or uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
+			local fake_on = (uci_get("@global[0]", "remote_fakedns") == "1")
+			local def_lbl, _, def_id_std = resolve_target_display(g_node, nil, g_node)
+			resolved_out_nid = def_id_std
+
+			local cl_hit = match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, {
+				is_returnhome = is_rh,
+				phase = "all",
+				use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
+				use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
+				use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
+			})
+			if cl_hit then
+				matched_rule = cl_hit.rule
+				matched_detail = cl_hit.detail or ""
+				if cl_hit.verdict == "block" then
+					verdict = "block"
+					outbound_label = i18n.translate("Blackhole (Block)")
+					dns_channel = "NOERROR"
+				elseif cl_hit.verdict == "direct" then
+					verdict = "direct"
+					outbound_label = i18n.translate("Direct Connection")
+					dns_channel = i18n.translate("Direct DNS")
+				else
+					verdict = "proxy"
+					outbound_label = def_lbl
+					dns_channel = format_remote_dns_label(fake_on)
+				end
+			elseif gfw_m == "1" and not is_ip_target and domain_in_list_file(clean_target, "/usr/share/kwall/rules/gfwlist") then
+				matched_rule = "gfwlist"
 				verdict = "proxy"
 				outbound_label = def_lbl
-				dns_channel = fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
+				dns_channel = format_remote_dns_label(fake_on)
+			elseif chn_m ~= "0" and ((not is_ip_target and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist"))) or is_chn_ip) then
+				matched_rule = is_chn_ip and "chnroute" or "chnlist"
+				verdict = (chn_m == "proxy") and "proxy" or "direct"
+				outbound_label = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
+				dns_channel = (verdict == "proxy") and i18n.translate("Remote DNS") or i18n.translate("Direct DNS")
+			else
+				matched_rule = "Final"
+				verdict = (tcp_m ~= "disable") and "proxy" or "direct"
+				outbound_label = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
+				dns_channel = (verdict == "proxy") and format_remote_dns_label(fake_on) or i18n.translate("Direct DNS")
 			end
-		elseif gfw_m == "1" and not is_ip_target and domain_in_list_file(clean_target, "/usr/share/kwall/rules/gfwlist") then
-			matched_rule = "gfwlist"
-			verdict = "proxy"
-			outbound_label = def_lbl
-			dns_channel = fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
-		elseif chn_m ~= "0" and ((not is_ip_target and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist"))) or is_chn_ip) then
-			matched_rule = is_chn_ip and "chnroute" or "chnlist"
-			verdict = (chn_m == "proxy") and "proxy" or "direct"
-			outbound_label = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
-			dns_channel = (verdict == "proxy") and i18n.translate("Remote DNS") or i18n.translate("Direct DNS")
-		else
-			matched_rule = "Final"
-			verdict = (tcp_m ~= "disable") and "proxy" or "direct"
-			outbound_label = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
-			dns_channel = (verdict == "proxy") and (fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")) or i18n.translate("Direct DNS")
+			push_step(matched_rule, "hit", matched_detail, outbound_label)
+		end
+
+		-- 2C. Post-Route UDP / QUIC Policy Evaluation
+		if req_proto == "udp" and verdict == "proxy" then
+			local udp_drop_spec = uci_get("@global_forwarding[0]", "udp_proxy_drop_ports") or "443"
+			local is_udp_dropped = (udp_drop_spec ~= "disable" and udp_drop_spec ~= "0" and udp_drop_spec ~= "")
+				and ((udp_drop_spec == "1" and req_port == 443) or _DIAG_SIM.port_matches_spec(req_port, udp_drop_spec))
+			if is_udp_dropped then
+				quic_rejected = true
+				verdict = "block"
+				matched_detail = (matched_detail ~= "" and (matched_detail .. " · ") or "") .. "udp_proxy_drop_ports=" .. tostring(udp_drop_spec)
+				matched_rule = matched_rule .. " → " .. i18n.translate("Disable Proxy QUIC (UDP 443)")
+				outbound_label = i18n.translate("QUIC Fast-Reject (Browser Auto-Fallbacks to TCP 443)")
+				push_step(i18n.translate("Disable Proxy QUIC (UDP 443)"), "hit", "UDP :443 ICMP/RST fast-reject", outbound_label)
+			elseif _DIAG_SIM.is_node_no_udp(resolved_out_nid) then
+				udp_unsupported_warn = true
+			end
 		end
 	end
 
@@ -797,11 +1161,14 @@ local function diag_domain()
 	local ip_tag = is_fakeip and "FakeIP (198.18.0.0/16)"
 		or (is_chn_ip and i18n.translate("Mainland China IP (chnroute)") or ((#resolved_ips > 0) and i18n.translate("Overseas / Non-CN IP") or i18n.translate("Not resolved")))
 
-	-- 3. Live End-to-End HTTP Handshake Probe (<= 2.4s budget + node-entry vs target attribution on failure)
+	-- 3. Live End-to-End HTTP Handshake Probe (<= 2.4s budget + custom TCP port awareness; skipped on UDP simulation)
 	local http_code, handshake_ms = nil, nil
 	local node_entry_ok, node_entry_ms = nil, nil
-	if g_enabled and verdict ~= "block" then
-		local probe_u = "https://" .. clean_target
+	if g_enabled and verdict ~= "block" and req_proto == "tcp" then
+		local probe_scheme = (req_port == 80 or req_port == 8080) and "http://" or "https://"
+		local probe_host = clean_target:find(":", 1, true) and ("[" .. clean_target .. "]") or clean_target
+		local default_p = (probe_scheme == "http://") and 80 or 443
+		local probe_u = probe_scheme .. probe_host .. ((req_port ~= default_p) and (":" .. tostring(req_port)) or "")
 		local proxy_arg = ""
 		local g_socks = api.get_cache_var("GLOBAL_SOCKS_server")
 		if verdict == "proxy" and g_socks and g_socks ~= "" then
@@ -870,7 +1237,13 @@ local function diag_domain()
 				end
 				if hit then
 					match_cnt = match_cnt + 1
-					best_conn = c
+					local c_sip = tostring(md.sourceIP or "")
+					local c_net = tostring(md.network or "tcp"):lower()
+					local c_dp = tonumber(md.destinationPort)
+					local exact_ctx = ((not src_dev or src_dev.ip == "" or c_sip == src_dev.ip) and c_net == req_proto and (not c_dp or c_dp == req_port))
+					if not best_conn or exact_ctx then
+						best_conn = c
+					end
 				end
 			end
 			if best_conn then
@@ -908,6 +1281,7 @@ local function diag_domain()
 			ms = wan_ms,
 			detail = wan_ok and (wan_ms .. " ms") or i18n.translate("WAN Unreachable"),
 		},
+		ingress = ingress_stage,
 		dns = is_ip_target and {
 			state = "skip",
 			detail = i18n.translate("Pure IP Target"),
@@ -931,9 +1305,18 @@ local function diag_domain()
 		outbound = (not g_enabled) and {
 			state = "warn",
 			detail = i18n.translate("Service Stopped"),
+		} or (quic_rejected and {
+			state = "ok",
+			detail = i18n.translate("QUIC Rejected → Auto TCP 443"),
 		} or ((verdict == "block") and {
 			state = "skip",
 			detail = i18n.translate("Blocked by Rule"),
+		} or (udp_unsupported_warn and {
+			state = "warn",
+			detail = i18n.translate("Outbound Disables UDP Relay"),
+		} or ((req_proto == "udp") and {
+			state = "skip",
+			detail = i18n.translate("UDP Simulation (HTTPS Probe Skipped)"),
 		} or (http_code and {
 			state = "ok",
 			ms = handshake_ms,
@@ -949,7 +1332,7 @@ local function diag_domain()
 		} or {
 			state = wan_ok and "warn" or "fail",
 			detail = wan_ok and i18n.translate("HTTPS Handshake Timeout") or i18n.translate("WAN Offline"),
-		})))),
+		}))))))),
 	}
 
 	http_write_json({
@@ -973,6 +1356,19 @@ local function diag_domain()
 		handshake_ms = handshake_ms,
 		live_trace = live_trace,
 		pipeline = pipeline,
+		rule_steps = rule_steps,
+		sim_context = {
+			proto = req_proto,
+			dport = req_port,
+			src = src_dev and (src_dev.ip ~= "" and src_dev.ip or src_dev.raw) or "",
+			src_label = src_dev and src_dev.label or "",
+		},
+		lan_candidates = lan_candidates,
+		custom_override_active = custom_override_active,
+		quic_rejected = quic_rejected,
+		quic_drop_blocked = quic_rejected,
+		udp_unsupported_warn = udp_unsupported_warn,
+		outbound_udp_unsupported = udp_unsupported_warn,
 	})
 end
 
@@ -1303,6 +1699,7 @@ local function build_compact_unlock_badges(items)
 			local pill_txt = (cc ~= "") and (code .. "·" .. cc) or code
 			badges[#badges + 1] = {
 				id = it.id,
+				key = it.id,
 				code = code,
 				cc = cc,
 				text = pill_txt,
@@ -1332,9 +1729,6 @@ local function unlock_probe()
 	local raw_only = api.trim(http.formvalue("only") or ""):lower()
 	local only_svc = _VALID_UNLOCK_ONLY[raw_only] or ""
 	local req_node = api.trim(http.formvalue("node_id") or "")
-	if req_node ~= "" then
-		only_svc = ""
-	end
 	local per_node_sec = nil
 	if req_node ~= "" then
 		if not req_node:match("^[%w_%-]+$") then
@@ -1364,7 +1758,14 @@ local function unlock_probe()
 		if not force and fs.access(api.UNLOCK_NODES_CACHE_PATH) then
 			local ok_nc, nc_tbl = pcall(jsonParse, fs.readfile(api.UNLOCK_NODES_CACHE_PATH) or "")
 			local hit = ok_nc and type(nc_tbl) == "table" and nc_tbl[req_node]
-			if type(hit) == "table" and hit.sig == node_sig and type(hit.items) == "table" then
+			local has_req_svc = true
+			if only_svc ~= "" and type(hit) == "table" and type(hit.items) == "table" then
+				has_req_svc = false
+				for _, it in ipairs(hit.items) do
+					if type(it) == "table" and it.id == only_svc and it.state ~= "failed" then has_req_svc = true; break end
+				end
+			end
+			if has_req_svc and type(hit) == "table" and hit.sig == node_sig and type(hit.items) == "table" then
 				local ttl = hit.has_failed and 20 or 1800
 				if (os.time() - (tonumber(hit.ts) or 0)) < ttl then
 					http_write_json({
@@ -1415,10 +1816,11 @@ local function unlock_probe()
 
 	if per_node_sec then
 		local run_out = api.trim(luci.sys.exec(string.format(
-			"/usr/share/kwall/test.sh unlock_test_node %s %s %s 2>/dev/null",
+			"/usr/share/kwall/test.sh unlock_test_node %s %s %s %s 2>/dev/null",
 			util.shellquote(req_node),
 			util.shellquote(tmp_dir),
-			ua
+			ua,
+			util.shellquote(only_svc)
 		)) or "")
 		if run_out:find("^ERR:") then
 			luci.sys.call("rm -rf " .. util.shellquote(tmp_dir) .. " 2>/dev/null")
@@ -1775,8 +2177,20 @@ local function unlock_probe()
 			end
 		end
 		local merged = {}
-		local prev_tbl = fs.access(cache_path) and jsonParse(fs.readfile(cache_path) or "") or nil
-		local base_items = (type(prev_tbl) == "table" and prev_tbl.node == cache_sig and type(prev_tbl.items) == "table") and prev_tbl.items or {}
+		local base_items = {}
+		if per_node_sec then
+			local node_sig = api.get_node_unlock_sig and api.get_node_unlock_sig(per_node_sec) or req_node
+			if fs.access(api.UNLOCK_NODES_CACHE_PATH) then
+				local ok_nc, nc_tbl = pcall(jsonParse, fs.readfile(api.UNLOCK_NODES_CACHE_PATH) or "")
+				local hit = ok_nc and type(nc_tbl) == "table" and nc_tbl[req_node]
+				if type(hit) == "table" and hit.sig == node_sig and type(hit.items) == "table" then
+					base_items = hit.items
+				end
+			end
+		else
+			local prev_tbl = fs.access(cache_path) and jsonParse(fs.readfile(cache_path) or "") or nil
+			base_items = (type(prev_tbl) == "table" and prev_tbl.node == cache_sig and type(prev_tbl.items) == "table") and prev_tbl.items or {}
+		end
 		local replaced = false
 		for _, old_it in ipairs(base_items) do
 			if type(old_it) == "table" and old_it.id == only_svc and fresh_item then

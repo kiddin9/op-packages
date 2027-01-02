@@ -8,7 +8,7 @@
 'require dom';
 'require view';
 'require form';
-'require session';
+'require daeuniverse.navigation as navigation';
 'require daeuniverse.editor as editor';
 
 function showNotification(title, children, type, timeout) {
@@ -88,7 +88,7 @@ var callGetLog = rpc.declare({
 var callClearLog = rpc.declare({
 	object: 'luci.daeuniverse',
 	method: 'clear_log',
-	expect: { success: true }
+	expect: { }
 });
 
 var callDashboardInfo = rpc.declare({
@@ -224,47 +224,34 @@ function checkOperationResult(resp) {
 	return resp;
 }
 
+var messages = {
+	dae_not_installed: _('/usr/bin/dae is not installed'),
+	dae_validate_failed: _('dae configuration validation failed'),
+	invalid_core: _('Invalid core'),
+	core_not_installed: _('Selected core is not installed'),
+	layout_unmanaged: _('Entry file should only contain include { config.d/*.dae api.dae } for kdae managed editing.'),
+	reload_failed: _('Failed to reload service'),
+	restart_failed: _('Failed to restart service'),
+	invalid_url: _('Invalid URL'),
+	unsafe_target: _('Refusing to deploy to an unsafe target directory'),
+	script_missing: _('Download script not found'),
+	download_busy: _('A dashboard download is already running.'),
+	download_failed: _('Failed to start download task'),
+	log_clear_failed: _('Failed to clear logs'),
+	invalid_dashboard_type: _('Invalid dashboard type'),
+	native_secret_required: _('native_api.config_write requires secret or password_auth.'),
+	native_listen_not_numeric: _('native_api.listen must be a numeric IP:port (for example 0.0.0.0:9527).')
+};
+
 function msgText(res, fallback) {
-	var d = (res && res.detail) ? String(res.detail) : '';
-
-	if (res && res.code) {
-		switch (res.code) {
-		case 'dae_not_installed':
-			return _('/usr/bin/dae is not installed');
-		case 'dae_validate_failed':
-			return _('dae configuration validation failed') + (d ? ': ' + d : '');
-		case 'invalid_core':
-			return _('Invalid core') + (d ? ': ' + d : '');
-		case 'core_not_installed':
-			return _('Selected core is not installed') + (d ? ': ' + d : '');
-		case 'layout_unmanaged':
-			return _('Entry file should only contain include { config.d/*.dae api.dae } for kdae managed editing.') + (d ? ' (' + d + ')' : '');
-		case 'reload_failed':
-			return _('Failed to reload service');
-		case 'restart_failed':
-			return _('Failed to restart service');
-		case 'invalid_url':
-			return _('Invalid URL');
-		case 'unsafe_target':
-			return _('Refusing to deploy to an unsafe target directory');
-		case 'script_missing':
-			return _('Download script not found') + (d ? ': ' + d : '');
-		case 'download_busy':
-			return _('A dashboard download is already running.');
-		case 'download_failed':
-			return _('Failed to start download task');
-		case 'log_clear_failed':
-			return _('Failed to clear logs');
-		case 'invalid_dashboard_type':
-			return _('Invalid dashboard type');
-		case 'native_secret_required':
-			return _('native_api.config_write requires secret or password_auth.');
-		case 'native_listen_not_numeric':
-			return _('native_api.listen must be a numeric IP:port (for example 0.0.0.0:9527).');
-		}
-	}
-
-	return (res && res.message) || fallback;
+	if (!res || !Object.prototype.hasOwnProperty.call(messages, res.code))
+		return (res && res.message) || fallback;
+	var message = messages[res.code];
+	if (!res.detail) return message;
+	if (res.code === 'layout_unmanaged') return message + ' (' + res.detail + ')';
+	if ([ 'dae_validate_failed', 'invalid_core', 'core_not_installed', 'script_missing' ].indexOf(res.code) !== -1)
+		return message + ': ' + res.detail;
+	return message;
 }
 
 function switchDashboardAndWait(type, deferApply, core, uiDir) {
@@ -276,92 +263,6 @@ function switchDashboardAndWait(type, deferApply, core, uiDir) {
 		}
 		checkOperationResult(resp);
 		return { pending: !!resp.pending_download, running: resp.status ? !!resp.status.running : null };
-	});
-}
-
-var DOWNLOAD_MAX_TICKS = 900;
-
-function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
-	progressWrap.style.display = 'block';
-	logBox.innerText = _('Initializing download task...\n');
-
-	var ticks = 0, pollFn = null;
-	var statusError = false, logBeforeError = '';
-
-	function stop() {
-		if (pollFn) {
-			poll.remove(pollFn);
-			pollFn = null;
-		}
-	}
-
-	function fail(message) {
-		stop();
-		if (message) {
-			logBox.innerText += message + '\n';
-			logBox.scrollTop = logBox.scrollHeight;
-		}
-		if (onFinish)
-			onFinish(false);
-	}
-
-	callDownloadDashboard(url, type).then(function(resp) {
-		if (!resp || resp.success !== true || !resp.task_id) {
-			fail(_('Failed to trigger download:') + ' ' + (resp ? msgText(resp, _('Unknown error')) : _('Unknown error')));
-			return;
-		}
-
-		pollFn = function() {
-			if (!document.body.contains(progressWrap)) {
-				stop();
-				return Promise.resolve();
-			}
-
-			if (++ticks > DOWNLOAD_MAX_TICKS) {
-				fail(_('Download did not finish in time.'));
-				return Promise.resolve();
-			}
-
-			return callDownloadStatus(resp.task_id).then(function(sResp) {
-				if (!pollFn) return;
-				if (!sResp || typeof sResp.status !== 'string' || !sResp.status)
-					throw new Error(_('Unknown error'));
-
-				if (statusError) {
-					logBox.innerText = logBeforeError;
-					statusError = false;
-				}
-
-				if (sResp.log) {
-					logBox.innerText = sResp.log;
-					logBox.scrollTop = logBox.scrollHeight;
-				}
-
-				if (sResp.status === 'SUCCESS') {
-					stop();
-					logBox.scrollTop = logBox.scrollHeight;
-					if (onFinish)
-						onFinish(true, resp.target_dir);
-				} else if (sResp.status === 'FAILED') {
-					fail(null);
-				} else if (sResp.status === 'BUSY') {
-					fail(_('A dashboard download is already running.'));
-				} else if (sResp.status === 'SUPERSEDED') {
-					fail(_('Download status is no longer available for this task.'));
-				}
-			}).catch(function(err) {
-				if (!pollFn) return;
-				if (!statusError) logBeforeError = logBox.innerText;
-				statusError = true;
-				logBox.innerText = logBeforeError + '\n' + _('Failed to fetch download status:') + ' ' +
-					(err.message || err) + ' ' + _('Retrying automatically.');
-				logBox.scrollTop = logBox.scrollHeight;
-			});
-		};
-
-		poll.add(pollFn, 1);
-	}).catch(function(err) {
-		fail(_('Download error:') + ' ' + (err.message || err));
 	});
 }
 
@@ -391,6 +292,7 @@ function bindConfigSave(m, core) {
 				return callSaveConfig(core, files).then(function(resp) {
 					if (!resp || resp.success !== true)
 						throw new Error(msgText(resp, _('Failed to save configuration')));
+					m._configDirty = true;
 					files.forEach(function(file) { m._loadedConfig[file.path] = file.content; });
 					m._pendingConfig = {};
 				});
@@ -399,7 +301,7 @@ function bindConfigSave(m, core) {
 	};
 }
 
-function configFileOption(m, o, path, onChange) {
+function configFileOption(m, o, path) {
 	o.load = function() {
 		delete m._loadedConfig[path];
 		return readFile(path).then(function(content) {
@@ -419,8 +321,6 @@ function configFileOption(m, o, path, onChange) {
 			return;
 		}
 		m._pendingConfig[path] = content;
-		m._configDirty = true;
-		if (onChange) onChange();
 	};
 	o.remove = function(section_id) {
 		return this.write(section_id, '');
@@ -533,40 +433,21 @@ function createConfigFileView(filesOrPath, mapTitle, mapDesc, fieldTitle, succes
 	});
 }
 
-var ADVANCED_TABS = [ 'dns', 'node', 'route' ];
-var MENU_BASE_KEY = 'daeu-menu-base';
-var MENU_STATE_KEY = 'daeu-menu-state';
 
 function daeSettings() {
 	return uci.get_first('daeuniverse', 'daeuniverse') || {};
 }
 
 function getHiddenTabs() {
-	var settings = daeSettings();
-	var hidden = [];
-
-	if (settings.advanced !== '1' || hasMergedHonkLayout())
-		hidden = hidden.concat(ADVANCED_TABS);
-
-	if (settings.dashboard === 'none')
-		hidden.push('api');
-
-	return hidden;
+	return navigation.tabs.filter(hiddenTabReason);
 }
 
 function hiddenTabReason(tab) {
+	if (navigation.tabs.indexOf(tab) === -1) return null;
 	var settings = daeSettings();
-
-	if (tab && ADVANCED_TABS.indexOf(tab) !== -1 && settings.advanced !== '1')
-		return 'advanced';
-
-	if (tab && ADVANCED_TABS.indexOf(tab) !== -1 && hasMergedHonkLayout())
-		return 'layout';
-
-	if (tab === 'api' && settings.dashboard === 'none')
-		return 'dashboard';
-
-	return null;
+	if (tab === 'api') return settings.dashboard === 'none' ? 'dashboard' : null;
+	if (settings.advanced !== '1') return 'advanced';
+	return hasMergedHonkLayout() ? 'layout' : null;
 }
 
 function currentTab() {
@@ -576,103 +457,11 @@ function currentTab() {
 	return (dispatch.length > 3) ? dispatch[3] : (fromUrl ? fromUrl[1] : '');
 }
 
-function daeuMenuNode(tree) {
-	var node = tree;
-
-	[ 'admin', 'services', 'daeuniverse' ].forEach(function(name) {
-		node = (node && node.children) ? node.children[name] : null;
-	});
-
-	return node || null;
-}
-
-function hideMenuEntries(hidden) {
-	var state = hidden.join(',');
-
-	return ui.menu.load().then(function(tree) {
-		if (!L.isObject(tree) || !L.isObject(tree.children))
-			return;
-
-		var cached = session.getLocalData('menu');
-		var base = session.getLocalData(MENU_BASE_KEY);
-
-		if (!L.isObject(cached) || !L.isObject(base)) {
-			base = JSON.parse(JSON.stringify(tree));
-			session.setLocalData(MENU_BASE_KEY, base);
-		}
-
-		if (L.isObject(cached) && session.getLocalData(MENU_STATE_KEY) === state)
-			return;
-
-		var filtered = JSON.parse(JSON.stringify(base));
-		var root = daeuMenuNode(filtered);
-
-		if (root && L.isObject(root.children)) {
-			hidden.forEach(function(name) {
-				if (root.children[name])
-					root.children[name].satisfied = false;
-			});
-		}
-
-		ui.menu.menu = filtered;
-
-		session.setLocalData('menu', filtered);
-		session.setLocalData(MENU_STATE_KEY, state);
-	}).catch(function() {});
-}
-
-function hideTabLinks(hidden) {
-	var allTargets = {};
-	ADVANCED_TABS.concat(['api']).forEach(function(name) {
-		allTargets[L.url('admin', 'services', 'daeuniverse', name)] = hidden.indexOf(name) !== -1;
-	});
-
-	document.querySelectorAll('a[href]').forEach(function(link) {
-		if (link.closest('#view') || !(link.pathname in allTargets))
-			return;
-
-		var el = link.closest('li') || link;
-		if (allTargets[link.pathname]) {
-			el.style.setProperty('display', 'none', 'important');
-		} else {
-			el.style.removeProperty('display');
-		}
-	});
-}
-
-var lateLinks = null;
-
-function watchLateLinks() {
-	if (lateLinks || !window.MutationObserver)
-		return;
-
-	var queued = false;
-
-	lateLinks = new MutationObserver(function() {
-		if (queued)
-			return;
-
-		queued = true;
-
-		window.setTimeout(function() {
-			queued = false;
-			hideTabLinks(getHiddenTabs());
-		}, 100);
-	});
-
-	lateLinks.observe(document.body, { childList: true, subtree: true });
-}
-
 function applyTabVisibility() {
 	return uci.load('daeuniverse').then(function() {
 		return getConfiguredCore() === 'honk' ? loadHonkLayout() : null;
 	}).then(function() {
-		var hidden = getHiddenTabs();
-
-		hideTabLinks(hidden);
-		watchLateLinks();
-
-		return hideMenuEntries(hidden);
+		return navigation.update(getHiddenTabs());
 	}).catch(function() {
 	});
 }
@@ -771,7 +560,6 @@ return baseclass.extend({
 	bindCodeMirrorToMap: bindCodeMirrorToMap,
 	renderStatusHeader: renderStatusHeader,
 	createConfigFileView: createConfigFileView,
-	triggerDashboardDownload: triggerDashboardDownload,
 	switchDashboardAndWait: switchDashboardAndWait,
 	isServiceEnabled: isServiceEnabled,
 	getConfiguredCore: getConfiguredCore,

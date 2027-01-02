@@ -67,6 +67,11 @@ prepare_dirs() {
 			chown "$u:$g" "$run_dir/$f"
 		done
 		chown "root:$g" /etc/lookout; chmod 0750 /etc/lookout
+		# The web server signs read-only phone credentials. Only this subdirectory
+		# is writable. Keep its contents private, including across a reboot.
+		if [ ! -L /etc/lookout/mobile ] && mkdir -p /etc/lookout/mobile; then
+			chmod 0700 /etc/lookout/mobile && chown "$u:$g" /etc/lookout/mobile
+		fi
 		[ -d "$data_dir" ] && { chown "root:$g" "$data_dir"; chmod 0750 "$data_dir"; }
 		for f in "$data_dir/key" /etc/lookout/key /etc/lookout/feed.hash; do
 			[ -f "$f" ] && { chown "root:$g" "$f"; chmod 0640 "$f"; }

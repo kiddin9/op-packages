@@ -261,7 +261,7 @@ function run_check(mgr, started) {
 	let feed_warning = (update_rc !== 0 && ok);
 	let now = time();
 
-	write_state({
+	let saved = write_state({
 		v: 1,
 		status: ok ? 'done' : 'failed',
 		action: 'check',
@@ -277,7 +277,7 @@ function run_check(mgr, started) {
 		exit_code: ok ? 0 : update_rc !== 0 ? update_rc : query_rc,
 		upgraded: []
 	});
-	return ok ? 0 : 1;
+	return ok && saved ? 0 : 1;
 }
 
 function run_upgrade(mgr, started) {
@@ -311,12 +311,11 @@ function run_upgrade(mgr, started) {
 
 	if (!length(targets)) {
 		append_log('All installed Vantage packages are already up to date.');
-		write_state({
+		return write_state({
 			v: 1, status: 'done', action: 'upgrade', manager: mgr,
 			started_at: started, finished_at: time(), checked_at: checked_at,
 			available: avail, feed_warning: false, error: null, exit_code: 0, upgraded: []
-		});
-		return 0;
+		}) ? 0 : 1;
 	}
 
 	// No room to save this, then none for how it ends: change nothing.
@@ -383,7 +382,7 @@ function run_upgrade(mgr, started) {
 
 	// Not saved, the job stays 'running' without its lock: status() tells
 	// that from a job that is, and never offers the same upgrade again.
-	write_state({
+	let saved = write_state({
 		v: 1,
 		status: ok ? 'done' : 'failed',
 		action: 'upgrade',
@@ -397,7 +396,7 @@ function run_upgrade(mgr, started) {
 		exit_code: rc,
 		upgraded: upgraded
 	});
-	return ok ? 0 : 1;
+	return ok && saved ? 0 : 1;
 }
 
 let action = ARGV[0];
