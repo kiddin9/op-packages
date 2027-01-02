@@ -5,6 +5,7 @@ import * as fs from 'fs';
 
 const BIN = '/usr/bin/rddnsd';
 const SOCK = '/var/run/rddns/control.sock';
+const LOG_FILE = '/var/log/rddns.log';
 
 const ALLOWED_CTL_METHODS = {
 	get_health: true,
@@ -82,7 +83,7 @@ function get_rogue_pid(managed_pid) {
 	if (out == '')
 		return null;
 
-	for (let pid in split(out, /\s+/)) {
+	for (let pid in split(out, /[ \t\r\n]+/)) {
 		if (pid != '' && (managed_pid == null || pid != ('' + managed_pid)))
 			return int(pid);
 	}
@@ -146,25 +147,65 @@ const methods = {
 			if (lines > 1000) lines = 1000;
 
 			let level = lc(trim(req.args?.level ?? ''));
-			let cmd = 'logread -e rddns | tail -n ' + lines;
-			let p = fs.popen(cmd, 'r');
+			let tag = (level == 'error' || level == 'warn' || level == 'info' || level == 'debug')
+				? ('[' + uc(level) + ']')
+				: '';
+
 			let raw = '';
-			if (p) {
-				raw = p.read('all') || '';
-				p.close();
-			}
-
-			if (level == 'error' || level == 'warn' || level == 'info' || level == 'debug') {
-				let tag = '[' + uc(level) + ']';
-				let filtered = [];
-				for (let line in split(raw, '\n')) {
-					if (index(line, tag) >= 0)
-						push(filtered, line);
+			let source = 'file';
+			let truncated = false;
+			if (fs.access(LOG_FILE, 'r')) {
+				let st = fs.stat(LOG_FILE);
+				if (st && st.size > 65536) {
+					truncated = true;
+					let p = fs.popen('tail -c 65536 ' + LOG_FILE + ' 2>/dev/null', 'r');
+					if (p) {
+						raw = p.read('all') || '';
+						p.close();
+					}
+				} else {
+					raw = fs.readfile(LOG_FILE) || '';
 				}
-				raw = join('\n', filtered);
+			} else {
+				source = 'syslog';
+				let p = fs.popen('logread -e rddns | tail -n ' + lines, 'r');
+				if (p) {
+					raw = p.read('all') || '';
+					p.close();
+				}
 			}
 
-			return { ok: true, log: raw };
+			let out_lines = [];
+			if (raw != '') {
+				let all_lines = split(raw, '\n');
+				let start_idx = (truncated && length(all_lines) > 1) ? 1 : 0;
+				for (let i = start_idx; i < length(all_lines); i++) {
+					let line = replace(all_lines[i], /\r$/, '');
+					if (line == '')
+						continue;
+					if (tag != '' && index(line, tag) < 0)
+						continue;
+					push(out_lines, line);
+				}
+				if (length(out_lines) > lines)
+					out_lines = slice(out_lines, length(out_lines) - lines);
+			}
+
+			return {
+				ok: true,
+				source: source,
+				logs: out_lines,
+				log: join('\n', out_lines)
+			};
+		}
+	},
+
+	clear_log: {
+		call: function() {
+			if (!fs.access(LOG_FILE, 'f'))
+				return { ok: true, cleared: false };
+			let ok = fs.writefile(LOG_FILE, '') != null;
+			return { ok: ok, cleared: ok };
 		}
 	},
 

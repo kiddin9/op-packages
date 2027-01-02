@@ -19,14 +19,23 @@ msgstr "放行直连"
 msgid "Action"
 msgstr "动作"
 
+msgid "Active interfaces"
+msgstr "生效接口"
+
 msgid "Add rule"
 msgstr "添加规则"
 
 msgid "Advanced"
 msgstr "高级"
 
+msgid "Also probe UDP DNS availability on the configured proxy DNS port when DNS redirection is enabled."
+msgstr "启用 DNS 转发时，额外探测所配代理 DNS 端口的 UDP 可用性。"
+
 msgid "At least one of TCP or UDP diversion must be enabled."
 msgstr "TCP 和 UDP 分流至少需要启用一项。"
+
+msgid "Auto (all non-WAN interfaces)"
+msgstr "自动（除 WAN 外所有接口）"
 
 msgid "Auto generate"
 msgstr "自动生成"
@@ -67,6 +76,15 @@ msgstr "清空日志"
 msgid "Clear logs?"
 msgstr "确定要清空日志吗？"
 
+msgid "Consecutive probe failures required before falling back to direct routing."
+msgstr "连续探测失败达到此次数后触发热降级直连。"
+
+msgid "Consecutive probe successes required before restoring proxy diversion."
+msgstr "连续探测成功达到此次数后自动恢复代理分流。"
+
+msgid "Control IPv6 DNS responses or forwarding to prevent overseas IPv6 traffic from bypassing IPv4 diversion."
+msgstr "控制 IPv6 解析或公网转发，避免海外 IPv6 流量绕过 IPv4 分流。"
+
 msgid "Copied"
 msgstr "已复制"
 
@@ -79,9 +97,6 @@ msgstr "复制状态"
 msgid "Counter"
 msgstr "计数器"
 
-msgid "Current Status"
-msgstr "运行状态"
-
 msgid "Custom Expression"
 msgstr "自定义表达式"
 
@@ -90,6 +105,9 @@ msgstr "自定义集合"
 
 msgid "Custom nftables sets"
 msgstr "自定义 nftables 集合"
+
+msgid "Custom routing table ID holding the default route to the proxy server."
+msgstr "存放代理默认路由的自定义路由表编号。"
 
 msgid "DNS Redirection"
 msgstr "DNS 转发"
@@ -133,6 +151,9 @@ msgstr "启用 %s 分流"
 msgid "Enable FlowProxy"
 msgstr "启用代理分流"
 
+msgid "Enable if the proxy server uses FakeIP. Forces FakeIP range traffic to the proxy before bypass rules and disables local dnsmasq cache when DNS redirection is enabled."
+msgstr "当代理服务器开启 FakeIP 时启用。将在绕过规则前强制转发 FakeIP 网段至代理服务器，并在启用 DNS 转发时关闭本机 dnsmasq 缓存。"
+
 msgid "Enable proxy server monitoring"
 msgstr "启用代理可用监控"
 
@@ -163,6 +184,12 @@ msgstr "重启 FlowProxy 服务失败。"
 msgid "Failure threshold"
 msgstr "故障判定"
 
+msgid "FakeIP mode"
+msgstr "FakeIP 模式"
+
+msgid "FakeIP range"
+msgstr "FakeIP 网段"
+
 msgid "File Path"
 msgstr "文件路径"
 
@@ -190,8 +217,17 @@ msgstr "生成的配置"
 msgid "IPv4 Address or CIDR"
 msgstr "IPv4 地址或网段"
 
+msgid "IPv4 CIDR pool assigned by the proxy server in FakeIP mode."
+msgstr "代理服务器在 FakeIP 模式下分配的 IPv4 网段。"
+
+msgid "IPv4 address of the LAN or WAN-side proxy gateway. Must be in a local interface subnet."
+msgstr "位于 LAN 侧或 WAN 侧的代理服务器 IPv4 地址，须在本地接口子网内。"
+
 msgid "IPv6 Handling"
 msgstr "IPv6 处理策略"
+
+msgid "Interval between availability probes."
+msgstr "两次可用性探测的时间间隔。"
 
 msgid "Invalid IPv4 address or CIDR"
 msgstr "无效的 IPv4 地址或 CIDR"
@@ -241,6 +277,12 @@ msgstr "匹配值"
 msgid "Monthly on day 1 04:00"
 msgstr "每月 1 日 04:00"
 
+msgid "Packet fwmark value used to match policy routing rules."
+msgstr "策略路由匹配的数据包标记值。"
+
+msgid "Periodically probe the proxy server and fall back to direct routing on failure."
+msgstr "定时探测代理服务器可用性，故障时自动热降级回直连，恢复后自动切回。"
+
 msgid "Please set download URL first"
 msgstr "请先设置下载地址"
 
@@ -252,6 +294,9 @@ msgstr "预览"
 
 msgid "Preview is generated from saved configuration. Click \"Save & Apply\" first after making changes."
 msgstr "预览基于已保存的配置生成，修改表单后需先点击保存并应用。"
+
+msgid "Priority of the ip rule entry. Lower numbers are evaluated first."
+msgstr "策略路由规则优先级，数值越小越先匹配。"
 
 msgid "Private IP"
 msgstr "私有 IP"
@@ -279,6 +324,12 @@ msgstr "RPC 错误：%s"
 
 msgid "Recovery threshold"
 msgstr "恢复判定"
+
+msgid "Redirect dnsmasq upstream DNS to the proxy server. Automatically restored on stop or failover."
+msgstr "将本机 dnsmasq 上游切换至代理服务器，停服或降级时自动还原。"
+
+msgid "Redirect port 53 DNS queries from active interfaces to local dnsmasq. Excludes the proxy server IP."
+msgstr "将生效接口的 53 端口 DNS 请求劫持至本机 dnsmasq，自动排除代理服务器 IP。"
 
 msgid "Refresh Config"
 msgstr "刷新配置"
@@ -316,11 +367,20 @@ msgstr "规则"
 msgid "Rules are matched from top to bottom. Unmatched traffic is forwarded to the proxy server by default."
 msgstr "规则按从上到下顺序依次匹配，未命中任何规则的流量将默认转发至代理服务器。"
 
+msgid "Running Status"
+msgstr "运行状态"
+
+msgid "Select logical interfaces where diversion rules apply. Leave empty to apply to all non-WAN interfaces. DNS redirection still applies globally to dnsmasq."
+msgstr "选择分流规则生效的逻辑接口，留空则默认对除 WAN 外的全部接口生效。DNS 转发仍对 dnsmasq 全局生效。"
+
 msgid "Set type mismatch: expected %s, got %s"
 msgstr "集合类型不匹配：期望 %s，实际为 %s"
 
 msgid "Settings"
 msgstr "设置"
+
+msgid "Show field descriptions"
+msgstr "显示配置说明"
 
 msgid "Source IP"
 msgstr "源 IP"
@@ -333,6 +393,9 @@ msgstr "源端口"
 
 msgid "Standard 5-field cron expression. Takes effect after Save & Apply."
 msgstr "标准 5 段 Cron 表达式，点击保存并应用后生效。"
+
+msgid "Start or stop traffic diversion after saving and applying."
+msgstr "保存并应用后启动或停止流量分流服务。"
 
 msgid "TCP Matching Rules"
 msgstr "TCP 匹配规则"
@@ -351,6 +414,9 @@ msgstr "基于 nftables 规则的透明流量分流。点击“保存并应用�
 
 msgid "UDP Matching Rules"
 msgstr "UDP 匹配规则"
+
+msgid "UDP/TCP DNS listening port on the proxy server."
+msgstr "代理服务器监听的 DNS 端口。"
 
 msgid "Update Now"
 msgstr "立即更新"

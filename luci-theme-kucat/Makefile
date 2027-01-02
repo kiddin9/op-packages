@@ -7,11 +7,11 @@
 include $(TOPDIR)/rules.mk
 THEME_NAME:=kucat
 THEME_TITLE:=Kucat Theme
-PKG_NAME:=luci-theme-$(THEME_NAME)
+PKG_NAME:=luci-theme-kucat
 LUCI_TITLE:=Kucat Theme by sirpdboy
 LUCI_DEPENDS:=+wget +curl +jsonfilter
 PKG_VERSION:=3.4.5
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 
 define Package/luci-theme-$(THEME_NAME)/conffiles
 /www/luci-static/resources/background/

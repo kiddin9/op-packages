@@ -1,3 +1,4 @@
+# FlowProxy configuration - see /usr/share/flowproxy/AI_GUIDE.md for full schema and deployment templates
 config flowproxy 'global'
 	option enabled '0'
 	option tcp_enabled '1'
@@ -10,6 +11,8 @@ config flowproxy 'global'
 	option dns_proxy_enabled '0'
 	option dns_hijack '0'
 	option ipv6_mode 'ignore'
+	option fakeip_enabled '0'
+	option fakeip_range '198.18.0.0/15'
 	option monitor_enabled '0'
 	option monitor_interval '5'
 	option monitor_fail_threshold '3'

@@ -22,10 +22,16 @@ msgstr ""
 msgid "Apply SO_BINDTODEVICE or SO_MARK to IP probe requests only so transparent proxies do not mask the real WAN IP. Does not affect DNS provider or notification traffic."
 msgstr ""
 
+msgid "Auto Refresh"
+msgstr ""
+
 msgid "Available Variables"
 msgstr ""
 
 msgid "Basic"
+msgstr ""
+
+msgid "Batch Aggregation Window"
 msgstr ""
 
 msgid "Body Template"
@@ -46,10 +52,19 @@ msgstr ""
 msgid "Check Interval"
 msgstr ""
 
+msgid "Checked"
+msgstr ""
+
 msgid "Clear Error"
 msgstr ""
 
+msgid "Clear Logs"
+msgstr ""
+
 msgid "Clear error failed: %s"
+msgstr ""
+
+msgid "Clear logs?"
 msgstr ""
 
 msgid "Cleared error state for %d record(s)."
@@ -64,6 +79,9 @@ msgstr ""
 msgid "Cloudflare Proxied"
 msgstr ""
 
+msgid "Coalesce multiple records updated within this window in seconds into one summary message. Set 0 to send each event individually."
+msgstr ""
+
 msgid "Command"
 msgstr ""
 
@@ -74,6 +92,12 @@ msgid "Configured"
 msgstr ""
 
 msgid "Consecutive failure count"
+msgstr ""
+
+msgid "Consecutive transient failures before sending a failure notification. Set 0 to disable backoff alerts."
+msgstr ""
+
+msgid "Cooldown in seconds after authoritative provider verification to avoid redundant queries while recursive DNS cache expires. Set 0 to disable."
 msgstr ""
 
 msgid "Credential"
@@ -145,10 +169,16 @@ msgstr ""
 msgid "Domain"
 msgstr ""
 
+msgid "Domain is required."
+msgstr ""
+
 msgid "Dry-Run Diagnostics"
 msgstr ""
 
 msgid "Dry-Run Preview"
+msgstr ""
+
+msgid "Dual Stack"
 msgstr ""
 
 msgid "Duration"
@@ -175,9 +205,6 @@ msgstr ""
 msgid "Enabled"
 msgstr ""
 
-msgid "Exclude temporary privacy IPv6 addresses when selecting from interface addresses."
-msgstr ""
-
 msgid "Executing notification test against active daemon configuration..."
 msgstr ""
 
@@ -193,7 +220,13 @@ msgstr ""
 msgid "Fail"
 msgstr ""
 
+msgid "Failed to clear logs."
+msgstr ""
+
 msgid "Failed to restart service."
+msgstr ""
+
+msgid "Failure Alert Threshold"
 msgstr ""
 
 msgid "Fall back to configured IP probe URLs when interface or command detection fails or yields only private addresses."
@@ -238,6 +271,12 @@ msgstr ""
 msgid "HTTP Timeout"
 msgstr ""
 
+msgid "Halted"
+msgstr ""
+
+msgid "Host suffix appended to the interface IPv6 prefix. Supports ::10:2 or eui64:aa:bb:cc:dd:ee:ff."
+msgstr ""
+
 msgid "IP Command"
 msgstr ""
 
@@ -247,13 +286,34 @@ msgstr ""
 msgid "IP Source"
 msgstr ""
 
+msgid "IP Updated"
+msgstr ""
+
 msgid "IPv4 Probe URLs"
+msgstr ""
+
+msgid "IPv6 Host Suffix"
+msgstr ""
+
+msgid "IPv6 Interface"
+msgstr ""
+
+msgid "IPv6 Kernel Device Override"
 msgstr ""
 
 msgid "IPv6 Match Rule"
 msgstr ""
 
+msgid "IPv6 Prefix Composition"
+msgstr ""
+
+msgid "IPv6 Prefix Length"
+msgstr ""
+
 msgid "IPv6 Probe URLs"
+msgstr ""
+
+msgid "IPv6 suffix is required."
 msgstr ""
 
 msgid "Incomplete"
@@ -262,13 +322,31 @@ msgstr ""
 msgid "Interface"
 msgstr ""
 
+msgid "Invalid domain: %s"
+msgstr ""
+
+msgid "Invalid eui64 MAC suffix."
+msgstr ""
+
 msgid "Kernel Device Override"
+msgstr ""
+
+msgid "LAN IPv6 neighbor and prefix modes require record type AAAA."
+msgstr ""
+
+msgid "LAN Neighbor MAC"
+msgstr ""
+
+msgid "Last Update / Check"
 msgstr ""
 
 msgid "Latest redacted error message"
 msgstr ""
 
 msgid "Level"
+msgstr ""
+
+msgid "Lines"
 msgstr ""
 
 msgid "Live Delivery"
@@ -286,7 +364,19 @@ msgstr ""
 msgid "Log Level"
 msgstr ""
 
+msgid "Log Size"
+msgstr ""
+
 msgid "Logs"
+msgstr ""
+
+msgid "Logs cleared."
+msgstr ""
+
+msgid "MAC address is required."
+msgstr ""
+
+msgid "MAC address of the LAN host whose global IPv6 address will be discovered from the kernel neighbor table."
 msgstr ""
 
 msgid "Manage provider credentials and dynamic DNS records. Records can reference a saved credential or specify credentials inline."
@@ -301,10 +391,19 @@ msgstr ""
 msgid "Maximum exponential backoff delay in seconds for transient failures (minimum 30)."
 msgstr ""
 
+msgid "Maximum size in KB for /var/log/rddns.log before automatic truncation."
+msgstr ""
+
 msgid "Mode"
 msgstr ""
 
 msgid "Must be a non-negative decimal integer or 0x hex value."
+msgstr ""
+
+msgid "Must be a valid MAC address such as aa:bb:cc:dd:ee:ff."
+msgstr ""
+
+msgid "Must be an IPv6 suffix (e.g. ::10:2) or eui64:<MAC>."
 msgstr ""
 
 msgid "Name"
@@ -355,7 +454,10 @@ msgstr ""
 msgid "Optional Linux device name (e.g. pppoe-wan) for SO_BINDTODEVICE. Overrides the logical interface above."
 msgstr ""
 
-msgid "Optional Linux network device name (such as pppoe-wan or eth0.2). Overrides logical interface resolution."
+msgid "Optional Linux device name for AAAA in Dual Stack mode. Overrides the IPv6 logical interface."
+msgstr ""
+
+msgid "Optional Linux network device name (such as pppoe-wan or br-lan). Overrides logical interface resolution."
 msgstr ""
 
 msgid "Optional PEM CA file appended to built-in root certificates for DNS provider HTTPS requests."
@@ -367,6 +469,9 @@ msgstr ""
 msgid "Optional UDP DNS servers (IP or IP:port). Leave blank to use /etc/resolv.conf with public DNS fallback."
 msgstr ""
 
+msgid "Optional command executed after this record updates. Leave blank to inherit the global command, or enter none to disable."
+msgstr ""
+
 msgid "Optional firewall mark (SO_MARK) in decimal or 0x hex (e.g. 255 or 0xff) to bypass transparent proxy rules. Use 0 to disable."
 msgstr ""
 
@@ -376,7 +481,13 @@ msgstr ""
 msgid "Optional root domain override (for example example.com.cn). Leave blank for automatic suffix matching."
 msgstr ""
 
+msgid "Optional separate logical interface for AAAA in Dual Stack mode. Leave blank to reuse the primary interface."
+msgstr ""
+
 msgid "Optional shared credentials for multiple DNS records."
+msgstr ""
+
+msgid "Optional shell command executed asynchronously after any record updates. Context is passed via RDDNS_DOMAIN, RDDNS_RECORD_TYPE, RDDNS_OLD_IP, and RDDNS_NEW_IP environment variables."
 msgstr ""
 
 msgid "Overview"
@@ -391,7 +502,22 @@ msgstr ""
 msgid "Pass"
 msgstr ""
 
+msgid "Post-Update Command"
+msgstr ""
+
+msgid "Post-Update Command Override"
+msgstr ""
+
+msgid "Post-Update Command Timeout"
+msgstr ""
+
+msgid "Prefer EUI-64 or non-temporary IPv6 addresses when multiple global addresses exist."
+msgstr ""
+
 msgid "Prefer Stable IPv6 Address"
+msgstr ""
+
+msgid "Prefix bit length used for composition. Set 0 to inherit from the selected interface address (typically 64)."
 msgstr ""
 
 msgid "Preview Template"
@@ -418,6 +544,9 @@ msgstr ""
 msgid "Provider Credentials"
 msgstr ""
 
+msgid "Provider Verify Cooldown"
+msgstr ""
+
 msgid "Queued %d record(s) for sync."
 msgstr ""
 
@@ -425,9 +554,6 @@ msgid "Quiet period in seconds after network interface events before running che
 msgstr ""
 
 msgid "RDDNS"
-msgstr ""
-
-msgid "Recent system log entries filtered for rddns."
 msgstr ""
 
 msgid "Record Status"
@@ -442,7 +568,16 @@ msgstr ""
 msgid "Record configuration ID"
 msgstr ""
 
+msgid "Recovered"
+msgstr ""
+
+msgid "Refresh Logs"
+msgstr ""
+
 msgid "Rendered Payload"
+msgstr ""
+
+msgid "Repeated Failure"
 msgstr ""
 
 msgid "Request"
@@ -481,6 +616,9 @@ msgstr ""
 msgid "Running IP detection, DNS lookup, and provider authentication..."
 msgstr ""
 
+msgid "Same as Primary Interface"
+msgstr ""
+
 msgid "Save and apply changes before previewing. Uses the active daemon configuration."
 msgstr ""
 
@@ -488,6 +626,9 @@ msgid "Save and apply changes before testing. Uses the active daemon configurati
 msgstr ""
 
 msgid "Select a saved provider credential, or choose Manual Entry to enter credentials directly on this record."
+msgstr ""
+
+msgid "Select which events trigger notifications. Leave all unchecked to subscribe to all events."
 msgstr ""
 
 msgid "Send Test Notification"
@@ -517,6 +658,12 @@ msgstr ""
 msgid "Stopped"
 msgstr ""
 
+msgid "Subscribed Events"
+msgstr ""
+
+msgid "Supports wildcard domains (e.g. *.home.example.com) and multiple domains separated by commas."
+msgstr ""
+
 msgid "Sync"
 msgstr ""
 
@@ -527,6 +674,9 @@ msgid "Sync failed: %s"
 msgstr ""
 
 msgid "Syncing"
+msgstr ""
+
+msgid "Target MAC Address"
 msgstr ""
 
 msgid "Template Preview"
@@ -542,6 +692,9 @@ msgid "Timeout in seconds for each UDP DNS lookup."
 msgstr ""
 
 msgid "Timeout in seconds for each notification request."
+msgstr ""
+
+msgid "Timeout in seconds for post-update hook execution."
 msgstr ""
 
 msgid "Timeout in seconds for provider API calls, IP probe URLs, and external commands."
@@ -583,10 +736,19 @@ msgstr ""
 msgid "Unspecified"
 msgstr ""
 
+msgid "Updated"
+msgstr ""
+
 msgid "Upstream DNS Servers"
 msgstr ""
 
+msgid "Uptime"
+msgstr ""
+
 msgid "Version"
+msgstr ""
+
+msgid "View and manage rddns runtime logs."
 msgstr ""
 
 msgid "Webhook CA Certificate File"

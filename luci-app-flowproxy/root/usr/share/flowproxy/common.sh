@@ -64,6 +64,7 @@ acquire_lock() {
 		while ! flock -x -n 9 2>/dev/null; do
 			if [ "$wait_cnt" -ge "$max_wait" ]; then
 				exec 9>&- 2>/dev/null
+				log_msg error "Timed out waiting for lock $LOCK_FILE"
 				return 1
 			fi
 			wait_cnt=$((wait_cnt + 1))
@@ -142,7 +143,11 @@ generate_nft_cache() {
 
 		if [ -s "$err_file" ]; then
 			while read -r line; do
-				log_msg debug "Script: $line"
+				case "$line" in
+					ERROR:*) log_msg error "Generator: ${line#ERROR: }" ;;
+					WARN:*)  log_msg warn "Generator: ${line#WARN: }" ;;
+					*)       log_msg debug "Script: $line" ;;
+				esac
 			done < "$err_file"
 		fi
 		rm -f "$err_file"
@@ -165,10 +170,11 @@ apply_nft_rules() {
 	generate_nft_cache || return 1
 	log_msg info "Applying nftables rules atomically from $NFT_CONF"
 	# NFT_CONF 头部自带 table inet flowproxy + flush table，单事务原子替换，失败保留原表
-	if nft -f "$NFT_CONF"; then
+	local nft_err
+	if nft_err=$(nft -f "$NFT_CONF" 2>&1); then
 		return 0
 	else
-		log_msg error "nftables rules application failed (syntax error)"
+		log_msg error "nftables rules application failed: ${nft_err:-syntax error}"
 		return 1
 	fi
 }
@@ -296,16 +302,24 @@ iface_supports_arp() {
 
 restore_sysctl_tuning() {
 	[ ! -f "$SYSCTL_FILE" ] && return 0
-	local line key val proc_path
+	local line key val proc_path param
 	while IFS=':' read -r key val; do
 		[ -z "$key" ] || [ -z "$val" ] && continue
-		proc_path="/proc/sys/net/ipv4/conf/${key}/send_redirects"
+		case "$key" in
+			rp_filter/*)
+				param="${key#rp_filter/}"
+				proc_path="/proc/sys/net/ipv4/conf/${param}/rp_filter"
+				;;
+			*)
+				proc_path="/proc/sys/net/ipv4/conf/${key}/send_redirects"
+				;;
+		esac
 		if [ -w "$proc_path" ]; then
 			echo "$val" > "$proc_path" 2>/dev/null
 		fi
 	done < "$SYSCTL_FILE"
 	rm -f "$SYSCTL_FILE"
-	log_msg debug "Restored ICMP send_redirects sysctl settings"
+	log_msg debug "Restored sysctl tuning settings"
 	return 0
 }
 
@@ -316,10 +330,12 @@ _is_wan_iface() {
 	local zidx=0 zname znet wan_nets="" net l3_dev phys_dev
 	while uci -q get "firewall.@zone[$zidx]" >/dev/null 2>&1; do
 		zname=$(uci -q get "firewall.@zone[$zidx].name")
-		if [ "$zname" = "wan" ]; then
-			znet=$(uci -q get "firewall.@zone[$zidx].network")
-			wan_nets="${wan_nets:+$wan_nets }$znet"
-		fi
+		case "$zname" in
+			wan|wan*)
+				znet=$(uci -q get "firewall.@zone[$zidx].network")
+				wan_nets="${wan_nets:+$wan_nets }$znet"
+				;;
+		esac
 		zidx=$((zidx + 1))
 	done
 	[ -z "$wan_nets" ] && wan_nets="wan wan6"
@@ -339,8 +355,25 @@ apply_sysctl_tuning() {
 	local proxy_ip=$(uci -q get "$UCI_CONFIG.global.proxy_server_ip_addr")
 	local iface=$(resolve_proxy_iface "" "$proxy_ip")
 
-	# 仅对 LAN 同网段二层接口关闭 send_redirects；WAN 口跨网段转发无需改动
-	if ! iface_supports_arp "$iface" || _is_wan_iface "$iface"; then
+	if _is_wan_iface "$iface"; then
+		# 代理位于 WAN 侧：无需关闭 send_redirects；若启用了严格 rp_filter(1)，放宽为宽松模式(2)防止多 WAN 非对称回包丢弃
+		if [ -f "$SYSCTL_FILE" ] && ! grep -q "^rp_filter/${iface}:" "$SYSCTL_FILE" 2>/dev/null; then
+			restore_sysctl_tuning
+		fi
+		local rp_proc="/proc/sys/net/ipv4/conf/${iface}/rp_filter"
+		if [ -w "$rp_proc" ]; then
+			local cur_rp=$(cat "$rp_proc" 2>/dev/null)
+			if [ "$cur_rp" = "1" ]; then
+				[ ! -f "$SYSCTL_FILE" ] && echo "rp_filter/${iface}:${cur_rp}" > "$SYSCTL_FILE"
+				echo 2 > "$rp_proc" 2>/dev/null
+				log_msg info "Relaxed rp_filter from 1 to 2 on WAN proxy interface $iface"
+			fi
+		fi
+		return 0
+	fi
+
+	# 仅对 LAN 同网段二层接口关闭 send_redirects
+	if ! iface_supports_arp "$iface"; then
 		restore_sysctl_tuning
 		return 0
 	fi
@@ -585,23 +618,37 @@ _backup_dns_if_needed() {
 		local old_noresolv=$(uci -q get dhcp.@dnsmasq[0].noresolv)
 		local old_dns_redirect=$(uci -q get dhcp.@dnsmasq[0].dns_redirect)
 		local old_filter_aaaa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa)
+		local old_cachesize=$(uci -q get dhcp.@dnsmasq[0].cachesize)
 		local old_servers=$(uci -q get dhcp.@dnsmasq[0].server | tr '\n ' ',,' | sed 's/,,*/,/g; s/^,//; s/,$//')
 
-		log_msg debug "Backing up DNS: noresolv=${old_noresolv:-empty}, redirect=${old_dns_redirect:-empty}, filter_aaaa=${old_filter_aaaa:-empty}, servers=${old_servers:-empty}"
+		log_msg debug "Backing up DNS: noresolv=${old_noresolv:-empty}, redirect=${old_dns_redirect:-empty}, filter_aaaa=${old_filter_aaaa:-empty}, cachesize=${old_cachesize:-empty}, servers=${old_servers:-empty}"
 
 		uci set "$UCI_CONFIG.dns_backup=dns_backup"
 		[ -n "$old_noresolv" ] && uci set "$UCI_CONFIG.dns_backup.noresolv=$old_noresolv"
 		[ -n "$old_dns_redirect" ] && uci set "$UCI_CONFIG.dns_backup.dns_redirect=$old_dns_redirect"
 		[ -n "$old_filter_aaaa" ] && uci set "$UCI_CONFIG.dns_backup.filter_aaaa=$old_filter_aaaa"
 		uci set "$UCI_CONFIG.dns_backup.filter_aaaa_saved=1"
+		[ -n "$old_cachesize" ] && uci set "$UCI_CONFIG.dns_backup.cachesize=$old_cachesize"
+		uci set "$UCI_CONFIG.dns_backup.cachesize_saved=1"
 		[ -n "$old_servers" ] && uci set "$UCI_CONFIG.dns_backup.servers=$old_servers"
 		uci commit "$UCI_CONFIG" || return 1
-	elif [ "$(uci -q get "$UCI_CONFIG.dns_backup.filter_aaaa_saved")" != "1" ]; then
-		# 兼容旧版本已存在的 dns_backup，补充备份 filter_aaaa
-		local cur_fa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa)
-		[ -n "$cur_fa" ] && uci set "$UCI_CONFIG.dns_backup.filter_aaaa=$cur_fa"
-		uci set "$UCI_CONFIG.dns_backup.filter_aaaa_saved=1"
-		uci commit "$UCI_CONFIG" || return 1
+	else
+		local need_commit=0
+		if [ "$(uci -q get "$UCI_CONFIG.dns_backup.filter_aaaa_saved")" != "1" ]; then
+			# 兼容旧版本已存在的 dns_backup，补充备份 filter_aaaa
+			local cur_fa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa)
+			[ -n "$cur_fa" ] && uci set "$UCI_CONFIG.dns_backup.filter_aaaa=$cur_fa"
+			uci set "$UCI_CONFIG.dns_backup.filter_aaaa_saved=1"
+			need_commit=1
+		fi
+		if [ "$(uci -q get "$UCI_CONFIG.dns_backup.cachesize_saved")" != "1" ]; then
+			# 兼容旧版本已存在的 dns_backup，补充备份 cachesize
+			local cur_cs=$(uci -q get dhcp.@dnsmasq[0].cachesize)
+			[ -n "$cur_cs" ] && uci set "$UCI_CONFIG.dns_backup.cachesize=$cur_cs"
+			uci set "$UCI_CONFIG.dns_backup.cachesize_saved=1"
+			need_commit=1
+		fi
+		[ "$need_commit" = "1" ] && { uci commit "$UCI_CONFIG" || return 1; }
 	fi
 	return 0
 }
@@ -613,10 +660,13 @@ _apply_dnsmasq_config() {
 	local delete_redirect_if_empty="$4"
 	local target_filter_aaaa="$5"
 	local delete_fa_if_empty="$6"
+	local target_cachesize="$7"
+	local delete_cs_if_empty="$8"
 
 	local cur_noresolv=$(uci -q get dhcp.@dnsmasq[0].noresolv)
 	local cur_redirect=$(uci -q get dhcp.@dnsmasq[0].dns_redirect)
 	local cur_filter_aaaa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa)
+	local cur_cachesize=$(uci -q get dhcp.@dnsmasq[0].cachesize)
 	local cur_servers=$(_norm_server_list "$(uci -q get dhcp.@dnsmasq[0].server)")
 
 	local redirect_match=0
@@ -633,7 +683,14 @@ _apply_dnsmasq_config() {
 		[ "$cur_filter_aaaa" = "$target_filter_aaaa" ] && fa_match=1
 	fi
 
-	if [ "$cur_noresolv" = "$target_noresolv" ] && [ "$redirect_match" = "1" ] && [ "$fa_match" = "1" ] && [ "$cur_servers" = "$target_servers_norm" ]; then
+	local cs_match=0
+	if [ "$delete_cs_if_empty" = "1" ] && [ -z "$target_cachesize" ]; then
+		[ -z "$cur_cachesize" ] && cs_match=1
+	else
+		[ "$cur_cachesize" = "$target_cachesize" ] && cs_match=1
+	fi
+
+	if [ "$cur_noresolv" = "$target_noresolv" ] && [ "$redirect_match" = "1" ] && [ "$fa_match" = "1" ] && [ "$cs_match" = "1" ] && [ "$cur_servers" = "$target_servers_norm" ]; then
 		log_msg debug "DNS configuration already matches target, skipping commit and dnsmasq restart"
 		return 0
 	fi
@@ -654,6 +711,12 @@ _apply_dnsmasq_config() {
 		uci set dhcp.@dnsmasq[0].filter_aaaa="$target_filter_aaaa"
 	elif [ "$delete_fa_if_empty" = "1" ]; then
 		uci -q delete dhcp.@dnsmasq[0].filter_aaaa
+	fi
+
+	if [ -n "$target_cachesize" ]; then
+		uci set dhcp.@dnsmasq[0].cachesize="$target_cachesize"
+	elif [ "$delete_cs_if_empty" = "1" ]; then
+		uci -q delete dhcp.@dnsmasq[0].cachesize
 	fi
 
 	uci -q delete dhcp.@dnsmasq[0].server
@@ -681,6 +744,7 @@ dns_override_needed() {
 setup_dns() {
 	local enabled=$(uci -q get "$UCI_CONFIG.global.enabled")
 	local dns_proxy_enabled=$(uci -q get "$UCI_CONFIG.global.dns_proxy_enabled"); dns_proxy_enabled="${dns_proxy_enabled:-0}"
+	local fakeip_enabled=$(uci -q get "$UCI_CONFIG.global.fakeip_enabled"); fakeip_enabled="${fakeip_enabled:-0}"
 	local ipv6_mode=$(uci -q get "$UCI_CONFIG.global.ipv6_mode"); ipv6_mode="${ipv6_mode:-ignore}"
 	local proxy_server_dns_port=$(uci -q get "$UCI_CONFIG.global.proxy_server_dns_port"); proxy_server_dns_port="${proxy_server_dns_port:-53}"
 	local proxy_server_ip_addr=$(uci -q get "$UCI_CONFIG.global.proxy_server_ip_addr")
@@ -701,10 +765,11 @@ setup_dns() {
 	local bk_redirect=$(uci -q get "$UCI_CONFIG.dns_backup.dns_redirect")
 	local bk_servers=$(_norm_server_list "$(uci -q get "$UCI_CONFIG.dns_backup.servers")")
 	local bk_filter_aaaa=$(uci -q get "$UCI_CONFIG.dns_backup.filter_aaaa")
+	local bk_cachesize=$(uci -q get "$UCI_CONFIG.dns_backup.cachesize")
 
-	local tgt_noresolv tgt_redirect tgt_servers del_redir tgt_fa del_fa
+	local tgt_noresolv tgt_redirect tgt_servers del_redir tgt_fa del_fa tgt_cs del_cs
 	if [ "$dns_proxy_enabled" = "1" ]; then
-		log_msg info "Setting up DNS redirection to $proxy_server_ip_addr#$proxy_server_dns_port..."
+		log_msg info "Setting up DNS redirection to $proxy_server_ip_addr#$proxy_server_dns_port (fakeip_nocache=$fakeip_enabled, ipv6_mode=$ipv6_mode)..."
 		tgt_noresolv="1"
 		tgt_redirect="0"
 		tgt_servers="${proxy_server_ip_addr}#${proxy_server_dns_port}"
@@ -724,8 +789,16 @@ setup_dns() {
 		del_fa="1"
 	fi
 
-	log_msg debug "Applying DNS target: noresolv=$tgt_noresolv, redirect=${tgt_redirect:-empty}, filter_aaaa=${tgt_fa:-empty}, server=${tgt_servers:-empty}"
-	_apply_dnsmasq_config "$tgt_noresolv" "$tgt_redirect" "$tgt_servers" "$del_redir" "$tgt_fa" "$del_fa"
+	if [ "$dns_proxy_enabled" = "1" ] && [ "$fakeip_enabled" = "1" ]; then
+		tgt_cs="0"
+		del_cs="0"
+	else
+		tgt_cs="$bk_cachesize"
+		del_cs="1"
+	fi
+
+	log_msg debug "Applying DNS target: noresolv=$tgt_noresolv, redirect=${tgt_redirect:-empty}, filter_aaaa=${tgt_fa:-empty}, cachesize=${tgt_cs:-empty}, server=${tgt_servers:-empty}"
+	_apply_dnsmasq_config "$tgt_noresolv" "$tgt_redirect" "$tgt_servers" "$del_redir" "$tgt_fa" "$del_fa" "$tgt_cs" "$del_cs"
 }
 
 restore_dnsmasq_from_backup() {
@@ -735,13 +808,14 @@ restore_dnsmasq_from_backup() {
 		local noresolv=$(uci -q get "$UCI_CONFIG.dns_backup.noresolv")
 		local dns_redirect=$(uci -q get "$UCI_CONFIG.dns_backup.dns_redirect")
 		local filter_aaaa=$(uci -q get "$UCI_CONFIG.dns_backup.filter_aaaa")
+		local cachesize=$(uci -q get "$UCI_CONFIG.dns_backup.cachesize")
 		local servers=$(uci -q get "$UCI_CONFIG.dns_backup.servers")
 		local servers_norm=$(_norm_server_list "$servers")
 
 		noresolv="${noresolv:-0}"
-		log_msg debug "Restoring DNS values: noresolv=$noresolv, redirect=${dns_redirect:-empty}, filter_aaaa=${filter_aaaa:-empty}, servers=${servers_norm:-empty}"
+		log_msg debug "Restoring DNS values: noresolv=$noresolv, redirect=${dns_redirect:-empty}, filter_aaaa=${filter_aaaa:-empty}, cachesize=${cachesize:-empty}, servers=${servers_norm:-empty}"
 
-		_apply_dnsmasq_config "$noresolv" "$dns_redirect" "$servers_norm" "1" "$filter_aaaa" "1" || return 1
+		_apply_dnsmasq_config "$noresolv" "$dns_redirect" "$servers_norm" "1" "$filter_aaaa" "1" "$cachesize" "1" || return 1
 	fi
 	return 0
 }

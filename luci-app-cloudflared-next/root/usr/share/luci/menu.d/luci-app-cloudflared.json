@@ -1,6 +1,6 @@
 {
 	"admin/vpn/cloudflared": {
-		"title": "Cloudflare Zero Trust Tunnel",
+		"title": "Cloudflare Tunnel",
 		"order": 80,
 		"action": {
 			"type": "firstchild"
@@ -10,24 +10,24 @@
 			"uci": { "cloudflared": true }
 		}
 	},
-	"admin/vpn/cloudflared/config": {
-		"title": "Configuration",
+	"admin/vpn/cloudflared/overview": {
+		"title": "Overview",
 		"order": 10,
 		"action": {
 			"type": "view",
-			"path": "cloudflared/config"
+			"path": "cloudflared/overview"
 		}
 	},
-	"admin/vpn/cloudflared/tunnels": {
-		"title": "Tunnels",
+	"admin/vpn/cloudflared/settings": {
+		"title": "Settings",
 		"order": 20,
 		"action": {
 			"type": "view",
-			"path": "cloudflared/tunnels"
+			"path": "cloudflared/settings"
 		}
 	},
 	"admin/vpn/cloudflared/log": {
-		"title": "Log",
+		"title": "Logs",
 		"order": 30,
 		"action": {
 			"type": "view",

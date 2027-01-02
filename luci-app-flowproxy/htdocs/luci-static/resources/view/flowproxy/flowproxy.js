@@ -128,7 +128,8 @@ return view.extend({
 			uci.load('flowproxy').catch(function() { return {}; }),
 			network.getDevices().catch(function() { return []; }),
 			L.resolveDefault(callGetStatus(), {}),
-			network.getNetworks().catch(function() { return []; })
+			network.getNetworks().catch(function() { return []; }),
+			uci.load('firewall').catch(function() { return {}; })
 		]);
 	},
 
@@ -332,7 +333,10 @@ return view.extend({
 				'.fp-status-err { color: #dc2626; font-weight: bold; }',
 				'.fp-status-muted { color: #888888; }',
 				'.fp-hint { margin: 4px 0 12px 0; color: #666666; font-size: 0.9em; line-height: 1.5; }',
-				'.fp-group-header { margin: 16px 0 8px 0; padding: 10px 0 4px 0; border-top: 1px solid rgba(128, 128, 128, 0.22); font-size: 0.92em; font-weight: 600; color: #4b5563; letter-spacing: 0.02em; }',
+				'.fp-group-header { margin: 16px 0 8px 0; padding: 10px 0 4px 0; border-top: 1px solid rgba(128, 128, 128, 0.22); font-size: 0.92em; font-weight: 600; color: #4b5563; letter-spacing: 0.02em; display: flex; justify-content: space-between; align-items: center; }',
+				'.fp-desc-toggle { font-size: 0.85em; font-weight: normal; color: #666666; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }',
+				'.fp-desc-toggle input { margin: 0; cursor: pointer; }',
+				'.fp-hide-desc [data-tab="settings"] .cbi-value-description, .fp-hide-desc [data-tab="advanced"] .cbi-value-description { display: none !important; }',
 				'.fp-unit-suffix { margin-left: 8px; color: #666666; font-size: 0.9em; vertical-align: middle; }',
 				'#cbi-flowproxy-global-enabled > .cbi-value-title, #cbi-flowproxy-global-dns_proxy_enabled > .cbi-value-title, #cbi-flowproxy-global-monitor_enabled > .cbi-value-title { font-weight: 600; }',
 				'#log-content { width: 100% !important; height: 60vh; min-height: 400px; font-family: monospace; font-size: 12px; background: #f5f5f5; color: #333; border: 1px solid #ccc; padding: 10px; resize: vertical; border-radius: 4px; box-sizing: border-box; }',
@@ -341,12 +345,12 @@ return view.extend({
 				'.cbi-section-table-titles th[data-sortable-row]::after, .cbi-section-table-titles th[data-sortable-row]::before { display: none !important; }',
 				'.cbi-section-table-titles th[data-sortable-row] { pointer-events: none !important; cursor: default !important; }',
 				'@media (prefers-color-scheme: dark) {',
-				'  .fp-hint, .fp-unit-suffix { color: #94a3b8; }',
+				'  .fp-hint, .fp-unit-suffix, .fp-desc-toggle { color: #94a3b8; }',
 				'  .fp-group-header { color: #cbd5e1; }',
 				'  #log-content, .nft-code-view { background: #0f172a; color: #e2e8f0; border-color: #334155; }',
 				'  .nft-comment { color: #94a3b8; } .nft-keyword { color: #c084fc; } .nft-proto { color: #60a5fa; } .nft-match { color: #fbbf24; } .nft-action { color: #f87171; } .nft-variable { color: #4ade80; }',
 				'}',
-				'[data-darkmode="true"] .fp-hint, [data-theme="dark"] .fp-hint, .dark .fp-hint, [data-darkmode="true"] .fp-unit-suffix, [data-theme="dark"] .fp-unit-suffix, .dark .fp-unit-suffix { color: #94a3b8; }',
+				'[data-darkmode="true"] .fp-hint, [data-theme="dark"] .fp-hint, .dark .fp-hint, [data-darkmode="true"] .fp-unit-suffix, [data-theme="dark"] .fp-unit-suffix, .dark .fp-unit-suffix, [data-darkmode="true"] .fp-desc-toggle, [data-theme="dark"] .fp-desc-toggle, .dark .fp-desc-toggle { color: #94a3b8; }',
 				'[data-darkmode="true"] .fp-group-header, [data-theme="dark"] .fp-group-header, .dark .fp-group-header { color: #cbd5e1; }',
 				'[data-darkmode="true"] #log-content, [data-theme="dark"] #log-content, .dark #log-content, [data-darkmode="true"] .nft-code-view, [data-theme="dark"] .nft-code-view, .dark .nft-code-view { background: #0f172a; color: #e2e8f0; border-color: #334155; }',
 				'[data-darkmode="true"] .nft-comment, [data-theme="dark"] .nft-comment, .dark .nft-comment { color: #94a3b8; }',
@@ -368,7 +372,47 @@ return view.extend({
 		s.tab('logs', _('Log'));
 
 		// --- Settings ---
-		o = s.taboption('settings', form.DummyValue, '_service_status', _('Current Status'));
+		let showDesc = false;
+		try { showDesc = (window.localStorage.getItem('flowproxy_show_desc') === '1'); } catch (e) {}
+
+		const setShowDesc = function(enabled) {
+			showDesc = !!enabled;
+			try { window.localStorage.setItem('flowproxy_show_desc', showDesc ? '1' : '0'); } catch (e) {}
+			const root = self._rootNode || document.querySelector('#maincontent');
+			if (root) {
+				root.classList.toggle('fp-hide-desc', !showDesc);
+				root.querySelectorAll('.fp-desc-toggle-cb').forEach(function(cb) {
+					if (cb.checked !== showDesc) cb.checked = showDesc;
+				});
+			}
+		};
+
+		const createDescToggle = function() {
+			return E('label', { 'class': 'fp-desc-toggle' }, [
+				E('input', {
+					'type': 'checkbox',
+					'class': 'fp-desc-toggle-cb',
+					'checked': showDesc ? 'checked' : null,
+					'change': function(ev) { setShowDesc(ev.target.checked); }
+				}),
+				E('span', {}, [ _('Show field descriptions') ])
+			]);
+		};
+
+		const addGroupHeader = function(id, label, withDescToggle, isFirst) {
+			const hdr = s.taboption('settings', form.DummyValue, id);
+			hdr.render = function() {
+				const children = [ E('span', {}, [ label ]) ];
+				if (withDescToggle) children.push(createDescToggle());
+				const attrs = { 'class': 'fp-group-header' };
+				if (isFirst) attrs.style = 'margin-top: 4px; border-top: none; padding-top: 4px;';
+				return E('div', attrs, children);
+			};
+		};
+
+		addGroupHeader('_group_status', _('Running Status'), false, true);
+
+		o = s.taboption('settings', form.DummyValue, '_service_status', _('FlowProxy'));
 		o.renderWidget = function() {
 			return E('div', { 'id': 'service-status', 'style': 'display:inline-block;' }, [
 				E('em', { 'class': 'spinning' }, _('checking...'))
@@ -397,24 +441,53 @@ return view.extend({
 			};
 		};
 
-		const addGroupHeader = function(id, label) {
-			const hdr = s.taboption('settings', form.DummyValue, id);
-			hdr.render = function() {
-				return E('div', { 'class': 'fp-group-header' }, [ label ]);
-			};
-		};
+		addGroupHeader('_group_basic', _('Basic Settings'), true);
 
-		addGroupHeader('_group_basic', _('Basic Settings'));
-
-		const enabledOpt = s.taboption('settings', form.Flag, 'enabled', _('Enable FlowProxy'));
+		const enabledOpt = s.taboption('settings', form.Flag, 'enabled', _('Enable FlowProxy'),
+			_('Start or stop traffic diversion after saving and applying.'));
 		enabledOpt.rmempty = false;
 
-		o = s.taboption('settings', form.Value, 'proxy_server_ip_addr', _('Proxy server IP address'));
+		o = s.taboption('settings', form.Value, 'proxy_server_ip_addr', _('Proxy server IP address'),
+			_('IPv4 address of the LAN or WAN-side proxy gateway. Must be in a local interface subnet.'));
 		o.datatype = 'ip4addr';
 		o.rmempty = true;
 		o.placeholder = '192.168.1.254';
 
-		o = s.taboption('settings', form.ListValue, 'ipv6_mode', _('IPv6 Handling'));
+		o = s.taboption('settings', form.MultiValue, 'proxy_interfaces', _('Active interfaces'),
+			_('Select logical interfaces where diversion rules apply. Leave empty to apply to all non-WAN interfaces. DNS redirection still applies globally to dnsmasq.'));
+		o.rmempty = true;
+		o.placeholder = _('Auto (all non-WAN interfaces)');
+		const wanZoneIfaces = {};
+		uci.sections('firewall', 'zone', function(z) {
+			if (z.name && /^wan/i.test(String(z.name))) {
+				const nets = Array.isArray(z.network) ? z.network : (z.network ? String(z.network).split(/\s+/) : []);
+				for (let wi = 0; wi < nets.length; wi++) {
+					if (nets[wi]) wanZoneIfaces[nets[wi]] = true;
+				}
+			}
+		});
+		const addedIfaceMap = {};
+		for (let i = 0; i < ifaces.length; i++) {
+			const ifName = ifaces[i].getName();
+			if (!ifName || ifName === 'loopback' || wanZoneIfaces[ifName]) continue;
+			const l3Dev = ifaces[i].getL3Device ? ifaces[i].getL3Device() : null;
+			const devName = (l3Dev && l3Dev.getName) ? l3Dev.getName() : '';
+			const label = (devName && devName !== ifName) ? (ifName + ' [' + devName + ']') : ifName;
+			o.value(ifName, label);
+			addedIfaceMap[ifName] = true;
+		}
+		const savedProxyIfaces = uci.get('flowproxy', 'global', 'proxy_interfaces');
+		const savedList = Array.isArray(savedProxyIfaces) ? savedProxyIfaces : (savedProxyIfaces ? [savedProxyIfaces] : []);
+		for (let si = 0; si < savedList.length; si++) {
+			const sName = savedList[si];
+			if (sName && !addedIfaceMap[sName]) {
+				o.value(sName, sName);
+				addedIfaceMap[sName] = true;
+			}
+		}
+
+		o = s.taboption('settings', form.ListValue, 'ipv6_mode', _('IPv6 Handling'),
+			_('Control IPv6 DNS responses or forwarding to prevent overseas IPv6 traffic from bypassing IPv4 diversion.'));
 		o.value('ignore', _('Do not modify IPv6'));
 		o.value('filter_aaaa', _('Filter AAAA DNS responses'));
 		o.value('reject_wan', _('Reject public IPv6 forwarding and filter AAAA'));
@@ -423,46 +496,67 @@ return view.extend({
 
 		addGroupHeader('_group_dns', _('DNS Redirection'));
 
-		const dnsProxyOpt = s.taboption('settings', form.Flag, 'dns_proxy_enabled', _('Force upstream DNS to proxy server'));
+		const dnsProxyOpt = s.taboption('settings', form.Flag, 'dns_proxy_enabled', _('Force upstream DNS to proxy server'),
+			_('Redirect dnsmasq upstream DNS to the proxy server. Automatically restored on stop or failover.'));
 		dnsProxyOpt.rmempty = false;
 
-		o = s.taboption('settings', form.Value, 'proxy_server_dns_port', _('Proxy server DNS port'));
+		o = s.taboption('settings', form.Value, 'proxy_server_dns_port', _('Proxy server DNS port'),
+			_('UDP/TCP DNS listening port on the proxy server.'));
 		o.datatype = 'port';
 		o.default = '53';
 		o.rmempty = false;
 
-		o = s.taboption('settings', form.Flag, 'dns_hijack', _('Force DNS redirect'));
+		o = s.taboption('settings', form.Flag, 'dns_hijack', _('Force DNS redirect'),
+			_('Redirect port 53 DNS queries from active interfaces to local dnsmasq. Excludes the proxy server IP.'));
 		o.default = '0';
 		o.rmempty = false;
 
+		o = s.taboption('settings', form.Flag, 'fakeip_enabled', _('FakeIP mode'),
+			_('Enable if the proxy server uses FakeIP. Forces FakeIP range traffic to the proxy before bypass rules and disables local dnsmasq cache when DNS redirection is enabled.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.taboption('settings', form.Value, 'fakeip_range', _('FakeIP range'),
+			_('IPv4 CIDR pool assigned by the proxy server in FakeIP mode.'));
+		o.datatype = 'cidr4';
+		o.default = '198.18.0.0/15';
+		o.placeholder = '198.18.0.0/15';
+		o.rmempty = false;
+		o.depends('fakeip_enabled', '1');
+
 		addGroupHeader('_group_monitor', _('Proxy Availability Monitoring'));
 
-		const monitorOpt = s.taboption('settings', form.Flag, 'monitor_enabled', _('Enable proxy server monitoring'));
+		const monitorOpt = s.taboption('settings', form.Flag, 'monitor_enabled', _('Enable proxy server monitoring'),
+			_('Periodically probe the proxy server and fall back to direct routing on failure.'));
 		monitorOpt.default = '0';
 		monitorOpt.rmempty = false;
 
-		o = s.taboption('settings', form.Value, 'monitor_interval', _('Probe interval'));
+		o = s.taboption('settings', form.Value, 'monitor_interval', _('Probe interval'),
+			_('Interval between availability probes.'));
 		o.datatype = 'and(uinteger,min(2))';
 		o.default = '5';
 		o.rmempty = false;
 		o.depends('monitor_enabled', '1');
 		attachUnitSuffix(o, _('seconds'));
 
-		o = s.taboption('settings', form.Value, 'monitor_fail_threshold', _('Failure threshold'));
+		o = s.taboption('settings', form.Value, 'monitor_fail_threshold', _('Failure threshold'),
+			_('Consecutive probe failures required before falling back to direct routing.'));
 		o.datatype = 'and(uinteger,min(1))';
 		o.default = '3';
 		o.rmempty = false;
 		o.depends('monitor_enabled', '1');
 		attachUnitSuffix(o, _('times'));
 
-		o = s.taboption('settings', form.Value, 'monitor_recover_threshold', _('Recovery threshold'));
+		o = s.taboption('settings', form.Value, 'monitor_recover_threshold', _('Recovery threshold'),
+			_('Consecutive probe successes required before restoring proxy diversion.'));
 		o.datatype = 'and(uinteger,min(1))';
 		o.default = '2';
 		o.rmempty = false;
 		o.depends('monitor_enabled', '1');
 		attachUnitSuffix(o, _('times'));
 
-		o = s.taboption('settings', form.Flag, 'monitor_dns_check', _('Probe proxy DNS service'));
+		o = s.taboption('settings', form.Flag, 'monitor_dns_check', _('Probe proxy DNS service'),
+			_('Also probe UDP DNS availability on the configured proxy DNS port when DNS redirection is enabled.'));
 		o.default = '0';
 		o.rmempty = false;
 		o.depends('monitor_enabled', '1');
@@ -935,20 +1029,24 @@ return view.extend({
 		// --- Advanced ---
 		o = s.taboption('advanced', form.DummyValue, '_advanced_hint');
 		o.render = function() {
-			return E('div', { 'class': 'fp-hint' }, [
-				_('Low-level policy routing parameters. Default values work for most environments.')
+			return E('div', { 'class': 'fp-group-header', 'style': 'margin-top: 4px; border-top: none;' }, [
+				E('span', { 'style': 'font-weight: normal;' }, [ _('Low-level policy routing parameters. Default values work for most environments.') ]),
+				createDescToggle()
 			]);
 		};
 
-		o = s.taboption('advanced', form.Value, 'traffic_mark', _('Traffic Mark'));
+		o = s.taboption('advanced', form.Value, 'traffic_mark', _('Traffic Mark'),
+			_('Packet fwmark value used to match policy routing rules.'));
 		o.datatype = 'or(uinteger, hex)';
 		o.default = '0x666';
 
-		o = s.taboption('advanced', form.Value, 'routing_table', _('Routing Table ID'));
+		o = s.taboption('advanced', form.Value, 'routing_table', _('Routing Table ID'),
+			_('Custom routing table ID holding the default route to the proxy server.'));
 		o.datatype = 'and(uinteger,range(1, 4294967295))';
 		o.default = '888';
 
-		o = s.taboption('advanced', form.Value, 'rule_priority', _('Rule Priority'));
+		o = s.taboption('advanced', form.Value, 'rule_priority', _('Rule Priority'),
+			_('Priority of the ip rule entry. Lower numbers are evaluated first.'));
 		o.datatype = 'and(uinteger,range(0, 4294967295))';
 		o.default = '10000';
 
@@ -1055,6 +1153,7 @@ return view.extend({
 
 		return m.render().then(L.bind(function(node) {
 			this._rootNode = node;
+			node.classList.toggle('fp-hide-desc', !showDesc);
 			this.applyStatusDom(status, node);
 
 			const handleTabActivated = L.bind(function(tabName) {

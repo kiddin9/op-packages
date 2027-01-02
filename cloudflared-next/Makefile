@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=cloudflared-next
 PKG_VERSION:=2026.12.2
-PKG_RELEASE:=16
+PKG_RELEASE:=17
 
 # Architecture mapping for pre-built binaries
 ifeq ($(ARCH),x86_64)
@@ -82,6 +82,7 @@ define Package/cloudflared-next/install
 	$(INSTALL_CONF) $(CURDIR)/files/sample_config.yml $(1)/etc/cloudflared/config.yml
 	$(INSTALL_DIR) $(1)/etc/config/
 	$(INSTALL_CONF) $(CURDIR)/files/cloudflared.config $(1)/etc/config/cloudflared
+	chmod 0600 $(1)/etc/config/cloudflared
 	$(INSTALL_DIR) $(1)/etc/init.d/
 	$(INSTALL_BIN) $(CURDIR)/files/cloudflared.init $(1)/etc/init.d/cloudflared
 endef

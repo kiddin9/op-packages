@@ -2,6 +2,7 @@
 'require view';
 'require rpc';
 'require poll';
+'require ui';
 
 const callGetLog = rpc.declare({
 	object: 'luci.rddns',
@@ -10,23 +11,100 @@ const callGetLog = rpc.declare({
 	expect: { }
 });
 
+const callClearLog = rpc.declare({
+	object: 'luci.rddns',
+	method: 'clear_log',
+	expect: { }
+});
+
 return view.extend({
 	handleSaveApply: null,
 	handleSave: null,
 	handleReset: null,
 	_firstLoad: true,
+	_logsLoading: false,
+	_autoRefresh: true,
 	_currentLevel: '',
+	_currentLines: 200,
+	_rootNode: null,
 
-	render: function() {
+	load: function() {
+		return L.resolveDefault(callGetLog(this._currentLines, this._currentLevel), {});
+	},
+
+	applyLogsDom: function(res, forceBottom) {
+		const root = this._rootNode || document;
+		const area = root.querySelector('#rddns_log_content');
+		if (!area)
+			return;
+
+		const isNearBottom = forceBottom || this._firstLoad || ((area.scrollHeight - area.scrollTop - area.clientHeight) <= 40);
+		const logs = (res && Array.isArray(res.logs)) ? res.logs : null;
+		const text = logs
+			? (logs.length > 0 ? logs.join('\n') : '')
+			: ((res && res.log) ? res.log : '');
+
+		area.value = text ? text : _('No log entries found.');
+		if (text && isNearBottom)
+			area.scrollTop = area.scrollHeight;
+
+		const clearBtn = root.querySelector('#rddns_clear_log_btn');
+		if (clearBtn && res && res.source) {
+			clearBtn.style.display = (res.source === 'syslog') ? 'none' : 'inline-block';
+		}
+
+		this._firstLoad = false;
+	},
+
+	updateLogs: function(forceBottom) {
+		if (this._logsLoading)
+			return Promise.resolve();
+		this._logsLoading = true;
+		return L.resolveDefault(callGetLog(this._currentLines, this._currentLevel), {}).then(L.bind(function(res) {
+			this.applyLogsDom(res, forceBottom);
+		}, this)).finally(L.bind(function() {
+			this._logsLoading = false;
+		}, this));
+	},
+
+	handleClearLogs: function() {
+		if (!window.confirm(_('Clear logs?')))
+			return;
+		return callClearLog().then(L.bind(function(res) {
+			if (res && res.ok) {
+				ui.addTimeLimitedNotification(null, E('p', _('Logs cleared.')), 3000, 'info');
+			} else {
+				ui.addTimeLimitedNotification(null, E('p', _('Failed to clear logs.')), 5000, 'error');
+			}
+			return this.updateLogs(true);
+		}, this)).catch(function(err) {
+			ui.addTimeLimitedNotification(null, E('p', _('Request failed: %s').format(err.message || err)), 5000, 'error');
+		});
+	},
+
+	render: function(initialData) {
 		const self = this;
+
+		const styleEl = E('style', {}, [
+			'.rddns-log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }',
+			'.rddns-log-toolbar label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }',
+			'.rddns-log-toggle { cursor: pointer; user-select: none; color: #555; }',
+			'.rddns-log-toggle input { margin: 0; cursor: pointer; }',
+			'#rddns_log_content { width: 100% !important; height: 60vh; min-height: 400px; font-family: monospace; font-size: 12px; line-height: 1.5; background: #f5f5f5; color: #333; border: 1px solid #ccc; padding: 10px; resize: vertical; border-radius: 4px; box-sizing: border-box; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }',
+			'@media (prefers-color-scheme: dark) {',
+			'  .rddns-log-toggle { color: #94a3b8; }',
+			'  #rddns_log_content { background: #0f172a; color: #e2e8f0; border-color: #334155; }',
+			'}',
+			'[data-darkmode="true"] .rddns-log-toggle, [data-theme="dark"] .rddns-log-toggle, .dark .rddns-log-toggle { color: #94a3b8; }',
+			'[data-darkmode="true"] #rddns_log_content, [data-theme="dark"] #rddns_log_content, .dark #rddns_log_content { background: #0f172a; color: #e2e8f0; border-color: #334155; }'
+		].join('\n'));
 
 		const levelSelect = E('select', {
 			'class': 'cbi-input-select',
-			'style': 'width:auto; margin-left:6px;',
+			'style': 'width:auto;',
 			'change': function(ev) {
 				self._currentLevel = ev.target.value;
-				self._firstLoad = true;
-				self.updateLogs();
+				self.updateLogs(true);
 			}
 		}, [
 			E('option', { value: '' }, _('All Levels')),
@@ -36,45 +114,83 @@ return view.extend({
 			E('option', { value: 'debug' }, 'DEBUG')
 		]);
 
+		const linesSelect = E('select', {
+			'class': 'cbi-input-select',
+			'style': 'width:auto;',
+			'change': function(ev) {
+				self._currentLines = parseInt(ev.target.value, 10) || 200;
+				self.updateLogs(true);
+			}
+		}, [
+			E('option', { value: '100' }, '100'),
+			E('option', { value: '200', selected: 'selected' }, '200'),
+			E('option', { value: '500' }, '500')
+		]);
+
+		const autoCheckbox = E('input', {
+			'type': 'checkbox',
+			'checked': 'checked',
+			'change': function(ev) {
+				self._autoRefresh = !!ev.target.checked;
+				if (self._autoRefresh)
+					self.updateLogs(false);
+			}
+		});
+
+		const refreshBtn = E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-action',
+			'click': ui.createHandlerFn(this, function() {
+				return this.updateLogs(true);
+			})
+		}, _('Refresh Logs'));
+
+		const clearBtn = E('button', {
+			'type': 'button',
+			'id': 'rddns_clear_log_btn',
+			'class': 'btn cbi-button cbi-button-reset',
+			'click': ui.createHandlerFn(this, 'handleClearLogs')
+		}, _('Clear Logs'));
+
 		const area = E('textarea', {
 			'id': 'rddns_log_content',
-			'class': 'cbi-input-textarea',
-			'style': 'width:100%; height:500px; padding:10px; border-radius:4px; font-family:monospace; font-size:12px; line-height:1.5; resize:vertical; box-sizing:border-box; overflow-y:auto; white-space:pre-wrap; word-break:break-all; margin-top:10px;',
 			'readonly': 'readonly'
 		}, _('Loading logs...'));
 
-		poll.add(L.bind(function() {
-			if (document.hidden)
-				return;
-			return this.updateLogs();
-		}, this), 5);
-
-		return E('div', { 'class': 'cbi-map' }, [
+		const node = E('div', { 'class': 'cbi-map' }, [
+			styleEl,
 			E('h2', {}, _('RDDNS') + ' - ' + _('Logs')),
-			E('div', { 'class': 'cbi-map-descr' }, _('Recent system log entries filtered for rddns.')),
+			E('div', { 'class': 'cbi-map-descr' }, _('View and manage rddns runtime logs.')),
 			E('fieldset', { 'class': 'cbi-section' }, [
 				E('legend', {}, _('Logs')),
 				E('div', { 'class': 'cbi-section-node' }, [
-					E('div', {}, [
-						E('label', {}, [ _('Level') + ':', levelSelect ])
+					E('div', { 'class': 'rddns-log-toolbar' }, [
+						E('label', {}, [ _('Level') + ':', levelSelect ]),
+						E('label', {}, [ _('Lines') + ':', linesSelect ]),
+						refreshBtn,
+						clearBtn,
+						E('label', { 'class': 'rddns-log-toggle' }, [ autoCheckbox, _('Auto Refresh') ])
 					]),
 					area
 				])
 			])
 		]);
-	},
 
-	updateLogs: function() {
-		return L.resolveDefault(callGetLog(200, this._currentLevel), {}).then(L.bind(function(res) {
-			const area = document.getElementById('rddns_log_content');
-			if (!area)
-				return;
+		this._rootNode = node;
+		this.applyLogsDom(initialData || {}, true);
 
-			const isNearBottom = this._firstLoad || ((area.scrollHeight - area.scrollTop - area.clientHeight) <= 40);
-			area.value = (res && res.log) ? res.log : _('No log entries found.');
-			if (isNearBottom)
+		if (typeof window.requestAnimationFrame === 'function') {
+			window.requestAnimationFrame(function() {
 				area.scrollTop = area.scrollHeight;
-			this._firstLoad = false;
-		}, this));
+			});
+		}
+
+		poll.add(L.bind(function() {
+			if (document.hidden || !this._autoRefresh)
+				return;
+			return this.updateLogs(false);
+		}, this), 5);
+
+		return node;
 	}
 });

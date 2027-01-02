@@ -24,11 +24,17 @@ msgstr "仅允许通知端点使用自签证书，DNS 服务商接口始终强�
 msgid "Apply SO_BINDTODEVICE or SO_MARK to IP probe requests only so transparent proxies do not mask the real WAN IP. Does not affect DNS provider or notification traffic."
 msgstr "仅对公网地址探测请求应用出口网卡绑定或防火墙标记，防止透明代理遮蔽真实出口地址，不影响 DNS 服务商与通知流量。"
 
+msgid "Auto Refresh"
+msgstr "自动刷新"
+
 msgid "Available Variables"
 msgstr "可用占位符变量"
 
 msgid "Basic"
 msgstr "基础配置"
+
+msgid "Batch Aggregation Window"
+msgstr "批次聚合窗口"
 
 msgid "Body Template"
 msgstr "正文模板"
@@ -48,11 +54,20 @@ msgstr "会话编号"
 msgid "Check Interval"
 msgstr "兜底巡检间隔"
 
+msgid "Checked"
+msgstr "巡检"
+
 msgid "Clear Error"
 msgstr "清除错误"
 
+msgid "Clear Logs"
+msgstr "清空日志"
+
 msgid "Clear error failed: %s"
 msgstr "清除错误状态失败：%s"
+
+msgid "Clear logs?"
+msgstr "确定清空日志？"
 
 msgid "Cleared error state for %d record(s)."
 msgstr "已清除 %d 条记录的错误状态。"
@@ -66,6 +81,9 @@ msgstr "具备域名解析编辑权限的 Cloudflare API 令牌。"
 msgid "Cloudflare Proxied"
 msgstr "启用 Cloudflare 代理"
 
+msgid "Coalesce multiple records updated within this window in seconds into one summary message. Set 0 to send each event individually."
+msgstr "将窗口时间内触发的多条同类事件合并为单条摘要推送，单位秒，填 0 表示逐条发送。"
+
 msgid "Command"
 msgstr "外部命令"
 
@@ -77,6 +95,12 @@ msgstr "已配置"
 
 msgid "Consecutive failure count"
 msgstr "连续失败次数"
+
+msgid "Consecutive transient failures before sending a failure notification. Set 0 to disable backoff alerts."
+msgstr "连续临时失败达到此次数后发送异常通知，填 0 表示关闭退避告警。"
+
+msgid "Cooldown in seconds after authoritative provider verification to avoid redundant queries while recursive DNS cache expires. Set 0 to disable."
+msgstr "服务商权威核验一致后的冷却时长，单位秒，用于避免递归 DNS 缓存未过期期间重复查询，填 0 表示禁用。"
 
 msgid "Credential"
 msgstr "关联凭据"
@@ -147,11 +171,17 @@ msgstr "通知时间显示时区，留空自动继承系统时区，支持 Asia/
 msgid "Domain"
 msgstr "域名"
 
+msgid "Domain is required."
+msgstr "域名不能为空。"
+
 msgid "Dry-Run Diagnostics"
 msgstr "只读诊断测试"
 
 msgid "Dry-Run Preview"
 msgstr "模板预览"
+
+msgid "Dual Stack"
+msgstr "双栈 A 与 AAAA"
 
 msgid "Duration"
 msgstr "耗时"
@@ -177,9 +207,6 @@ msgstr "开启后自动跳过解析地址与本机地址比对，避免代理边
 msgid "Enabled"
 msgstr "启用"
 
-msgid "Exclude temporary privacy IPv6 addresses when selecting from interface addresses."
-msgstr "从网卡提取 IPv6 地址时排除临时隐私地址。"
-
 msgid "Executing notification test against active daemon configuration..."
 msgstr "正在使用当前生效配置执行通知测试..."
 
@@ -195,8 +222,14 @@ msgstr "附加根证书文件"
 msgid "Fail"
 msgstr "失败"
 
+msgid "Failed to clear logs."
+msgstr "清空日志失败。"
+
 msgid "Failed to restart service."
 msgstr "重启服务失败。"
+
+msgid "Failure Alert Threshold"
+msgstr "异常告警阈值"
 
 msgid "Fall back to configured IP probe URLs when interface or command detection fails or yields only private addresses."
 msgstr "当网卡或命令提取失败或仅获取到内网地址时，自动回退至全局探测地址。"
@@ -240,6 +273,12 @@ msgstr "状态码与耗时"
 msgid "HTTP Timeout"
 msgstr "HTTP 超时"
 
+msgid "Halted"
+msgstr "故障熔断"
+
+msgid "Host suffix appended to the interface IPv6 prefix. Supports ::10:2 or eui64:aa:bb:cc:dd:ee:ff."
+msgstr "拼接到接口 IPv6 前缀后的主机后缀，支持 ::10:2 或 eui64:aa:bb:cc:dd:ee:ff。"
+
 msgid "IP Command"
 msgstr "取地址命令"
 
@@ -249,14 +288,35 @@ msgstr "探测与解析"
 msgid "IP Source"
 msgstr "地址来源"
 
+msgid "IP Updated"
+msgstr "地址已更新"
+
 msgid "IPv4 Probe URLs"
 msgstr "IPv4 探测地址"
+
+msgid "IPv6 Host Suffix"
+msgstr "IPv6 主机后缀"
+
+msgid "IPv6 Interface"
+msgstr "IPv6 逻辑接口"
+
+msgid "IPv6 Kernel Device Override"
+msgstr "IPv6 内核网卡名覆盖"
 
 msgid "IPv6 Match Rule"
 msgstr "IPv6 筛选规则"
 
+msgid "IPv6 Prefix Composition"
+msgstr "IPv6 前缀拼接"
+
+msgid "IPv6 Prefix Length"
+msgstr "IPv6 前缀长度"
+
 msgid "IPv6 Probe URLs"
 msgstr "IPv6 探测地址"
+
+msgid "IPv6 suffix is required."
+msgstr "IPv6 主机后缀不能为空。"
 
 msgid "Incomplete"
 msgstr "未完整"
@@ -264,14 +324,32 @@ msgstr "未完整"
 msgid "Interface"
 msgstr "逻辑接口"
 
+msgid "Invalid domain: %s"
+msgstr "无效域名：%s"
+
+msgid "Invalid eui64 MAC suffix."
+msgstr "无效的 eui64 MAC 后缀。"
+
 msgid "Kernel Device Override"
 msgstr "内核网卡名覆盖"
+
+msgid "LAN IPv6 neighbor and prefix modes require record type AAAA."
+msgstr "内网 IPv6 邻居表与前缀拼接模式仅支持 AAAA 记录类型。"
+
+msgid "LAN Neighbor MAC"
+msgstr "内网邻居表 MAC"
+
+msgid "Last Update / Check"
+msgstr "更新与巡检时间"
 
 msgid "Latest redacted error message"
 msgstr "最近错误信息，已自动脱敏"
 
 msgid "Level"
 msgstr "日志级别"
+
+msgid "Lines"
+msgstr "行数"
 
 msgid "Live Delivery"
 msgstr "实际发送"
@@ -288,8 +366,20 @@ msgstr "本机地址与解析地址"
 msgid "Log Level"
 msgstr "日志级别"
 
+msgid "Log Size"
+msgstr "日志大小"
+
 msgid "Logs"
 msgstr "运行日志"
+
+msgid "Logs cleared."
+msgstr "日志已清空。"
+
+msgid "MAC address is required."
+msgstr "MAC 地址不能为空。"
+
+msgid "MAC address of the LAN host whose global IPv6 address will be discovered from the kernel neighbor table."
+msgstr "目标内网设备的 MAC 地址，将从内核邻居表自动发现其有效公网 IPv6 地址。"
 
 msgid "Manage provider credentials and dynamic DNS records. Records can reference a saved credential or specify credentials inline."
 msgstr "管理服务商凭据与动态域名记录，记录可直接引用已保存凭据或手动填写。"
@@ -303,11 +393,20 @@ msgstr "最大退避时长"
 msgid "Maximum exponential backoff delay in seconds for transient failures (minimum 30)."
 msgstr "临时故障指数退避的上限时长，单位秒，最小 30。"
 
+msgid "Maximum size in KB for /var/log/rddns.log before automatic truncation."
+msgstr "独立日志文件 /var/log/rddns.log 的体积上限，单位 KB，超出后自动截断保留最新日志。"
+
 msgid "Mode"
 msgstr "模式"
 
 msgid "Must be a non-negative decimal integer or 0x hex value."
 msgstr "必须为非负十进制整数或 0x 开头的十六进制数值。"
+
+msgid "Must be a valid MAC address such as aa:bb:cc:dd:ee:ff."
+msgstr "必须为合法的 MAC 地址，例如 aa:bb:cc:dd:ee:ff。"
+
+msgid "Must be an IPv6 suffix (e.g. ::10:2) or eui64:<MAC>."
+msgstr "必须为合法的 IPv6 后缀（如 ::10:2）或 eui64:<MAC>。"
 
 msgid "Name"
 msgstr "名称"
@@ -357,8 +456,11 @@ msgstr "可选填筛选条件，支持序号 @1、前缀 prefix:240e:、后缀 s
 msgid "Optional Linux device name (e.g. pppoe-wan) for SO_BINDTODEVICE. Overrides the logical interface above."
 msgstr "可选填 Linux 物理或三层设备名，例如 pppoe-wan，填写后优先于上方逻辑接口。"
 
-msgid "Optional Linux network device name (such as pppoe-wan or eth0.2). Overrides logical interface resolution."
-msgstr "可选填 Linux 物理或三层设备名，例如 pppoe-wan 或 eth0.2，填写后优先于逻辑接口解析。"
+msgid "Optional Linux device name for AAAA in Dual Stack mode. Overrides the IPv6 logical interface."
+msgstr "双栈模式下可选填 AAAA 记录使用的 Linux 网卡名，优先于 IPv6 逻辑接口。"
+
+msgid "Optional Linux network device name (such as pppoe-wan or br-lan). Overrides logical interface resolution."
+msgstr "可选填 Linux 物理或三层设备名，例如 pppoe-wan 或 br-lan，填写后优先于逻辑接口解析。"
 
 msgid "Optional PEM CA file appended to built-in root certificates for DNS provider HTTPS requests."
 msgstr "可选填 PEM 格式根证书路径，将追加到内置根证书中用于服务商 HTTPS 校验。"
@@ -369,6 +471,9 @@ msgstr "可选填用于通知端点的自签 CA 证书，不影响 DNS 服务商
 msgid "Optional UDP DNS servers (IP or IP:port). Leave blank to use /etc/resolv.conf with public DNS fallback."
 msgstr "可选填上游 UDP DNS 地址，支持 IP 或 IP:端口，留空时读取系统配置并自动附加公共回退。"
 
+msgid "Optional command executed after this record updates. Leave blank to inherit the global command, or enter none to disable."
+msgstr "该记录更新成功后执行的命令，留空继承全局后置命令，填 none 表示禁用。"
+
 msgid "Optional firewall mark (SO_MARK) in decimal or 0x hex (e.g. 255 or 0xff) to bypass transparent proxy rules. Use 0 to disable."
 msgstr "可选填绕过透明代理规则的 SO_MARK 标记，支持十进制或 0x 十六进制，例如 255 或 0xff，填 0 表示禁用。"
 
@@ -378,8 +483,14 @@ msgstr "可选填逻辑接口，将自动解析内核三层设备并通过 SO_BI
 msgid "Optional root domain override (for example example.com.cn). Leave blank for automatic suffix matching."
 msgstr "可选填主域名，例如 example.com.cn，留空则自动按账号域名列表后缀匹配。"
 
+msgid "Optional separate logical interface for AAAA in Dual Stack mode. Leave blank to reuse the primary interface."
+msgstr "双栈模式下可选单独指定 AAAA 记录使用的逻辑接口，留空复用主逻辑接口。"
+
 msgid "Optional shared credentials for multiple DNS records."
 msgstr "可选配置，用于多条记录共享同一服务商账号密钥。"
+
+msgid "Optional shell command executed asynchronously after any record updates. Context is passed via RDDNS_DOMAIN, RDDNS_RECORD_TYPE, RDDNS_OLD_IP, and RDDNS_NEW_IP environment variables."
+msgstr "任意记录更新成功后异步执行的脚本或命令，上下文通过 RDDNS_DOMAIN、RDDNS_RECORD_TYPE、RDDNS_OLD_IP 与 RDDNS_NEW_IP 环境变量传入。"
 
 msgid "Overview"
 msgstr "概览"
@@ -393,8 +504,23 @@ msgstr "解析模式"
 msgid "Pass"
 msgstr "通过"
 
+msgid "Post-Update Command"
+msgstr "更新后置命令"
+
+msgid "Post-Update Command Override"
+msgstr "后置命令覆盖"
+
+msgid "Post-Update Command Timeout"
+msgstr "后置命令超时"
+
+msgid "Prefer EUI-64 or non-temporary IPv6 addresses when multiple global addresses exist."
+msgstr "存在多个公网 IPv6 地址时优先选择 EUI-64 或非临时地址。"
+
 msgid "Prefer Stable IPv6 Address"
 msgstr "优先稳定 IPv6 地址"
+
+msgid "Prefix bit length used for composition. Set 0 to inherit from the selected interface address (typically 64)."
+msgstr "用于前缀拼接的掩码位数，填 0 自动继承所选接口地址的前缀长度，通常为 64。"
 
 msgid "Preview Template"
 msgstr "预览模板"
@@ -420,6 +546,9 @@ msgstr "服务商鉴权查询"
 msgid "Provider Credentials"
 msgstr "服务商凭据"
 
+msgid "Provider Verify Cooldown"
+msgstr "权威核验冷却时长"
+
 msgid "Queued %d record(s) for sync."
 msgstr "已将 %d 条记录加入同步队列。"
 
@@ -428,9 +557,6 @@ msgstr "网卡变更事件后的静默等待时间，单位秒。"
 
 msgid "RDDNS"
 msgstr "动态域名"
-
-msgid "Recent system log entries filtered for rddns."
-msgstr "查看系统日志中与 rddns 相关的最新记录。"
 
 msgid "Record Status"
 msgstr "记录实时状态"
@@ -444,8 +570,17 @@ msgstr "记录类型"
 msgid "Record configuration ID"
 msgstr "记录配置标识"
 
+msgid "Recovered"
+msgstr "已恢复正常"
+
+msgid "Refresh Logs"
+msgstr "刷新日志"
+
 msgid "Rendered Payload"
 msgstr "渲染结果"
+
+msgid "Repeated Failure"
+msgstr "连续重试异常"
 
 msgid "Request"
 msgstr "请求目标"
@@ -483,6 +618,9 @@ msgstr "非受控运行"
 msgid "Running IP detection, DNS lookup, and provider authentication..."
 msgstr "正在执行本机 IP 提取、DNS 解析与服务商鉴权查询..."
 
+msgid "Same as Primary Interface"
+msgstr "与主接口相同"
+
 msgid "Save and apply changes before previewing. Uses the active daemon configuration."
 msgstr "预览前请先保存并应用配置，将基于守护进程当前生效配置渲染。"
 
@@ -491,6 +629,9 @@ msgstr "测试前请先保存并应用配置，将基于守护进程当前生效
 
 msgid "Select a saved provider credential, or choose Manual Entry to enter credentials directly on this record."
 msgstr "选择已保存的服务商凭据，或保持手动填写直接在本条记录中配置。"
+
+msgid "Select which events trigger notifications. Leave all unchecked to subscribe to all events."
+msgstr "勾选需要推送的通知事件，全部留空默认订阅所有事件。"
 
 msgid "Send Test Notification"
 msgstr "发送测试通知"
@@ -519,6 +660,12 @@ msgstr "步骤"
 msgid "Stopped"
 msgstr "已停止"
 
+msgid "Subscribed Events"
+msgstr "订阅事件"
+
+msgid "Supports wildcard domains (e.g. *.home.example.com) and multiple domains separated by commas."
+msgstr "支持泛域名（如 *.home.example.com）以及用逗号分隔的多个域名。"
+
 msgid "Sync"
 msgstr "同步"
 
@@ -530,6 +677,9 @@ msgstr "触发同步失败：%s"
 
 msgid "Syncing"
 msgstr "同步中"
+
+msgid "Target MAC Address"
+msgstr "目标设备 MAC"
 
 msgid "Template Preview"
 msgstr "模板预览"
@@ -545,6 +695,9 @@ msgstr "单次 UDP 域名解析超时时间，单位秒。"
 
 msgid "Timeout in seconds for each notification request."
 msgstr "单次通知发送超时时间，单位秒。"
+
+msgid "Timeout in seconds for post-update hook execution."
+msgstr "更新后置命令单次执行超时时间，单位秒。"
 
 msgid "Timeout in seconds for provider API calls, IP probe URLs, and external commands."
 msgstr "服务商接口、公网探测及外部命令的单次超时时间，单位秒。"
@@ -585,11 +738,20 @@ msgstr "未知错误"
 msgid "Unspecified"
 msgstr "未指定"
 
+msgid "Updated"
+msgstr "更新"
+
 msgid "Upstream DNS Servers"
 msgstr "上游 DNS 服务器"
 
+msgid "Uptime"
+msgstr "运行时长"
+
 msgid "Version"
 msgstr "版本"
+
+msgid "View and manage rddns runtime logs."
+msgstr "查看并管理 rddns 运行日志。"
 
 msgid "Webhook CA Certificate File"
 msgstr "通知自签 CA 文件"

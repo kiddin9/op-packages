@@ -25,6 +25,7 @@
 					"diagnose_record",
 					"sync_record",
 					"clear_record_error",
+					"clear_log",
 					"test_notify",
 					"reload_config"
 				]

@@ -1,195 +1,206 @@
 msgid ""
-msgstr "Content-Type: text/plain; charset=UTF-8"
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:89
-msgid "All"
+msgid "Advanced"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:77
-msgid "Certificate of Origin"
+msgid "All Levels"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:40
-msgid ""
-"Cloudflare Zero Trust Security services help you get maximum security both "
-"from outside and within the network."
+msgid "Auto"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:39
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:3
-msgid "Cloudflare Zero Trust Tunnel"
+msgid "Auto Refresh"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:69
-msgid "Config file path"
+msgid "Basic"
 msgstr ""
 
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:14
-msgid "Configuration"
+msgid "Clear Logs"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:76
-msgid "Connection ID"
+msgid "Clear logs?"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:54
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:90
-msgid "Connections"
+msgid "Cloudflare Tunnel"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:41
-msgid ""
-"Create and manage your network on the <a %s>Cloudflare Zero Trust</a> "
-"dashboard."
+msgid "Config File Path"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:53
-msgid "Created At"
+msgid "Configure Cloudflare Tunnel connection mode, network transport options, and logging."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:79
-msgid "Data Center"
+msgid "Configured"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:97
-msgid "Debug"
+msgid "Connection Retries"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:96
-msgid "Down"
+msgid "Current Status"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:104
-msgid "Download Log"
+msgid "Dashboard"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:59
-msgid "Enable"
+msgid "Edge Bind Address"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:94
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:92
-msgid "Error"
+msgid "Edge IP Version"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:93
-msgid "Fatal"
+msgid "Enable Service"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:87
-msgid "Filter Level:"
+msgid "Failed to clear logs."
 msgstr ""
 
-#: applications/luci-app-cloudflared/root/usr/share/rpcd/acl.d/luci-app-cloudflared.json:3
-msgid "Grant access to Cloudflared configuration"
+msgid "Failed to restart service."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:52
-msgid "ID"
+msgid "Grace Period"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:96
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:90
-msgid "Info"
+msgid "Grant access to Cloudflare Tunnel configuration and control interface"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:85
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:30
-msgid "Log"
+msgid "IP version used to connect to Cloudflare Edge servers."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:94
-msgid "Log Direction:"
+msgid "Invalid tunnel token format."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:92
-msgid "Logging level"
+msgid "Level"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:51
-msgid "Name"
+msgid "Lines"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:85
-msgid "No connections"
+msgid "Loading logs..."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:55
-msgid "Not Running"
+msgid "Local Config"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:79
-msgid "Obtain a certificate <a %s>here</a>."
+msgid "Log File Path"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:78
-msgid "Opened At"
+msgid "Log Level"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:77
-msgid "Origin IP"
+msgid "Log Size"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:86
-msgid "Region"
+msgid "Log file path must reside under /var/log or /tmp."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:54
+msgid "Logs"
+msgstr ""
+
+msgid "Logs cleared."
+msgstr ""
+
+msgid "Management Mode"
+msgstr ""
+
+msgid "Maximum number of retries for connection or protocol errors."
+msgstr ""
+
+msgid "Maximum size in KB for /var/log/cloudflared.log before automatic truncation on service start."
+msgstr ""
+
+msgid "Metrics Address"
+msgstr ""
+
+msgid "No log entries found."
+msgstr ""
+
+msgid "Not Configured"
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "Optional listen address for Prometheus metrics (e.g. 127.0.0.1:20241)."
+msgstr ""
+
+msgid "Optional local IP address for outgoing connections to Cloudflare Edge."
+msgstr ""
+
+msgid "Origin Certificate"
+msgstr ""
+
+msgid "Overview"
+msgstr ""
+
+msgid "Overview of the Cloudflare Tunnel service state and active connection settings."
+msgstr ""
+
+msgid "Paste the tunnel token or full install command from the Cloudflare Zero Trust dashboard."
+msgstr ""
+
+msgid "Path inside /var/log or /tmp where runtime logs are written."
+msgstr ""
+
+msgid "Path to the account origin certificate (cert.pem) used by locally-managed tunnels."
+msgstr ""
+
+msgid "Path to the local YAML configuration file."
+msgstr ""
+
+msgid "Refresh Logs"
+msgstr ""
+
+msgid "Remote Token"
+msgstr ""
+
+msgid "Remote Token mode manages routes in the Cloudflare Zero Trust dashboard without local files."
+msgstr ""
+
+msgid "Request failed: %s"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Restarting service, please wait..."
+msgstr ""
+
 msgid "Running"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:43
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:70
-msgid "See <a %s>documentation</a>."
+msgid "Running (Unmanaged)"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:49
-msgid "Status"
+msgid "Select HTTP/2 if UDP or QUIC traffic is throttled by your ISP."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:78
-msgid ""
-"The account certificate for your zones authorizing the client to serve as an "
-"Origin for that zone"
+msgid "Service Status"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:87
-msgid "The region to which connections are established."
+msgid "Service restarted successfully."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:63
-msgid "The tunnel token is shown in the dashboard once you create a tunnel."
+msgid "Settings"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:62
-msgid "Token"
+msgid "Stopped"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:96
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:22
-msgid "Tunnels"
+msgid "The cloudflared binary (/usr/bin/cloudflared) is not installed. Please install the cloudflared-next package first."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:48
-msgid "Tunnels Information"
+msgid "Timeout for waiting on in-progress requests during shutdown (e.g. 30s)."
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:33
-msgid "Unable to read the interface info from /var/log/cloudflared.log."
+msgid "Transport Protocol"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:89
-msgid "United States"
+msgid "Tunnel Token"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:97
-msgid "Up"
+msgid "Version"
 msgstr ""
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:91
-msgid "Warn"
-msgstr ""
-
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:95
-msgid "Warning"
+msgid "View and manage Cloudflare Tunnel runtime logs."
 msgstr ""

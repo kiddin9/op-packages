@@ -1,0 +1,319 @@
+'use strict';
+
+import { connect } from 'ubus';
+import * as fs from 'fs';
+import * as uci from 'uci';
+
+const BIN = '/usr/bin/cloudflared';
+const DEFAULT_LOG_FILE = '/var/log/cloudflared.log';
+const VERSION_CACHE = '/tmp/cloudflared_version.cache';
+
+function shell_quote(s) {
+	return "'" + replace('' + s, /'/g, "'\\''") + "'";
+}
+
+function resolve_logfile(raw_path) {
+	let p = trim('' + (raw_path || ''));
+	if (p == '' || index(p, '..') >= 0)
+		return DEFAULT_LOG_FILE;
+	if (!match(p, /^\/(var\/log|tmp)\/[A-Za-z0-9._\/-]+$/))
+		return DEFAULT_LOG_FILE;
+	return p;
+}
+
+function get_uci_config() {
+	let cur = uci.cursor();
+	let enabled = false;
+	let mode = '';
+	let token = '';
+	let protocol = 'auto';
+	let edge_ip_version = 'auto';
+	let loglevel = 'info';
+	let logfile = DEFAULT_LOG_FILE;
+	let raw_config_path = '';
+	let config_path = '/etc/cloudflared/config.yml';
+	let metrics = '';
+
+	if (cur) {
+		enabled = (cur.get('cloudflared', 'config', 'enabled') == '1');
+		mode = trim('' + (cur.get('cloudflared', 'config', 'mode') || ''));
+		token = trim('' + (cur.get('cloudflared', 'config', 'token') || ''));
+		protocol = trim('' + (cur.get('cloudflared', 'config', 'protocol') || 'auto')) || 'auto';
+		edge_ip_version = trim('' + (cur.get('cloudflared', 'config', 'edge_ip_version') || 'auto')) || 'auto';
+		loglevel = trim('' + (cur.get('cloudflared', 'config', 'loglevel') || 'info')) || 'info';
+		logfile = resolve_logfile(cur.get('cloudflared', 'config', 'logfile'));
+		raw_config_path = trim('' + (cur.get('cloudflared', 'config', 'config') || ''));
+		config_path = raw_config_path || '/etc/cloudflared/config.yml';
+		metrics = trim('' + (cur.get('cloudflared', 'config', 'metrics') || ''));
+		cur.unload('cloudflared');
+	}
+
+	if (mode != 'token' && mode != 'local') {
+		mode = (token == '' && raw_config_path != '') ? 'local' : 'token';
+	}
+
+	return {
+		enabled: enabled,
+		mode: mode,
+		token_configured: (token != ''),
+		protocol: protocol,
+		edge_ip_version: edge_ip_version,
+		loglevel: loglevel,
+		logfile: logfile,
+		config_path: config_path,
+		metrics: metrics
+	};
+}
+
+function get_version() {
+	if (!fs.access(BIN, 'x'))
+		return '';
+
+	let bin_st = fs.stat(BIN);
+	let cache_st = fs.stat(VERSION_CACHE);
+	if (bin_st && cache_st && cache_st.mtime >= bin_st.mtime) {
+		let cached = trim(fs.readfile(VERSION_CACHE) || '');
+		if (cached != '')
+			return cached;
+	}
+
+	let p = fs.popen(BIN + ' --version 2>/dev/null', 'r');
+	if (!p)
+		return '';
+	let out = trim(p.read('all') || '');
+	p.close();
+
+	let m = match(out, /version[ \t]+([^ \t\r\n]+)/);
+	let ver = m ? m[1] : out;
+	if (ver != '')
+		fs.writefile(VERSION_CACHE, ver);
+	return ver;
+}
+
+function get_procd_info() {
+	let managed_running = false;
+	let managed_pid = null;
+	let u = connect();
+	if (u) {
+		let res = u.call('service', 'list', { name: 'cloudflared' });
+		if (res && res.cloudflared && res.cloudflared.instances) {
+			for (let name in keys(res.cloudflared.instances)) {
+				let inst = res.cloudflared.instances[name];
+				if (inst && inst.running) {
+					managed_running = true;
+					managed_pid = inst.pid;
+					break;
+				}
+			}
+		}
+		u.disconnect();
+	}
+	return { running: managed_running, pid: managed_pid };
+}
+
+function get_rogue_pid(managed_pid) {
+	let p = fs.popen('pidof ' + BIN + ' 2>/dev/null', 'r');
+	if (!p)
+		return null;
+	let out = trim(p.read('all') || '');
+	p.close();
+	if (out == '')
+		return null;
+
+	for (let pid in split(out, /[ \t\r\n]+/)) {
+		if (pid != '' && (managed_pid == null || pid != ('' + managed_pid)))
+			return int(pid);
+	}
+	return null;
+}
+
+function normalize_level(raw) {
+	let l = lc(trim('' + (raw || '')));
+	if (l == 'fatal' || l == 'ftl') return 'fatal';
+	if (l == 'error' || l == 'err') return 'error';
+	if (l == 'warn' || l == 'warning' || l == 'wrn') return 'warn';
+	if (l == 'info' || l == 'inf') return 'info';
+	if (l == 'debug' || l == 'dbg') return 'debug';
+	return '';
+}
+
+function detect_plain_level(line) {
+	if (index(line, ' FTL ') >= 0 || index(line, '[FATAL]') >= 0 || index(line, 'level=fatal') >= 0)
+		return 'fatal';
+	if (index(line, ' ERR ') >= 0 || index(line, '[ERROR]') >= 0 || index(line, 'level=error') >= 0)
+		return 'error';
+	if (index(line, ' WRN ') >= 0 || index(line, '[WARN]') >= 0 || index(line, 'level=warn') >= 0)
+		return 'warn';
+	if (index(line, ' INF ') >= 0 || index(line, '[INFO]') >= 0 || index(line, 'level=info') >= 0)
+		return 'info';
+	if (index(line, ' DBG ') >= 0 || index(line, '[DEBUG]') >= 0 || index(line, 'level=debug') >= 0)
+		return 'debug';
+	return '';
+}
+
+function format_log_line(line) {
+	if (substr(line, 0, 1) == '{') {
+		try {
+			let obj = json(line);
+			if (type(obj) == 'object') {
+				let lvl = normalize_level(obj.level);
+				let tag = lvl != '' ? ('[' + uc(lvl) + ']') : '[INFO]';
+				let ts = (obj.time != null) ? ('' + obj.time) : '';
+				let msg = (obj.message != null) ? ('' + obj.message) : '';
+
+				let extras = [];
+				for (let k in [ 'error', 'location', 'protocol', 'connIndex', 'ip' ]) {
+					if (obj[k] != null && ('' + obj[k]) != '')
+						push(extras, k + '=' + obj[k]);
+				}
+
+				let parts = [];
+				if (ts != '') push(parts, ts);
+				push(parts, tag);
+				if (msg != '') push(parts, msg);
+				if (length(extras) > 0) push(parts, join(' ', extras));
+
+				return {
+					level: lvl,
+					text: join(' ', parts)
+				};
+			}
+		} catch (e) {
+			// Fall through to plain-text formatting
+		}
+	}
+
+	return {
+		level: detect_plain_level(line),
+		text: line
+	};
+}
+
+const methods = {
+	service_status: {
+		call: function() {
+			let proc = get_procd_info();
+			let rogue_pid = get_rogue_pid(proc.pid);
+			let state = 'stopped';
+			let pid = null;
+
+			if (proc.running) {
+				state = 'managed';
+				pid = proc.pid;
+			} else if (rogue_pid != null) {
+				state = 'unmanaged';
+				pid = rogue_pid;
+			}
+
+			let cfg = get_uci_config();
+
+			return {
+				state: state,
+				running: (state != 'stopped'),
+				pid: pid,
+				binary_installed: fs.access(BIN, 'x') ? true : false,
+				version: get_version(),
+				enabled: cfg.enabled,
+				mode: cfg.mode,
+				token_configured: cfg.token_configured,
+				protocol: cfg.protocol,
+				edge_ip_version: cfg.edge_ip_version,
+				loglevel: cfg.loglevel,
+				logfile: cfg.logfile,
+				config_path: cfg.config_path,
+				metrics: cfg.metrics
+			};
+		}
+	},
+
+	service_action: {
+		args: { action: '' },
+		call: function(req) {
+			let action = req.args?.action ?? '';
+			if (action != 'start' && action != 'stop' && action != 'restart' && action != 'reload')
+				return { ok: false, error: 'invalid action' };
+
+			if (action == 'restart') {
+				system('killall -9 cloudflared >/dev/null 2>&1');
+			}
+
+			let rc = system('/etc/init.d/cloudflared ' + action + ' >/dev/null 2>&1');
+			return { ok: (rc === 0) };
+		}
+	},
+
+	get_log: {
+		args: { lines: 200, level: '' },
+		call: function(req) {
+			let lines = int(req.args?.lines ?? 200);
+			if (lines == null || lines < 20) lines = 200;
+			if (lines > 1000) lines = 1000;
+
+			let filter_level = normalize_level(req.args?.level ?? '');
+			let cfg = get_uci_config();
+			let log_file = cfg.logfile;
+
+			let raw = '';
+			let source = 'file';
+			let truncated = false;
+
+			if (fs.access(log_file, 'r')) {
+				let st = fs.stat(log_file);
+				if (st && st.size > 65536) {
+					truncated = true;
+					let p = fs.popen('tail -c 65536 ' + shell_quote(log_file) + ' 2>/dev/null', 'r');
+					if (p) {
+						raw = p.read('all') || '';
+						p.close();
+					}
+				} else {
+					raw = fs.readfile(log_file) || '';
+				}
+			} else {
+				source = 'syslog';
+				let p = fs.popen('logread -e cloudflared | tail -n ' + lines, 'r');
+				if (p) {
+					raw = p.read('all') || '';
+					p.close();
+				}
+			}
+
+			let out_lines = [];
+			if (raw != '') {
+				let all_lines = split(raw, '\n');
+				let start_idx = (truncated && length(all_lines) > 1) ? 1 : 0;
+				for (let i = start_idx; i < length(all_lines); i++) {
+					let line = replace(all_lines[i], /\r$/, '');
+					if (line == '')
+						continue;
+					let entry = format_log_line(line);
+					if (filter_level != '' && entry.level != filter_level)
+						continue;
+					push(out_lines, entry.text);
+				}
+				if (length(out_lines) > lines)
+					out_lines = slice(out_lines, length(out_lines) - lines);
+			}
+
+			return {
+				ok: true,
+				source: source,
+				logs: out_lines,
+				log: join('\n', out_lines)
+			};
+		}
+	},
+
+	clear_log: {
+		call: function() {
+			let cfg = get_uci_config();
+			let log_file = cfg.logfile;
+			if (!fs.access(log_file, 'f'))
+				return { ok: true, cleared: false };
+			let ok = fs.writefile(log_file, '') != null;
+			return { ok: ok, cleared: ok };
+		}
+	}
+};
+
+return { 'luci.cloudflared': methods };

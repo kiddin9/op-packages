@@ -2,6 +2,8 @@
 
 基于 OpenWrt `nftables`（`fw4`）与策略路由（`ip rule` / `ip route`）的主路由透明分流 LuCI 插件。用于在主路由上将指定流量（默认非私有、非中国大陆 IPv4 流量）轻量化转发至局域网旁路由（如运行 Mihomo、Sing-box 等代理核心的网关），同时保留国内直连流量高速转发并提供旁路由故障热降级能力。
 
+> 供 AI Agent 与自动化运维查阅的结构化设计及配置指南位于 [AI_GUIDE.md](root/usr/share/flowproxy/AI_GUIDE.md)（安装后位于路由器 `/usr/share/flowproxy/AI_GUIDE.md`）。
+
 ---
 
 ## 适用环境
@@ -18,7 +20,8 @@
 - **原子规则重载**：通过 `table inet flowproxy` 内置 `flush + load` 单事务原子加载规则，避免配置变更期间出现规则真空或语法出错清空现网规则。
 - **集合自动合并**：对 `ipv4_addr` 与 `inet_service` 区间集合自动开启 `auto-merge`，并清洗规则文件中的回车符与非法行，防止规则源 CIDR 重叠导致加载失败。
 - **内置私网段完整覆盖**：`private_dst_ip_v4` 自动生成段覆盖 RFC1918、RFC6598（`100.64.0.0/10`，适配运营商 CGNAT 与 Tailscale/EasyTier 虚拟网段）、环回、链路本地及组播/保留段。
-- **入站接口收敛**：自动排除 `lo` 与所有 WAN 接口，防止公网入站与回程流量误打标。
+- **入站接口收敛**：默认自动排除 `lo` 与所有 WAN 接口，防止公网入站与回程流量误打标；亦支持按需多选指定逻辑接口（`proxy_interfaces`）实施白名单分流，适配多 VLAN、访客网与 VPN 组网场景。
+- **FakeIP 模式适配**：开启 `fakeip_enabled` 后，自动在所有绕过规则之前强制转发 FakeIP 网段（默认 `198.18.0.0/15`）至旁路由，避免绕过设备或端口将 FakeIP 流量泄漏至 WAN 口导致断网；同时在启用 DNS 转发时自动关闭本机 `dnsmasq` 缓存（`cachesize=0`），停服或热降级时自动还原。
 - **灵活规则动作**：默认将未命中规则的流量打标送往旁路由；规则表支持 `return`（绕过直连）、`proxy`（前置强制打标走代理，可用于覆盖被误收进 `chnroute` 的个别目标）、`accept` 与 `drop`（如阻断海外 UDP 443 QUIC）。
 
 ### 2. DNS 转发与可选 53 端口劫持
@@ -100,11 +103,14 @@
 | :--- | :--- | :--- |
 | `global.enabled` | `0` | 服务总开关 |
 | `global.proxy_server_ip_addr` | 空 | 旁路由 IPv4 地址 |
+| `global.proxy_interfaces` | 空 | 生效接口列表（多选）；留空则自动对除 `lo` 与 `wan*` 外的全部接口生效 |
 | `global.interface` | `auto` | 旁路由出接口，默认自动按子网最长前缀识别（仅支持通过 UCI 手动覆盖） |
 | `global.dns_proxy_enabled` | `0` | 是否将主路由 `dnsmasq` 上游切换至旁路由 |
 | `global.proxy_server_dns_port` | `53` | 旁路由 DNS 服务端口 |
 | `global.dns_hijack` | `0` | 是否劫持局域网 IPv4 TCP/UDP 53 端口至本机 `dnsmasq` |
 | `global.ipv6_mode` | `ignore` | IPv6 协同：`ignore` / `filter_aaaa` / `reject_wan` |
+| `global.fakeip_enabled` | `0` | 是否开启 FakeIP 适配（前置强制转发 FakeIP 网段并关闭 `dnsmasq` 缓存） |
+| `global.fakeip_range` | `198.18.0.0/15` | FakeIP IPv4 CIDR 网段 |
 | `global.monitor_enabled` | `0` | 是否启用旁路由健康监控与热降级 |
 | `global.monitor_interval` | `5` | 探活间隔（秒，最小 2） |
 | `global.monitor_fail_threshold` | `3` | 连续失败触发热降级的次数阈值 |

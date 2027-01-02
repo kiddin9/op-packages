@@ -1,21 +1,29 @@
 {
 	"luci-app-cloudflared": {
-		"description": "Grant access to Cloudflared configuration",
+		"description": "Grant access to Cloudflare Tunnel configuration and control interface",
 		"read": {
 			"uci": [ "cloudflared" ],
 			"ubus": {
-				"service": [ "list" ]
+				"luci.cloudflared": [
+					"service_status",
+					"get_log"
+				]
 			},
 			"file": {
-				"/etc/cloudflared/*": [ "read" ],
-				"/var/log/cloudflared.log": [ "read" ]
+				"/etc/cloudflared": [ "list" ],
+				"/etc/cloudflared/*": [ "read", "list" ]
 			}
 		},
 		"write": {
 			"uci": [ "cloudflared" ],
+			"ubus": {
+				"luci.cloudflared": [
+					"service_action",
+					"clear_log"
+				]
+			},
 			"file": {
-				"/etc/cloudflared/*": [ "write" ],
-				"/usr/bin/cloudflared *": [ "exec" ]
+				"/etc/cloudflared/*": [ "write" ]
 			}
 		}
 	}

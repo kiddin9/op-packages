@@ -12,17 +12,62 @@ config_get_bool enabled main enabled 0
 [ "$enabled" -eq 1 ] || exit 0
 
 matched=0
+
+probe_bypass=0
+probe_iface=""
+config_get_bool probe_bypass main probe_bypass_proxy 0
+config_get probe_iface main probe_interface ""
+if [ "$probe_bypass" -eq 1 ] && [ "$probe_iface" = "$INTERFACE" ]; then
+	matched=1
+fi
+
 check_record() {
-	local rec_enabled ip_source rec_iface
+	local rec_enabled ip_source rec_iface rec_iface6
 	config_get_bool rec_enabled "$1" enabled 1
 	[ "$rec_enabled" -eq 1 ] || return 0
 	config_get ip_source "$1" ip_source "interface"
-	[ "$ip_source" = "interface" ] || return 0
-	config_get rec_iface "$1" interface ""
-	[ "$rec_iface" = "$INTERFACE" ] && matched=1
+	case "$ip_source" in
+		interface|ipv6_prefix|neighbor)
+			config_get rec_iface "$1" interface ""
+			config_get rec_iface6 "$1" interface6 ""
+			if [ "$rec_iface" = "$INTERFACE" ] || [ "$rec_iface6" = "$INTERFACE" ]; then
+				matched=1
+			fi
+			;;
+	esac
 }
 
 config_foreach check_record record
 
-[ "$matched" -eq 1 ] && /etc/init.d/rddns reload >/dev/null 2>&1 &
+[ "$matched" -eq 1 ] || exit 0
+
+(
+	LOCK_DIR="/var/run/rddns/hotplug.lock"
+	SOCK_FILE="/var/run/rddns/control.sock"
+	PROG="/usr/bin/rddnsd"
+	RENDER="/usr/libexec/rddns-render-config"
+
+	mkdir -p /var/run/rddns
+	# Serialize concurrent ifup/ifupdate bursts (e.g. PPPoE + DHCPv6) with atomic mkdir lock
+	attempt=0
+	while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+		attempt=$((attempt + 1))
+		[ "$attempt" -ge 30 ] && exit 0
+		sleep 1
+	done
+	trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
+
+	# Only reload rddnsd when rendered config.json actually changed (e.g. l3_device changed).
+	# Address changes on an unchanged l3_device are already handled directly via RTNETLINK.
+	"$RENDER" --if-changed >/dev/null 2>&1
+	rc=$?
+	if [ "$rc" -eq 0 ]; then
+		if [ -S "$SOCK_FILE" ] && [ -x "$PROG" ]; then
+			"$PROG" ctl --socket "$SOCK_FILE" reload_config >/dev/null 2>&1 || /etc/init.d/rddns reload >/dev/null 2>&1
+		else
+			/etc/init.d/rddns reload >/dev/null 2>&1
+		fi
+	fi
+) >/dev/null 2>&1 &
+
 exit 0

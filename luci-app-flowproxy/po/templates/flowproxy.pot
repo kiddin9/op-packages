@@ -18,13 +18,22 @@ msgstr ""
 msgid "Action"
 msgstr ""
 
+msgid "Active interfaces"
+msgstr ""
+
 msgid "Add rule"
 msgstr ""
 
 msgid "Advanced"
 msgstr ""
 
+msgid "Also probe UDP DNS availability on the configured proxy DNS port when DNS redirection is enabled."
+msgstr ""
+
 msgid "At least one of TCP or UDP diversion must be enabled."
+msgstr ""
+
+msgid "Auto (all non-WAN interfaces)"
 msgstr ""
 
 msgid "Auto generate"
@@ -66,6 +75,15 @@ msgstr ""
 msgid "Clear logs?"
 msgstr ""
 
+msgid "Consecutive probe failures required before falling back to direct routing."
+msgstr ""
+
+msgid "Consecutive probe successes required before restoring proxy diversion."
+msgstr ""
+
+msgid "Control IPv6 DNS responses or forwarding to prevent overseas IPv6 traffic from bypassing IPv4 diversion."
+msgstr ""
+
 msgid "Copied"
 msgstr ""
 
@@ -78,9 +96,6 @@ msgstr ""
 msgid "Counter"
 msgstr ""
 
-msgid "Current Status"
-msgstr ""
-
 msgid "Custom Expression"
 msgstr ""
 
@@ -88,6 +103,9 @@ msgid "Custom Sets"
 msgstr ""
 
 msgid "Custom nftables sets"
+msgstr ""
+
+msgid "Custom routing table ID holding the default route to the proxy server."
 msgstr ""
 
 msgid "DNS Redirection"
@@ -132,6 +150,9 @@ msgstr ""
 msgid "Enable FlowProxy"
 msgstr ""
 
+msgid "Enable if the proxy server uses FakeIP. Forces FakeIP range traffic to the proxy before bypass rules and disables local dnsmasq cache when DNS redirection is enabled."
+msgstr ""
+
 msgid "Enable proxy server monitoring"
 msgstr ""
 
@@ -162,6 +183,12 @@ msgstr ""
 msgid "Failure threshold"
 msgstr ""
 
+msgid "FakeIP mode"
+msgstr ""
+
+msgid "FakeIP range"
+msgstr ""
+
 msgid "File Path"
 msgstr ""
 
@@ -189,7 +216,16 @@ msgstr ""
 msgid "IPv4 Address or CIDR"
 msgstr ""
 
+msgid "IPv4 CIDR pool assigned by the proxy server in FakeIP mode."
+msgstr ""
+
+msgid "IPv4 address of the LAN or WAN-side proxy gateway. Must be in a local interface subnet."
+msgstr ""
+
 msgid "IPv6 Handling"
+msgstr ""
+
+msgid "Interval between availability probes."
 msgstr ""
 
 msgid "Invalid IPv4 address or CIDR"
@@ -240,6 +276,12 @@ msgstr ""
 msgid "Monthly on day 1 04:00"
 msgstr ""
 
+msgid "Packet fwmark value used to match policy routing rules."
+msgstr ""
+
+msgid "Periodically probe the proxy server and fall back to direct routing on failure."
+msgstr ""
+
 msgid "Please set download URL first"
 msgstr ""
 
@@ -250,6 +292,9 @@ msgid "Preview"
 msgstr ""
 
 msgid "Preview is generated from saved configuration. Click \"Save & Apply\" first after making changes."
+msgstr ""
+
+msgid "Priority of the ip rule entry. Lower numbers are evaluated first."
 msgstr ""
 
 msgid "Private IP"
@@ -277,6 +322,12 @@ msgid "RPC error: %s"
 msgstr ""
 
 msgid "Recovery threshold"
+msgstr ""
+
+msgid "Redirect dnsmasq upstream DNS to the proxy server. Automatically restored on stop or failover."
+msgstr ""
+
+msgid "Redirect port 53 DNS queries from active interfaces to local dnsmasq. Excludes the proxy server IP."
 msgstr ""
 
 msgid "Refresh Config"
@@ -315,10 +366,19 @@ msgstr ""
 msgid "Rules are matched from top to bottom. Unmatched traffic is forwarded to the proxy server by default."
 msgstr ""
 
+msgid "Running Status"
+msgstr ""
+
+msgid "Select logical interfaces where diversion rules apply. Leave empty to apply to all non-WAN interfaces. DNS redirection still applies globally to dnsmasq."
+msgstr ""
+
 msgid "Set type mismatch: expected %s, got %s"
 msgstr ""
 
 msgid "Settings"
+msgstr ""
+
+msgid "Show field descriptions"
 msgstr ""
 
 msgid "Source IP"
@@ -331,6 +391,9 @@ msgid "Source Port"
 msgstr ""
 
 msgid "Standard 5-field cron expression. Takes effect after Save & Apply."
+msgstr ""
+
+msgid "Start or stop traffic diversion after saving and applying."
 msgstr ""
 
 msgid "TCP Matching Rules"
@@ -349,6 +412,9 @@ msgid "Traffic diversion based on nftables rules. The service will automatically
 msgstr ""
 
 msgid "UDP Matching Rules"
+msgstr ""
+
+msgid "UDP/TCP DNS listening port on the proxy server."
 msgstr ""
 
 msgid "Update Now"

@@ -1,206 +1,210 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: PACKAGE VERSION\n"
-"PO-Revision-Date: 2026-03-06 16:33+0000\n"
-"Last-Translator: nKsyn <e.nksyn@gmail.com>\n"
-"Language-Team: Chinese (Simplified Han script) <https://hosted.weblate.org/"
-"projects/openwrt/luciapplicationscloudflared/zh_Hans/>\n"
+"Content-Type: text/plain; charset=UTF-8\n"
 "Language: zh_Hans\n"
 "MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.17-dev\n"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:89
-msgid "All"
-msgstr "全部"
+msgid "Advanced"
+msgstr "高级设置"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:77
-msgid "Certificate of Origin"
-msgstr "源站证书"
+msgid "All Levels"
+msgstr "全部级别"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:40
-msgid ""
-"Cloudflare Zero Trust Security services help you get maximum security both "
-"from outside and within the network."
-msgstr "Cloudflare 零信任安全服务帮助你从网络内外部获取最大程度的安全性。"
+msgid "Auto"
+msgstr "自动"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:39
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:3
-msgid "Cloudflare Zero Trust Tunnel"
-msgstr "Cloudflare 零信任隧道"
+msgid "Auto Refresh"
+msgstr "自动刷新"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:69
-msgid "Config file path"
+msgid "Basic"
+msgstr "基本设置"
+
+msgid "Clear Logs"
+msgstr "清空日志"
+
+msgid "Clear logs?"
+msgstr "确认清空日志？"
+
+msgid "Cloudflare Tunnel"
+msgstr "Cloudflare 隧道"
+
+msgid "Config File Path"
 msgstr "配置文件路径"
 
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:14
-msgid "Configuration"
-msgstr "配置"
+msgid "Configure Cloudflare Tunnel connection mode, network transport options, and logging."
+msgstr "配置 Cloudflare 隧道连接模式、网络传输选项与日志参数。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:76
-msgid "Connection ID"
-msgstr "连接 ID"
+msgid "Configured"
+msgstr "已配置"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:54
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:90
-msgid "Connections"
-msgstr "连接"
+msgid "Connection Retries"
+msgstr "连接重试次数"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:41
-msgid ""
-"Create and manage your network on the <a %s>Cloudflare Zero Trust</a> "
-"dashboard."
-msgstr "在 <a %s>Cloudflare 零信任</a>仪表板上创建并管理你的网络。"
+msgid "Current Status"
+msgstr "当前状态"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:53
-msgid "Created At"
-msgstr "创建于"
+msgid "Dashboard"
+msgstr "控制台"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:79
-msgid "Data Center"
-msgstr "数据中心"
+msgid "Edge Bind Address"
+msgstr "边缘出口绑定地址"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:97
-msgid "Debug"
-msgstr "调试 (Debug)"
+msgid "Edge IP Version"
+msgstr "边缘节点 IP 版本"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:96
-msgid "Down"
-msgstr "↓"
+msgid "Enable Service"
+msgstr "启用服务"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:104
-msgid "Download Log"
-msgstr "下载日志"
+msgid "Failed to clear logs."
+msgstr "清空日志失败。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:59
-msgid "Enable"
-msgstr "启用"
+msgid "Failed to restart service."
+msgstr "重启服务失败。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:94
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:92
-msgid "Error"
-msgstr "错误 (Error)"
+msgid "Grace Period"
+msgstr "优雅关闭超时"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:93
-msgid "Fatal"
-msgstr "致命"
+msgid "Grant access to Cloudflare Tunnel configuration and control interface"
+msgstr "授予访问 Cloudflare 隧道配置与控制接口的权限"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:87
-msgid "Filter Level:"
-msgstr "过滤等级："
+msgid "IP version used to connect to Cloudflare Edge servers."
+msgstr "连接 Cloudflare 边缘服务器时使用的 IP 版本。"
 
-#: applications/luci-app-cloudflared/root/usr/share/rpcd/acl.d/luci-app-cloudflared.json:3
-msgid "Grant access to Cloudflared configuration"
-msgstr "授予访问 Cloudflared 配置的权限"
+msgid "Invalid tunnel token format."
+msgstr "隧道令牌格式无效。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:52
-msgid "ID"
-msgstr "ID"
+msgid "Level"
+msgstr "级别"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:96
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:90
-msgid "Info"
-msgstr "信息 (Info)"
+msgid "Lines"
+msgstr "行数"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:85
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:30
-msgid "Log"
+msgid "Loading logs..."
+msgstr "正在加载日志..."
+
+msgid "Local Config"
+msgstr "本地配置"
+
+msgid "Log File Path"
+msgstr "日志文件路径"
+
+msgid "Log Level"
+msgstr "日志级别"
+
+msgid "Log Size"
+msgstr "日志大小上限"
+
+msgid "Log file path must reside under /var/log or /tmp."
+msgstr "日志文件路径必须位于 /var/log 或 /tmp 目录下。"
+
+msgid "Logs"
 msgstr "日志"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:94
-msgid "Log Direction:"
-msgstr "日志呈现时序："
+msgid "Logs cleared."
+msgstr "日志已清空。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:92
-msgid "Logging level"
-msgstr "调试等级"
+msgid "Management Mode"
+msgstr "管理模式"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:51
-msgid "Name"
-msgstr "名称"
+msgid "Maximum number of retries for connection or protocol errors."
+msgstr "连接或协议错误时的最大重试次数。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:85
-msgid "No connections"
-msgstr "无连接"
+msgid "Maximum size in KB for /var/log/cloudflared.log before automatic truncation on service start."
+msgstr "服务启动时 /var/log/cloudflared.log 触发自动截断的大小阈值，单位为 KB。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:55
-msgid "Not Running"
-msgstr "未在运行"
+msgid "Metrics Address"
+msgstr "指标监听地址"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:79
-msgid "Obtain a certificate <a %s>here</a>."
-msgstr "在<a %s>此处</a>获取证书。"
+msgid "No log entries found."
+msgstr "暂无日志记录。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:78
-msgid "Opened At"
-msgstr "连接时间"
+msgid "Not Configured"
+msgstr "未配置"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:77
-msgid "Origin IP"
-msgstr "源 IP"
+msgid "Open"
+msgstr "打开"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:86
-msgid "Region"
-msgstr "地区"
+msgid "Optional listen address for Prometheus metrics (e.g. 127.0.0.1:20241)."
+msgstr "可选的 Prometheus 指标监听地址，例如 127.0.0.1:20241。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:54
+msgid "Optional local IP address for outgoing connections to Cloudflare Edge."
+msgstr "可选的本地出口 IP 地址，用于连接 Cloudflare 边缘节点。"
+
+msgid "Origin Certificate"
+msgstr "源站证书"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Overview of the Cloudflare Tunnel service state and active connection settings."
+msgstr "查看 Cloudflare 隧道服务运行状态与当前生效的连接配置。"
+
+msgid "Paste the tunnel token or full install command from the Cloudflare Zero Trust dashboard."
+msgstr "粘贴来自 Cloudflare Zero Trust 控制台的隧道令牌或完整安装命令。"
+
+msgid "Path inside /var/log or /tmp where runtime logs are written."
+msgstr "运行日志输出路径，需位于 /var/log 或 /tmp 目录下。"
+
+msgid "Path to the account origin certificate (cert.pem) used by locally-managed tunnels."
+msgstr "本地管理隧道使用的账户源站证书路径，例如 cert.pem。"
+
+msgid "Path to the local YAML configuration file."
+msgstr "本地 YAML 配置文件的路径。"
+
+msgid "Refresh Logs"
+msgstr "刷新日志"
+
+msgid "Remote Token"
+msgstr "远程令牌"
+
+msgid "Remote Token mode manages routes in the Cloudflare Zero Trust dashboard without local files."
+msgstr "远程令牌模式直接在 Cloudflare Zero Trust 控制台管理路由，无需本地配置文件。"
+
+msgid "Request failed: %s"
+msgstr "请求失败：%s"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Restarting service, please wait..."
+msgstr "正在重启服务，请稍候..."
+
 msgid "Running"
 msgstr "运行中"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:43
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:70
-msgid "See <a %s>documentation</a>."
-msgstr "见 <a %s>文档</a>。"
+msgid "Running (Unmanaged)"
+msgstr "运行中（未托管）"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:49
-msgid "Status"
-msgstr "状态"
+msgid "Select HTTP/2 if UDP or QUIC traffic is throttled by your ISP."
+msgstr "如运营商对 UDP 或 QUIC 限速或阻断，建议选择 HTTP/2。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:78
-msgid ""
-"The account certificate for your zones authorizing the client to serve as an "
-"Origin for that zone"
-msgstr "您区域的账户证书，用于授权客户端充当该区域的源站"
+msgid "Service Status"
+msgstr "服务状态"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:87
-msgid "The region to which connections are established."
-msgstr "建立连接的目标地区。"
+msgid "Service restarted successfully."
+msgstr "服务重启成功。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:63
-msgid "The tunnel token is shown in the dashboard once you create a tunnel."
-msgstr "一旦你创建了隧道，隧道令牌就会显示在仪表板中。"
+msgid "Settings"
+msgstr "设置"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:62
-msgid "Token"
-msgstr "令牌"
+msgid "Stopped"
+msgstr "已停止"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:96
-#: applications/luci-app-cloudflared/root/usr/share/luci/menu.d/luci-app-cloudflared.json:22
-msgid "Tunnels"
-msgstr "隧道"
+msgid "The cloudflared binary (/usr/bin/cloudflared) is not installed. Please install the cloudflared-next package first."
+msgstr "未检测到 cloudflared 二进制文件（/usr/bin/cloudflared），请先安装 cloudflared-next 软件包。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/tunnels.js:48
-msgid "Tunnels Information"
-msgstr "隧道信息"
+msgid "Timeout for waiting on in-progress requests during shutdown (e.g. 30s)."
+msgstr "关闭服务时等待在途请求完成的超时时间，例如 30s。"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:33
-msgid "Unable to read the interface info from /var/log/cloudflared.log."
-msgstr "无法从 /var/log/cloudflared.log 中读取接口信息。"
+msgid "Transport Protocol"
+msgstr "传输协议"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:89
-msgid "United States"
-msgstr "美国"
+msgid "Tunnel Token"
+msgstr "隧道令牌"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:97
-msgid "Up"
-msgstr "↑"
+msgid "Version"
+msgstr "版本"
 
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/log.js:91
-msgid "Warn"
-msgstr "警告"
-
-#: applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared/config.js:95
-msgid "Warning"
-msgstr "警告 (Warning)"
+msgid "View and manage Cloudflare Tunnel runtime logs."
+msgstr "查看并管理 Cloudflare 隧道运行日志。"

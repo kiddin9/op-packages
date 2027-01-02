@@ -189,6 +189,7 @@ const methods = {
 				watchdog_running: watchdog_running ? 1 : 0,
 				enabled: int(uci_cursor.get(UCI_CONFIG, 'global', 'enabled') || '0'),
 				ipv6_mode: uci_cursor.get(UCI_CONFIG, 'global', 'ipv6_mode') || 'ignore',
+				fakeip_enabled: int(uci_cursor.get(UCI_CONFIG, 'global', 'fakeip_enabled') || '0'),
 				monitor_enabled: monitor_enabled,
 				monitor_interval: int(uci_cursor.get(UCI_CONFIG, 'global', 'monitor_interval') || '5'),
 				proxy_server_ip_addr: proxy_server_ip_addr,
@@ -276,6 +277,8 @@ const methods = {
 							push(dns_lines, 'dns_redirect: ' + s.dns_redirect);
 						if (s.filter_aaaa != null)
 							push(dns_lines, 'filter_aaaa: ' + s.filter_aaaa);
+						if (s.cachesize != null)
+							push(dns_lines, 'cachesize: ' + s.cachesize);
 						if (s.server != null) {
 							let sv = (type(s.server) == 'array') ? join(' ', s.server) : ('' + s.server);
 							push(dns_lines, 'server: ' + replace(sv, '#', ':'));

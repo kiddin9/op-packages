@@ -152,7 +152,12 @@ _start_unlocked() {
 	local gen=$(_get_watchdog_gen "$force_gen")
 	_register_watchdog_instance "$gen"
 
-	log_msg info "FlowProxy service started successfully"
+	local proxy_ifaces=$(uci -q get "$UCI_CONFIG.global.proxy_interfaces" | tr '\n' ' ' | sed 's/^ *//; s/ *$//')
+	local dns_en=$(uci -q get "$UCI_CONFIG.global.dns_proxy_enabled" || echo 0)
+	local hijack_en=$(uci -q get "$UCI_CONFIG.global.dns_hijack" || echo 0)
+	local fakeip_en=$(uci -q get "$UCI_CONFIG.global.fakeip_enabled" || echo 0)
+	local ipv6_m=$(uci -q get "$UCI_CONFIG.global.ipv6_mode" || echo ignore)
+	log_msg info "FlowProxy service started (proxy=${proxy_ip} via ${probe_iface}, active_ifaces=${proxy_ifaces:-auto}, dns=${dns_en}, hijack=${hijack_en}, fakeip=${fakeip_en}, ipv6=${ipv6_m})"
 	return 0
 }
 

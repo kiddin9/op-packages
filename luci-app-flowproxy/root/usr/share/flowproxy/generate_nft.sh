@@ -26,6 +26,10 @@ log_debug() {
 	[ "$FLOWPROXY_LOG_LEVEL" = "debug" ] && echo "DEBUG: $*" >&2
 }
 
+log_warn() {
+	echo "WARN: $*" >&2
+}
+
 is_valid_ifname() {
 	case "$1" in
 		''|*[!a-zA-Z0-9._:-]*) return 1 ;;
@@ -33,19 +37,81 @@ is_valid_ifname() {
 	esac
 }
 
-# 构建入站接口过滤条件：自动排除 lo 与所有 WAN 物理/L3 接口，避免公网入站与回包误打标
+is_valid_ipv4_cidr() {
+	echo "$1" | awk '
+		/^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/ {
+			n = split($0, p, "/")
+			split(p[1], o, ".")
+			for (i = 1; i <= 4; i++) {
+				if (o[i] + 0 < 0 || o[i] + 0 > 255) exit 1
+			}
+			if (n == 2 && (p[2] + 0 < 0 || p[2] + 0 > 32)) exit 1
+			exit 0
+		}
+		{ exit 1 }
+	'
+}
+
+# 构建入站接口过滤条件：
+# - 若配置了 proxy_interfaces（逻辑接口多选白名单），仅允许选中接口入站流量进入分流链
+# - 若未配置（默认），自动排除 lo 与所有 WAN 物理/L3 接口，避免公网入站与回包误打标
 build_iif_guard() {
+	local proxy_ifaces
+	proxy_ifaces=$(uci -q get "$CONFIG.global.proxy_interfaces")
+
+	if [ -n "$proxy_ifaces" ]; then
+		local incl="" net l3_dev uci_dev dev item formatted="" count=0
+		for net in $proxy_ifaces; do
+			[ "$net" = "loopback" ] && continue
+			l3_dev=""
+			uci_dev=""
+			if type network_get_device >/dev/null 2>&1; then
+				network_get_device l3_dev "$net" 2>/dev/null
+			fi
+			if [ -z "$l3_dev" ]; then
+				uci_dev=$(uci -q get "network.$net.device")
+				[ -z "$uci_dev" ] && uci_dev=$(uci -q get "network.$net.device")
+			fi
+			dev="${l3_dev:-$uci_dev}"
+			[ -z "$dev" ] && dev="$net"
+			for item in $dev; do
+				[ "$item" = "lo" ] && continue
+				is_valid_ifname "$item" || continue
+				case " $incl " in
+					*" $item "*) continue ;;
+				esac
+				incl="${incl:+$incl }$item"
+			done
+		done
+
+		for item in $incl; do
+			formatted="${formatted:+$formatted, }\"$item\""
+			count=$((count + 1))
+		done
+		if [ "$count" -eq 0 ]; then
+			log_warn "proxy_interfaces configured but resolved to empty device list, bypassing all traffic"
+			echo "return"
+		elif [ "$count" -eq 1 ]; then
+			echo "iifname != \"$incl\" return"
+		else
+			echo "iifname != { $formatted } return"
+		fi
+		return
+	fi
+
 	local excl="lo"
 	local wan_nets="" net phys_dev l3_dev item dev count=0
 
-	# 从 firewall 的 wan 区域收集所有网络名
+	# 从 firewall 的 wan* 外网区域收集网络名
 	local zidx=0 zname znet
 	while uci -q get "firewall.@zone[$zidx]" >/dev/null 2>&1; do
 		zname=$(uci -q get "firewall.@zone[$zidx].name")
-		if [ "$zname" = "wan" ]; then
-			znet=$(uci -q get "firewall.@zone[$zidx].network")
-			wan_nets="${wan_nets:+$wan_nets }$znet"
-		fi
+		case "$zname" in
+			wan|wan*)
+				znet=$(uci -q get "firewall.@zone[$zidx].network")
+				wan_nets="${wan_nets:+$wan_nets }$znet"
+				;;
+		esac
 		zidx=$((zidx + 1))
 	done
 	[ -z "$wan_nets" ] && wan_nets="wan wan6"
@@ -284,6 +350,12 @@ PROXY_SERVER_IP_ADDR=$(uci -q get "$CONFIG.global.proxy_server_ip_addr")
 DNS_PROXY_ENABLED=$(uci -q get "$CONFIG.global.dns_proxy_enabled"); DNS_PROXY_ENABLED="${DNS_PROXY_ENABLED:-0}"
 DNS_HIJACK=$(uci -q get "$CONFIG.global.dns_hijack"); DNS_HIJACK="${DNS_HIJACK:-0}"
 IPV6_MODE=$(uci -q get "$CONFIG.global.ipv6_mode"); IPV6_MODE="${IPV6_MODE:-ignore}"
+FAKEIP_ENABLED=$(uci -q get "$CONFIG.global.fakeip_enabled"); FAKEIP_ENABLED="${FAKEIP_ENABLED:-0}"
+FAKEIP_RANGE=$(uci -q get "$CONFIG.global.fakeip_range"); FAKEIP_RANGE="${FAKEIP_RANGE:-198.18.0.0/15}"
+if [ "$FAKEIP_ENABLED" = "1" ] && ! is_valid_ipv4_cidr "$FAKEIP_RANGE"; then
+	log_warn "Invalid fakeip_range '$FAKEIP_RANGE', falling back to 198.18.0.0/15"
+	FAKEIP_RANGE="198.18.0.0/15"
+fi
 DNSMASQ_PORT=$(uci -q get "dhcp.@dnsmasq[0].port"); DNSMASQ_PORT="${DNSMASQ_PORT:-53}"
 
 IIF_GUARD=$(build_iif_guard)
@@ -297,9 +369,13 @@ if [ "$TCP_ENABLED" = "1" ]; then
 EOF
 	if [ -n "$PROXY_SERVER_IP_ADDR" ]; then
 		echo "        ip saddr $PROXY_SERVER_IP_ADDR ip protocol tcp counter return" >> "$OUTPUT_FILE"
+		echo "        ip daddr $PROXY_SERVER_IP_ADDR ip protocol tcp counter return" >> "$OUTPUT_FILE"
 	fi
 	if [ "$DNS_PROXY_ENABLED" = "1" ] && [ "$DNS_HIJACK" = "1" ] && [ "$DNSMASQ_PORT" != "0" ]; then
 		echo "        ip protocol tcp tcp dport 53 return" >> "$OUTPUT_FILE"
+	fi
+	if [ "$FAKEIP_ENABLED" = "1" ]; then
+		echo "        ip daddr $FAKEIP_RANGE ip protocol tcp counter meta mark set $TRAFFIC_MARK accept" >> "$OUTPUT_FILE"
 	fi
 	for s in $SECTIONS_TCP; do process_rule "$s" "tcp" >> "$OUTPUT_FILE"; done
 	echo "        ip protocol tcp counter meta mark set $TRAFFIC_MARK" >> "$OUTPUT_FILE"
@@ -315,9 +391,13 @@ if [ "$UDP_ENABLED" = "1" ]; then
 EOF
 	if [ -n "$PROXY_SERVER_IP_ADDR" ]; then
 		echo "        ip saddr $PROXY_SERVER_IP_ADDR ip protocol udp counter return" >> "$OUTPUT_FILE"
+		echo "        ip daddr $PROXY_SERVER_IP_ADDR ip protocol udp counter return" >> "$OUTPUT_FILE"
 	fi
 	if [ "$DNS_PROXY_ENABLED" = "1" ] && [ "$DNS_HIJACK" = "1" ] && [ "$DNSMASQ_PORT" != "0" ]; then
 		echo "        ip protocol udp udp dport 53 return" >> "$OUTPUT_FILE"
+	fi
+	if [ "$FAKEIP_ENABLED" = "1" ]; then
+		echo "        ip daddr $FAKEIP_RANGE ip protocol udp counter meta mark set $TRAFFIC_MARK accept" >> "$OUTPUT_FILE"
 	fi
 	for s in $SECTIONS_UDP; do process_rule "$s" "udp" >> "$OUTPUT_FILE"; done
 	echo "        ip protocol udp counter meta mark set $TRAFFIC_MARK" >> "$OUTPUT_FILE"

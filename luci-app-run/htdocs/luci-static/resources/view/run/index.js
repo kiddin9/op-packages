@@ -32,12 +32,25 @@ function loadI18N() {
 }
 
 function getLang() {
+	/* LuCI 服务端已把解析后的界面语言写进 <html lang>,这是最可靠的信号;
+	   L.env.lang 常为 auto,不足以判断 */
 	try {
-		var m = document.cookie.match(/luci_lang=([a-zA-Z-]+)/);
-		if (m) return m[1].substring(0, 2).toLowerCase();
+		var attr = (document.documentElement.getAttribute('lang') || '').replace(/_/g, '-').toLowerCase();
+		if (attr && attr !== 'auto') {
+			var base = attr.split('-')[0];
+			return (base === 'zh') ? 'zh' : base;
+		}
 
-		if (window.L && L.env && L.env.lang)
-			return L.env.lang.substring(0, 2).toLowerCase();
+		if (window.L && L.env && L.env.lang && L.env.lang !== 'auto') {
+			var le = String(L.env.lang).replace(/_/g, '-').toLowerCase();
+			return (le.split('-')[0] === 'zh') ? 'zh' : le.split('-')[0];
+		}
+
+		var nav = (navigator.language || '').replace(/_/g, '-').toLowerCase();
+		if (nav) {
+			var nb = nav.split('-')[0];
+			return (nb === 'zh') ? 'zh' : nb;
+		}
 
 		return 'zh';
 	} catch (e) {
@@ -181,6 +194,8 @@ var CSS = [
 	'.run-upd.show{display:flex}',
 	'.run-upd b{font-weight:600;font-family:ui-monospace,Menlo,Consolas,monospace}',
 	'.run-upd .run-upd-note{color:var(--muted-color,#8a93a6);font-size:12.5px}',
+	'.run-upd a{color:var(--accent-color,#09b4ff);text-decoration:none;word-break:break-all}',
+	'.run-upd a:hover{text-decoration:underline}',
 	'.run-upd .run-btn-mini{border-radius:7px;padding:5px 14px;font-size:12.5px;cursor:pointer;border:1px solid #2563eb;background:#2563eb;color:#fff;font-weight:600}',
 	'.run-upd .run-btn-ghost{border:none;background:transparent;color:var(--muted-color,#8a93a6);font-size:12.5px;cursor:pointer}',
 	'.run-upd .run-btn-ghost:hover{color:var(--text-color,#333)}',
@@ -945,8 +960,17 @@ return view.extend({
 		b.appendChild(E('b', {}, r.latest));
 		b.appendChild(document.createTextNode((t[1] || '') + ' '));
 		b.appendChild(E('b', {}, r.current || ''));
-		if (r.note)
-			b.appendChild(E('span', { class: 'run-upd-note' }, '· ' + r.note));
+		if (r.note) {
+			b.appendChild(document.createTextNode('· '));
+			/* note 里的 http(s) 地址自动变成可点链接,直达 Release */
+			var _np = String(r.note).split(/(https?:\/\/[^\s]+)/g);
+			for (var _ni = 0; _ni < _np.length; _ni++) {
+				if (/^https?:\/\//.test(_np[_ni]))
+					b.appendChild(E('a', { href: _np[_ni], target: '_blank', rel: 'noopener' }, _np[_ni]));
+				else if (_np[_ni])
+					b.appendChild(document.createTextNode(_np[_ni]));
+			}
+		}
 		b.appendChild(E('span', { style: 'flex:1' }));
 		b.appendChild(E('button', {
 			class: 'run-btn-mini',

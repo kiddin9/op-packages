@@ -31,6 +31,19 @@ function formatPayloadPreview(rawBody) {
 	return rawBody;
 }
 
+function buildEventSelect(id) {
+	return E('select', {
+		'id': id,
+		'class': 'cbi-input-select',
+		'style': 'width:auto;'
+	}, [
+		E('option', { value: 'ip_updated' }, _('IP Updated')),
+		E('option', { value: 'backoff_reached' }, _('Repeated Failure')),
+		E('option', { value: 'halted' }, _('Halted')),
+		E('option', { value: 'recovered' }, _('Recovered'))
+	]);
+}
+
 function runNotifyTest(dryRun, eventName) {
 	var title = dryRun ? _('Notification Template Preview') : _('Send Test Notification');
 	ui.showModal(title, [
@@ -119,6 +132,13 @@ return view.extend({
 		o.default = 'info';
 		o.rmempty = false;
 
+		o = s.taboption('general', form.Value, 'log_size', _('Log Size'),
+			_('Maximum size in KB for /var/log/rddns.log before automatic truncation.'));
+		o.datatype = 'and(uinteger,min(16))';
+		o.default = '512';
+		o.placeholder = '512';
+		o.rmempty = false;
+
 		o = s.taboption('general', form.Value, 'timezone', _('Timezone'),
 			_('Display timezone for notifications. Leave blank to inherit system timezone (e.g. Asia/Shanghai, +08:00, UTC).'));
 		o.placeholder = 'Asia/Shanghai';
@@ -157,6 +177,32 @@ return view.extend({
 		o.datatype = 'and(uinteger,min(30))';
 		o.default = '3600';
 		o.placeholder = '3600';
+		o.rmempty = false;
+
+		o = s.taboption('general', form.Value, 'backoff_notify_threshold', _('Failure Alert Threshold'),
+			_('Consecutive transient failures before sending a failure notification. Set 0 to disable backoff alerts.'));
+		o.datatype = 'uinteger';
+		o.default = '3';
+		o.placeholder = '3';
+		o.rmempty = false;
+
+		o = s.taboption('general', form.Value, 'provider_verify_cooldown_sec', _('Provider Verify Cooldown'),
+			_('Cooldown in seconds after authoritative provider verification to avoid redundant queries while recursive DNS cache expires. Set 0 to disable.'));
+		o.datatype = 'uinteger';
+		o.default = '1800';
+		o.placeholder = '1800';
+		o.rmempty = false;
+
+		o = s.taboption('general', form.Value, 'on_updated_cmd', _('Post-Update Command'),
+			_('Optional shell command executed asynchronously after any record updates. Context is passed via RDDNS_DOMAIN, RDDNS_RECORD_TYPE, RDDNS_OLD_IP, and RDDNS_NEW_IP environment variables.'));
+		o.placeholder = '/usr/local/bin/on-ddns-updated.sh';
+		o.rmempty = true;
+
+		o = s.taboption('general', form.Value, 'hook_timeout', _('Post-Update Command Timeout'),
+			_('Timeout in seconds for post-update hook execution.'));
+		o.datatype = 'and(uinteger,min(1))';
+		o.default = '30';
+		o.placeholder = '30';
 		o.rmempty = false;
 
 		o = s.taboption('general', form.Value, 'ca_file', _('Extra CA Certificate File'),
@@ -246,6 +292,23 @@ return view.extend({
 		o.default = 'custom';
 		o.rmempty = false;
 
+		o = s.taboption('notify', form.MultiValue, 'webhook_events', _('Subscribed Events'),
+			_('Select which events trigger notifications. Leave all unchecked to subscribe to all events.'));
+		o.depends('webhook_enabled', '1');
+		o.value('ip_updated', _('IP Updated'));
+		o.value('backoff_reached', _('Repeated Failure'));
+		o.value('halted', _('Halted'));
+		o.value('recovered', _('Recovered'));
+		o.rmempty = true;
+
+		o = s.taboption('notify', form.Value, 'webhook_batch_window_sec', _('Batch Aggregation Window'),
+			_('Coalesce multiple records updated within this window in seconds into one summary message. Set 0 to send each event individually.'));
+		o.depends('webhook_enabled', '1');
+		o.datatype = 'uinteger';
+		o.default = '10';
+		o.placeholder = '10';
+		o.rmempty = false;
+
 		o = s.taboption('notify', form.Value, 'webhook_url', _('Webhook URL'),
 			_('Required for Custom Webhook and Bark. Optional for Telegram when using a custom API proxy.'));
 		o.depends('webhook_enabled', '1');
@@ -309,12 +372,14 @@ return view.extend({
 		o.rawhtml = false;
 		o.cfgvalue = function() { return ''; };
 		o.renderWidget = function() {
+			var sel = buildEventSelect('rddns-test-notify-event');
 			return E('div', { 'style': 'display:flex; flex-wrap:wrap; gap:8px; align-items:center;' }, [
+				sel,
 				E('button', {
 					'type': 'button',
 					'class': 'btn cbi-button cbi-button-action',
 					'click': function() {
-						return runNotifyTest(false, 'ip_updated');
+						return runNotifyTest(false, sel.value);
 					}
 				}, _('Send Test Notification'))
 			]);
@@ -377,12 +442,14 @@ return view.extend({
 		o.rawhtml = false;
 		o.cfgvalue = function() { return ''; };
 		o.renderWidget = function() {
+			var sel = buildEventSelect('rddns-preview-notify-event');
 			return E('div', { 'style': 'display:flex; flex-wrap:wrap; gap:8px; align-items:center;' }, [
+				sel,
 				E('button', {
 					'type': 'button',
 					'class': 'btn cbi-button',
 					'click': function() {
-						return runNotifyTest(true, 'ip_updated');
+						return runNotifyTest(true, sel.value);
 					}
 				}, _('Preview Template'))
 			]);

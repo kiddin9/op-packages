@@ -10,6 +10,12 @@ const OUT_FILE = '/var/run/rddns/config.json';
 const SELF_PID = fs.readlink('/proc/self') || ('' + time());
 const TMP_FILE = '/var/run/rddns/config.json.tmp.' + SELF_PID;
 
+let if_changed = false;
+for (let arg in ARGV) {
+	if (arg == '--if-changed')
+		if_changed = true;
+}
+
 function to_bool(val, fallback) {
 	if (val == null || val === '')
 		return fallback;
@@ -38,6 +44,18 @@ function to_list(val) {
 	}
 	let s = trim('' + val);
 	return s != '' ? [ s ] : [];
+}
+
+function split_domains(val) {
+	let out = [];
+	for (let raw in to_list(val)) {
+		for (let part in split(raw, /[ \t\r\n,;]+/)) {
+			let d = trim(part);
+			if (d != '')
+				push(out, d);
+		}
+	}
+	return out;
 }
 
 function parse_headers(val) {
@@ -127,15 +145,21 @@ if (to_bool(g.probe_bypass_proxy, false)) {
 	probe_so_mark = parse_u32_mark(g.probe_so_mark);
 }
 
+let webhook_events = to_list(g.webhook_events);
+
 let config = {
 	global: {
 		log_level: trim(g.log_level || 'info'),
+		log_file: '/var/log/rddns.log',
+		log_max_kb: to_int(g.log_size, 512),
 		timezone: tz,
 		check_interval: to_int(g.check_interval, 600),
 		debounce_sec: to_int(g.debounce_sec, 5),
 		http_timeout: to_int(g.http_timeout, 15),
 		dns_timeout: to_int(g.dns_timeout, 3),
 		max_backoff: to_int(g.max_backoff, 3600),
+		backoff_notify_threshold: to_int(g.backoff_notify_threshold, 3),
+		provider_verify_cooldown_sec: to_int(g.provider_verify_cooldown_sec, 1800),
 		ca_file: trim(g.ca_file || ''),
 		dns_servers: dns_servers,
 		ip4_urls: ip4_urls,
@@ -144,6 +168,8 @@ let config = {
 		ip6_force_v6: to_bool(g.ip6_force_v6, true),
 		probe_bind_device: probe_bind_device,
 		probe_so_mark: probe_so_mark,
+		on_updated_cmd: trim(g.on_updated_cmd || ''),
+		hook_timeout: to_int(g.hook_timeout, 30),
 		webhook: {
 			enabled: to_bool(g.webhook_enabled, false),
 			type: trim(g.webhook_type || 'custom'),
@@ -158,7 +184,9 @@ let config = {
 			parse_mode: trim(g.webhook_parse_mode || ''),
 			title_template: norm_tpl(g.webhook_title_template),
 			body_template: norm_tpl(g.webhook_body_template),
-			event_templates: event_templates
+			event_templates: event_templates,
+			events: webhook_events,
+			batch_window_sec: to_int(g.webhook_batch_window_sec, 10)
 		}
 	},
 	records: []
@@ -179,8 +207,8 @@ uci_ctx.foreach('rddns', 'credential', function(c) {
 });
 
 uci_ctx.foreach('rddns', 'record', function(s) {
-	let id = s['.name'] || '';
-	if (id == '')
+	let base_id = s['.name'] || '';
+	if (base_id == '')
 		return;
 
 	let cred_ref = trim(s.credential || '');
@@ -200,30 +228,68 @@ uci_ctx.foreach('rddns', 'record', function(s) {
 	};
 
 	let ip_source = trim(s.ip_source || 'interface');
-	let dev = trim(s.device || '');
-	if (dev == '' && ip_source == 'interface') {
+	let raw_rtype = uc(trim(s.record_type || 'A'));
+	let rtypes = (raw_rtype == 'BOTH') ? [ 'A', 'AAAA' ] : [ raw_rtype ];
+	if (ip_source == 'neighbor' || ip_source == 'ipv6_prefix')
+		rtypes = [ 'AAAA' ];
+
+	let domains = split_domains(s.domain);
+	if (length(domains) == 0)
+		domains = [ '' ];
+
+	let dev_primary = trim(s.device || '');
+	if (dev_primary == '' && (ip_source == 'interface' || ip_source == 'ipv6_prefix' || ip_source == 'neighbor')) {
 		let iface = trim(s.interface || '');
 		if (iface != '')
-			dev = resolve_l3_device(ubus_conn, iface);
+			dev_primary = resolve_l3_device(ubus_conn, iface);
 	}
 
-	push(config.records, {
-		id: id,
-		enabled: to_bool(s.enabled, true),
-		provider: provider,
-		domain: trim(s.domain || ''),
-		zone: trim(s.zone || ''),
-		record_type: trim(s.record_type || 'A'),
-		ip_source: ip_source,
-		device: dev,
-		ip_cmd: trim(s.ip_cmd || ''),
-		ipv6_match: trim(s.ipv6_match || ''),
-		fallback_to_url: to_bool(s.fallback_to_url, false),
-		prefer_eui64: to_bool(s.prefer_eui64, false),
-		ttl: to_int(s.ttl, 300),
-		proxied: to_bool(s.proxied, false),
-		credentials: credentials
-	});
+	let dev_v6 = trim(s.device6 || '');
+	if (dev_v6 == '' && ip_source == 'interface') {
+		let iface6 = trim(s.interface6 || '');
+		if (iface6 != '')
+			dev_v6 = resolve_l3_device(ubus_conn, iface6);
+	}
+	if (dev_v6 == '')
+		dev_v6 = dev_primary;
+
+	let multi_dom = (length(domains) > 1);
+	let multi_type = (length(rtypes) > 1);
+
+	for (let di = 0; di < length(domains); di++) {
+		let dom = domains[di];
+		for (let rtype in rtypes) {
+			let rec_id = base_id;
+			if (multi_dom)
+				rec_id += '_' + (di + 1);
+			if (multi_type)
+				rec_id += (rtype == 'AAAA') ? '_v6' : '_v4';
+
+			let dev = (rtype == 'AAAA' && raw_rtype == 'BOTH') ? dev_v6 : dev_primary;
+
+			push(config.records, {
+				id: rec_id,
+				enabled: to_bool(s.enabled, true),
+				provider: provider,
+				domain: dom,
+				zone: trim(s.zone || ''),
+				record_type: rtype,
+				ip_source: ip_source,
+				device: dev,
+				ip_cmd: trim(s.ip_cmd || ''),
+				neighbor_mac: trim(s.neighbor_mac || ''),
+				ipv6_suffix: trim(s.ipv6_suffix || ''),
+				ipv6_prefix_len: to_int(s.ipv6_prefix_len, 0),
+				ipv6_match: trim(s.ipv6_match || ''),
+				fallback_to_url: to_bool(s.fallback_to_url, false),
+				prefer_eui64: to_bool(s.prefer_eui64, false),
+				ttl: to_int(s.ttl, 300),
+				proxied: to_bool(s.proxied, false),
+				on_updated_cmd: trim(s.on_updated_cmd || ''),
+				credentials: credentials
+			});
+		}
+	}
 });
 
 if (ubus_conn)
@@ -232,6 +298,12 @@ if (ubus_conn)
 fs.mkdir(RUN_DIR, 0700);
 
 let json_str = sprintf('%.2J\n', config);
+if (if_changed) {
+	let existing = fs.readfile(OUT_FILE);
+	if (existing != null && existing == json_str)
+		exit(2);
+}
+
 if (!fs.writefile(TMP_FILE, json_str)) {
 	fs.unlink(TMP_FILE);
 	warn('rddns-render-config: failed to write temporary config file\n');

@@ -87,6 +87,43 @@ function formatCountdown(nextTs) {
 	return Math.floor(diff / 60) + 'm ' + (diff % 60) + 's';
 }
 
+function formatUptime(sec) {
+	sec = Number(sec) || 0;
+	if (sec <= 0)
+		return '-';
+	const days = Math.floor(sec / 86400);
+	const hours = Math.floor((sec % 86400) / 3600);
+	const mins = Math.floor((sec % 3600) / 60);
+	const rem = sec % 60;
+	const parts = [];
+	if (days > 0) parts.push(days + 'd');
+	if (hours > 0 || days > 0) parts.push(hours + 'h');
+	if (mins > 0 || hours > 0 || days > 0) parts.push(mins + 'm');
+	parts.push(rem + 's');
+	return parts.join(' ');
+}
+
+function formatTimestamp(ts) {
+	ts = Number(ts) || 0;
+	if (ts <= 0)
+		return '-';
+	const d = new Date(ts * 1000);
+	const pad = function(n) { return (n < 10 ? '0' : '') + n; };
+	const dateStr = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+		' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+	const ago = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+	let rel = '';
+	if (ago < 60)
+		rel = ago + 's';
+	else if (ago < 3600)
+		rel = Math.floor(ago / 60) + 'm';
+	else if (ago < 86400)
+		rel = Math.floor(ago / 3600) + 'h';
+	else
+		rel = Math.floor(ago / 86400) + 'd';
+	return dateStr + ' (' + rel + ')';
+}
+
 function renderDetailWithIps(detail) {
 	const text = detail || '-';
 	const ipRe = /((?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*|(?:[0-9a-fA-F]{1,4}:){1,7}:|::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))/g;
@@ -253,6 +290,7 @@ return view.extend({
 				E('th', { 'class': 'th' }, _('Provider')),
 				E('th', { 'class': 'th' }, _('State')),
 				E('th', { 'class': 'th' }, _('Local IP / DNS IP')),
+				E('th', { 'class': 'th' }, _('Last Update / Check')),
 				E('th', { 'class': 'th right' }, _('Actions'))
 			])
 		].concat(ids.map(function(id) {
@@ -261,8 +299,11 @@ return view.extend({
 			const retryNode = (rec.state === 'backoff' && rec.next_retry_ts > 0)
 				? E('div', { 'style': 'font-size:12px; color:orange;' }, _('Next retry') + ': ' + formatCountdown(rec.next_retry_ts))
 				: '';
+			const httpErrTag = (isErrorState && rec.last_http_code > 0)
+				? (' [HTTP ' + rec.last_http_code + ']')
+				: '';
 			const errNode = rec.last_error
-				? E('div', { 'style': 'font-size:12px; color:red; word-break:break-all;' }, rec.last_error)
+				? E('div', { 'style': 'font-size:12px; color:red; word-break:break-all;' }, rec.last_error + httpErrTag)
 				: '';
 
 			return E('tr', { 'class': 'tr' }, [
@@ -278,6 +319,10 @@ return view.extend({
 				E('td', { 'class': 'td', 'style': 'font-family:monospace; font-size:12px;' }, [
 					E('div', {}, _('Local') + ': ' + (rec.detected_ip || '-')),
 					E('div', {}, _('DNS') + ': ' + (rec.dns_ip || '-'))
+				]),
+				E('td', { 'class': 'td', 'style': 'font-family:monospace; font-size:12px; white-space:nowrap;' }, [
+					E('div', {}, _('Updated') + ': ' + formatTimestamp(rec.last_update_ts)),
+					E('div', { 'style': 'color:#666;' }, _('Checked') + ': ' + formatTimestamp(rec.last_check_ts))
 				]),
 				E('td', { 'class': 'td right', 'style': 'white-space:nowrap;' }, [
 					E('button', {
@@ -325,6 +370,10 @@ return view.extend({
 		const versionNode = document.getElementById('rddns-version');
 		if (versionNode)
 			versionNode.textContent = health.version || '-';
+
+		const uptimeNode = document.getElementById('rddns-uptime');
+		if (uptimeNode)
+			uptimeNode.textContent = s.running ? formatUptime(health.uptime_sec) : '-';
 
 		const countNode = document.getElementById('rddns-record-summary');
 		if (countNode) {
@@ -400,6 +449,10 @@ return view.extend({
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left' }, _('Record Summary')),
 						E('td', { 'class': 'td left', 'id': 'rddns-record-summary' }, summaryText)
+					]),
+					E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td left' }, _('Uptime')),
+						E('td', { 'class': 'td left', 'id': 'rddns-uptime' }, svc.running ? formatUptime(health.uptime_sec) : '-')
 					]),
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left' }, _('Version')),

@@ -6,22 +6,118 @@ START=99
 
 CONF="cloudflared"
 PROG="/usr/bin/cloudflared"
+DEFAULT_LOGFILE="/var/log/cloudflared.log"
+RUN_DIR="/var/run/cloudflared"
+TOKEN_FILE="$RUN_DIR/token"
 
 append_param_arg() {
 	local value
 
-	config_get value "config" "$1" $2
+	config_get value "config" "$1" "$2"
 	[ -n "$value" ] && procd_append_param command "--${1//_/-}" "$value"
+}
+
+sanitize_token() {
+	local raw="$1"
+	local cleaned
+
+	cleaned="$(printf '%s' "$raw" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+	case "$cleaned" in
+		*"cloudflared"*"service"*"install"*)
+			cleaned="$(printf '%s' "$cleaned" | awk '{print $NF}')"
+			;;
+	esac
+	printf '%s' "$cleaned"
+}
+
+resolve_logfile() {
+	local raw="$1"
+	local cleaned
+
+	cleaned="$(printf '%s' "$raw" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+	case "$cleaned" in
+		''|*..*)
+			printf '%s' "$DEFAULT_LOGFILE"
+			return 0
+			;;
+		/var/log/*|/tmp/*)
+			;;
+		*)
+			printf '%s' "$DEFAULT_LOGFILE"
+			return 0
+			;;
+	esac
+
+	case "$cleaned" in
+		*[!A-Za-z0-9._/-]*)
+			printf '%s' "$DEFAULT_LOGFILE"
+			return 0
+			;;
+	esac
+
+	printf '%s' "$cleaned"
+}
+
+rotate_log_if_needed() {
+	local lf="$1"
+	local max_kb="$2"
+	local max_bytes cur_bytes
+
+	[ -n "$lf" ] && [ -f "$lf" ] || return 0
+	case "$max_kb" in
+		''|*[!0-9]*) max_kb=512 ;;
+	esac
+	[ "$max_kb" -lt 16 ] && max_kb=16
+
+	max_bytes=$((max_kb * 1024))
+	cur_bytes="$(wc -c < "$lf" 2>/dev/null)" || return 0
+	case "$cur_bytes" in
+		''|*[!0-9]*) return 0 ;;
+	esac
+
+	if [ "$cur_bytes" -gt "$max_bytes" ]; then
+		: > "$lf"
+	fi
 }
 
 start_service() {
 	config_load "$CONF"
 
-	local enabled
-	local token
+	local enabled mode raw_token token cfg_path logfile log_size
 
-	config_get_bool enabled "config" "enabled"
-	[ "$enabled" -eq "1" ] || return 1
+	config_get_bool enabled "config" "enabled" 0
+	[ "$enabled" -eq 1 ] || return 0
+
+	[ -x "$PROG" ] || {
+		logger -t "$CONF" "Binary $PROG not found or not executable."
+		return 1
+	}
+
+	chmod 0600 /etc/config/cloudflared 2>/dev/null || true
+
+	config_get mode "config" "mode" ""
+	config_get raw_token "config" "token" ""
+	config_get cfg_path "config" "config" ""
+	token="$(sanitize_token "$raw_token")"
+
+	if [ "$mode" != "token" ] && [ "$mode" != "local" ]; then
+		if [ -z "$token" ] && [ -n "$cfg_path" ]; then
+			mode="local"
+		else
+			mode="token"
+		fi
+	fi
+
+	if [ "$mode" = "token" ] && [ -z "$token" ]; then
+		logger -t "$CONF" "Tunnel token is empty in token mode; refusing to start."
+		return 0
+	fi
+
+	config_get logfile "config" "logfile" "$DEFAULT_LOGFILE"
+	logfile="$(resolve_logfile "$logfile")"
+	config_get log_size "config" "log_size" "512"
+	mkdir -p "$(dirname "$logfile")" 2>/dev/null || true
+	rotate_log_if_needed "$logfile" "$log_size"
 
 	procd_open_instance "$CONF"
 	procd_set_param command "$PROG" "tunnel"
@@ -35,30 +131,42 @@ start_service() {
 	append_param_arg "retries"
 	append_param_arg "tag"
 	append_param_arg "metrics"
-	append_param_arg "loglevel"
-	append_param_arg "logfile"
+	append_param_arg "loglevel" "info"
+	procd_append_param command "--logfile" "$logfile"
 
-	config_get token "config" "token"
-	if [ -z "$token" ]; then
-		# Locally-managed tunnels
+	if [ "$mode" = "local" ]; then
+		rm -f "$TOKEN_FILE"
 		append_param_arg "config" "/etc/cloudflared/config.yml"
 		append_param_arg "origincert" "/etc/cloudflared/cert.pem"
-	fi
-
-	procd_append_param command "run"
-
-	if [ -n "$token" ]; then
-		# Remotely-managed tunnel (recommended by Cloudflare)
-		procd_append_param command "--token" "$token"
+		procd_append_param command "run"
+	else
+		mkdir -p "$RUN_DIR"
+		chmod 0700 "$RUN_DIR"
+		rm -f "$TOKEN_FILE"
+		(
+			umask 077
+			printf '%s' "$token" > "$TOKEN_FILE"
+		)
+		chmod 0600 "$TOKEN_FILE"
+		procd_append_param command "run" "--token-file" "$TOKEN_FILE"
 	fi
 
 	procd_set_param respawn
+	procd_set_param stdout 1
 	procd_set_param stderr 1
 
 	procd_close_instance
 }
 
+stop_service() {
+	rm -f "$TOKEN_FILE"
+}
+
+reload_service() {
+	stop
+	start
+}
+
 service_triggers() {
 	procd_add_reload_trigger "$CONF"
-	procd_add_interface_trigger "interface.*.up" "wan" /etc/init.d/cloudflared restart
 }
